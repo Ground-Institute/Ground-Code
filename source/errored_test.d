@@ -1,22 +1,79 @@
 module errored_test;
 
 // "just show a short message that its errored and reported to sentry"
+// "Stringly-typed envelopes. A failure crossing a layer boundary must be the `Error` type, not a free-form string."
 
 import errored;
+import sacred_error : Origin, SacredError, What, Severity;
 
-// 「[Opus 5.5] What a person was shown as an error is the error Sentry is told: from where,」
-// 「[Opus 5.5] what, for which session, and when.」
-unittest {
-    auto err = errorOf("ag", "/api/collected/release answered 502: ground.institute | 502: Bad gateway",
-        "sid-1", 1_795_862_552);
-    assert(err.origin == "ag", err.origin);
-    assert(err.message == "/api/collected/release answered 502: ground.institute | 502: Bad gateway", err.message);
-    assert(err.sessionId == "sid-1", err.sessionId);
-    assert(err.timestamp == 1_795_862_552);
-    assert(err.exitCode == -1);
+private size_t noClock(char[] into) @nogc nothrow { return 0; }
+
+// What ag hands ground: what it drew, a newline, and its Error whole as the last line.
+private char[] handed(ref SacredError made, const(char)[] drawn) {
+    import core.stdc.stdlib : malloc;
+    auto j = made.json();
+    auto text = (cast(char*) malloc(drawn.length + 1 + j.length))[0 .. drawn.length + 1 + j.length];
+    text[0 .. drawn.length] = drawn[];
+    text[drawn.length] = '\n';
+    text[drawn.length + 1 .. $] = j[];
+    return text;
 }
 
-// 「[Opus 5.5] Without a from-where and a what, nothing is told, and how to ask is said.」
+// ag's Error comes to Sentry as ag made it, with ground's one line added to
+// its trace, and nothing else of it changed.
+unittest {
+    Origin ag = Origin("ag", &noClock);
+    What what;
+    what.severity = Severity.error;
+    what.context.surface = "ag";
+    what.title = "a press was not done";
+    what.why = "laye answered 502";
+    auto made = ag.make(what);
+    auto text = handed(made, "a press errored: /api/collected/release answered 502");
+
+    auto e = received("ag", text);
+    assert(e.made);
+    assert(e.source == "ag", e.source);
+    assert(e.title == "a press was not done", e.title);
+    assert(e.id == made.id, e.id);
+    assert(e.trace.length == 1 && e.trace[0] == HOP, e.trace.length ? e.trace[0] : "no trace");
+    e.release();
+    made.release();
+}
+
+// What is no Error is ground's own finding, the answer whole as its raw.
+unittest {
+    enum page = "a press errored\n<!DOCTYPE html><title>ground.institute | 502: Bad gateway</title>";
+    auto e = received("ag", page);
+    assert(e.made);
+    assert(e.source == "ground", e.source);
+    assert(e.raw == "<!DOCTYPE html><title>ground.institute | 502: Bad gateway</title>", e.raw);
+    e.release();
+}
+
+// The Error crosses to Sentry whole: an item holds its JSON, a page in its raw and all.
+unittest {
+    import core.stdc.stdlib : free, malloc;
+    enum big = 70_000;
+    auto raw = (cast(char*) malloc(big))[0 .. big];
+    raw[] = 'x';
+    Origin ag = Origin("ag", &noClock);
+    What what;
+    what.severity = Severity.error;
+    what.context.surface = "ag";
+    what.title = "a press was not done";
+    what.raw = raw;
+    auto made = ag.make(what);
+    auto j = made.json();
+    assert(j.length > big);
+    auto it = itemOf(made, j, "sid-1");
+    assert(it.text().length > j.length, "the Error did not fit its item whole");
+    free(j.ptr);
+    made.release();
+    free(raw.ptr);
+}
+
+// Without a from-where and what was handed, nothing is told, and how to ask is said.
 unittest {
     const(char)*[3] argv = ["ground", "errored", "ag"];
     assert(handleErrored(3, argv.ptr) == 2);

@@ -1,51 +1,115 @@
 module errored;
 
 // "just show a short message that its errored and reported to sentry"
-// "why inst an error"
 // "only the thing that is also shown to a user"
+// "make it so the system cannot lie"
 //
-// 「[Opus 5.5] What a tool beside ground shows a person as an error, ag first, is the」
-// 「[Opus 5.5] error Sentry is told, whole: `ground errored <from where> <what>` leaves it」
-// 「[Opus 5.5] in ground's outbox as every error ground raises is left (errors.d,」
-// 「[Opus 5.5] reportQuietly), and the courier posts it. The tool needs no Sentry of its own.」
+// What a tool beside ground shows a person as an error, ag first, is the
+// Error Sentry is told, whole. ag hands ground what it drew and, on the last
+// line, its Error as sacred-error writes one. ground receives it, as a layer
+// receives what it asked (sacred_error.d), passes it on with its one line, and
+// leaves it in its outbox, which the courier posts. An answer that is no Error
+// is ground's own finding, the answer whole as its raw.
 
-import errors : GroundError;
+import sacred_error : Origin, SacredError;
+import sentry : ItemOf;
 
-// 「[Opus 5.5] What ground errored prints once the error is left for Sentry.」
+// ground, as the layer that makes and passes Errors.
+__gshared Origin here = Origin("ground", &clock);
+
+// The line ground adds to the trace of what it passes on.
+enum HOP = "ground errored left it for Sentry";
+
+// What ground errored prints once the Error is left for Sentry, and only then:
+// what the caller believes. A ground without this command prints its version
+// and exits 0.
 enum TOLD = "left for Sentry\n\0";
 
-// 「[Opus 5.5] The error a person was shown: from where, what, for which session, when.」
-GroundError errorOf(const(char)[] origin, const(char)[] what, const(char)[] sessionId, long now) {
-    GroundError err;
-    err.origin = cast(string) origin;
-    err.message = cast(string) what;
-    err.sessionId = cast(string) sessionId;
-    err.exitCode = -1;
-    err.timestamp = now;
-    return err;
+// As much as one item holds: an Error with a page in its raw, whole. The batch
+// the courier posts holds 256 KiB (sentry.d, BATCH_CAP).
+enum ITEM_BYTES = 192 * 1024;
+alias ErrorItem = ItemOf!ITEM_BYTES;
+
+// The time an Error is made, as sacred-error says one: UTC, to the second.
+size_t clock(char[] into) @nogc nothrow {
+    import core.stdc.time : time, strftime, time_t, tm;
+    import core.sys.posix.time : gmtime_r;
+    time_t now = time(null);
+    tm t;
+    if (gmtime_r(&now, &t) is null || into.length == 0) return 0;
+    return strftime(into.ptr, into.length, "%Y-%m-%dT%H:%M:%SZ", &t);
 }
 
-// 「[Opus 5.5] ground errored <from where> <what>: 0 once it is left for Sentry, 2 when」
-// 「[Opus 5.5] either is missing.」
-int handleErrored(int argc, const(char)** argv) {
-    import core.stdc.stdio : stderr, fputs;
-    import core.stdc.stdlib : getenv;
+// The Error in what `from` handed: its last line received, and passed on with
+// ground's line. The caller releases it.
+SacredError received(const(char)[] from, const(char)[] handed) {
+    import sacred_error : pass;
+    size_t last = 0;
+    foreach (i, c; handed) if (c == '\n' && i + 1 < handed.length) last = i + 1;
+    auto e = here.receive(from, handed[last .. $]);
+    scope (exit) e.release();
+    return pass(e, HOP);
+}
+
+// One log item holding the Error: its title as the body, and its JSON whole.
+// `over` on the item says it did not fit.
+ref ErrorItem itemOf(ref const SacredError e, const(char)[] json, const(char)[] sessionId) {
     import core.stdc.time : time;
-    import errors : reportQuietly;
+    import sentry : openItemOf;
+    __gshared ErrorItem it;
+    it = openItemOf!ITEM_BYTES(cast(long) time(null), sessionId, "error", e.title);
+    it.str("origin", e.source);
+    it.str("error_id", e.id);
+    it.str("error", json);
+    it.close();
+    return it;
+}
+
+// ground errored <from where> <what was handed>: 0 once the Error is left for
+// Sentry, 1 when it was not, with why, and 2 when either is missing.
+int handleErrored(int argc, const(char)** argv) {
+    import core.stdc.stdio : stderr, stdout, fputs;
+    import core.stdc.stdlib : free, getenv;
+    import db : openDb, sqlite3, sqlite3_close;
     import hookrun : argLen;
+    import outbox : leave;
     if (argc != 4 || argLen(argv[2]) == 0 || argLen(argv[3]) == 0) {
-        fputs("ground errored <from where> <what>: what a person was shown as an error, told to Sentry whole\n", stderr);
+        fputs("ground errored <from where> <what was handed>: an Error a person was shown, told to Sentry whole\n", stderr);
         return 2;
     }
     auto sid = getenv("CLAUDE_CODE_SESSION_ID");
     size_t n = 0;
     if (sid !is null) while (sid[n] != 0) n++;
-    auto err = errorOf(argv[2][0 .. argLen(argv[2])], argv[3][0 .. argLen(argv[3])],
-        sid is null ? "" : sid[0 .. n], cast(long) time(null));
-    reportQuietly(err);
-    // 「[Opus 5.5] What the caller believes, and nothing else: a ground without this」
-    // 「[Opus 5.5] command prints its version and exits 0, and ag took that for told.」
-    import core.stdc.stdio : stdout;
+    const(char)[] session = sid is null ? "" : sid[0 .. n];
+
+    auto e = received(argv[2][0 .. argLen(argv[2])], argv[3][0 .. argLen(argv[3])]);
+    scope (exit) e.release();
+    auto json = e.json();
+    if (json is null) {
+        fputs("ground errored: the Error was not written, so it was not left for Sentry\n", stderr);
+        return 1;
+    }
+    scope (exit) free(json.ptr);
+    auto it = &itemOf(e, json, session);
+    if (it.text().length == 0) {
+        fputs("ground errored: the Error is larger than one item holds, so it was not left for Sentry\n", stderr);
+        return 1;
+    }
+    auto db = openDb();
+    if (db is null) {
+        fputs("ground errored: ground's store did not open, so the Error was not left for Sentry\n", stderr);
+        return 1;
+    }
+    scope (exit) sqlite3_close(db);
+    if (!leave(cast(sqlite3*) db, session, "error", *it, nowSeconds())) {
+        fputs("ground errored: the outbox refused the Error, so it was not left for Sentry\n", stderr);
+        return 1;
+    }
     fputs(TOLD.ptr, stdout);
     return 0;
+}
+
+private long nowSeconds() @nogc nothrow {
+    import core.stdc.time : time;
+    return cast(long) time(null);
 }
