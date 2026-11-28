@@ -14,6 +14,14 @@ module errored;
 import sacred_error : Origin, SacredError;
 import sentry : ItemOf;
 
+enum BOOK_COMMAND = q"EOS
+# an Error a person was shown, told to Sentry whole: what was drawn, then the
+# Error as sacred-error writes it, as the last line. ag hands it so; prints
+# "left for Sentry" once it is left, and why not otherwise:
+ground errored ag "a press errored: /api/collected/release answered 502
+{\"id\":\"ag-2026-11-28T10:42:32Z-1\",\"severity\":\"error\",\"context\":{\"surface\":\"ag\"},\"title\":\"a press was not done\",\"at\":\"2026-11-28T10:42:32Z\",\"source\":\"ag\"}"
+EOS";
+
 // ground, as the layer that makes and passes Errors.
 __gshared Origin here = Origin("ground", &clock);
 

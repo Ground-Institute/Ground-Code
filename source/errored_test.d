@@ -11,11 +11,13 @@ private size_t noClock(char[] into) @nogc nothrow { return 0; }
 // What ag hands ground: what it drew, a newline, and its Error whole as the last line.
 private char[] handed(ref SacredError made, const(char)[] drawn) {
     import core.stdc.stdlib : malloc;
+    import core.stdc.string : memcpy;
     auto j = made.json();
     auto text = (cast(char*) malloc(drawn.length + 1 + j.length))[0 .. drawn.length + 1 + j.length];
-    text[0 .. drawn.length] = drawn[];
+    // memcpy, as a slice copy wants druntime and dub test builds -betterC.
+    memcpy(text.ptr, drawn.ptr, drawn.length);
     text[drawn.length] = '\n';
-    text[drawn.length + 1 .. $] = j[];
+    memcpy(text.ptr + drawn.length + 1, j.ptr, j.length);
     return text;
 }
 
@@ -56,7 +58,8 @@ unittest {
     import core.stdc.stdlib : free, malloc;
     enum big = 70_000;
     auto raw = (cast(char*) malloc(big))[0 .. big];
-    raw[] = 'x';
+    import core.stdc.string : memset;
+    memset(raw.ptr, 'x', raw.length);
     Origin ag = Origin("ag", &noClock);
     What what;
     what.severity = Severity.error;
