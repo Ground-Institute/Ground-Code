@@ -60,7 +60,7 @@ bool userSaid(const(char)[] sessionId, const(char)[] name) {
 // 「[Opus 5.5] idx_attestations_pred_session: the session's prompts are read, not every row.」
 enum USER_SAID_SQL = "SELECT 1 FROM attestations WHERE json_extract(predicates, '$[0]') = 'UserPromptSubmit' AND json_extract(contexts, '$[0]') = 'session:' || ?1 AND instr(lower(json_extract(attributes, '$.prompt')), lower(?2)) > 0 LIMIT 1\0";
 
-// userSaid, asked of a store already open.
+// 「[Opus 5.5] userSaid, asked of a store already open.」
 bool userSaidIn(T)(T* db, const(char)[] sessionId, const(char)[] name) {
     import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
         sqlite3_bind_text, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
