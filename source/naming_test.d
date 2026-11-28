@@ -179,7 +179,7 @@ unittest {
     sqlite3_finalize(s);
     assert(bySession, "whether the person said a name is found in the session's prompts by index, not by reading every row");
 
-    // The prompts are as ground writes them: the session first among the contexts.
+    // 「[Opus 5.5] The prompts are as ground writes them: the session first among the contexts.」
     enum rows = "INSERT INTO attestations (id, subjects, predicates, contexts, actors, timestamp, attributes) VALUES "
         ~ "('p1', '[\"ses-a\"]', '[\"UserPromptSubmit\"]', '[\"session:ses-a\",\"origin:o\"]', '[\"u\"]', '2026-11-28', '{\"session_id\":\"ses-a\",\"prompt\":\"your name is wren\"}'), "
         ~ "('p2', '[\"ses-b\"]', '[\"UserPromptSubmit\"]', '[\"session:ses-b\",\"origin:o\"]', '[\"u\"]', '2026-11-28', '{\"session_id\":\"ses-b\",\"prompt\":\"hello\"}')\0";
