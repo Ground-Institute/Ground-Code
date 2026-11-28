@@ -4,12 +4,12 @@ module errored;
 // "only the thing that is also shown to a user"
 // "make it so the system cannot lie"
 //
-// What a tool beside ground shows a person as an error, ag first, is the
-// Error Sentry is told, whole. ag hands ground what it drew and, on the last
-// line, its Error as sacred-error writes one. ground receives it, as a layer
-// receives what it asked (sacred_error.d), passes it on with its one line, and
-// leaves it in its outbox, which the courier posts. An answer that is no Error
-// is ground's own finding, the answer whole as its raw.
+// 「[Opus 5.5] What a tool beside ground shows a person as an error, ag first, is the」
+// 「[Opus 5.5] Error Sentry is told, whole. ag hands ground what it drew and, on the last」
+// 「[Opus 5.5] line, its Error as sacred-error writes one. ground receives it, as a layer」
+// 「[Opus 5.5] receives what it asked (sacred_error.d), passes it on with its one line, and」
+// 「[Opus 5.5] leaves it in its outbox, which the courier posts. An answer that is no Error」
+// 「[Opus 5.5] is ground's own finding, the answer whole as its raw.」
 
 import sacred_error : Origin, SacredError;
 import sentry : ItemOf;
@@ -22,23 +22,23 @@ ground errored ag "a press errored: /api/collected/release answered 502
 {\"id\":\"ag-2026-11-28T10:42:32Z-1\",\"severity\":\"error\",\"context\":{\"surface\":\"ag\"},\"title\":\"a press was not done\",\"at\":\"2026-11-28T10:42:32Z\",\"source\":\"ag\"}"
 EOS";
 
-// ground, as the layer that makes and passes Errors.
+// 「[Opus 5.5] ground, as the layer that makes and passes Errors.」
 __gshared Origin here = Origin("ground", &clock);
 
-// The line ground adds to the trace of what it passes on.
+// 「[Opus 5.5] The line ground adds to the trace of what it passes on.」
 enum HOP = "ground errored left it for Sentry";
 
-// What ground errored prints once the Error is left for Sentry, and only then:
-// what the caller believes. A ground without this command prints its version
-// and exits 0.
+// 「[Opus 5.5] What ground errored prints once the Error is left for Sentry, and only then:」
+// 「[Opus 5.5] what the caller believes. A ground without this command prints its version」
+// 「[Opus 5.5] and exits 0.」
 enum TOLD = "left for Sentry\n\0";
 
-// As much as one item holds: an Error with a page in its raw, whole. The batch
-// the courier posts holds 256 KiB (sentry.d, BATCH_CAP).
+// 「[Opus 5.5] As much as one item holds: an Error with a page in its raw, whole. The batch」
+// 「[Opus 5.5] the courier posts holds 256 KiB (sentry.d, BATCH_CAP).」
 enum ITEM_BYTES = 192 * 1024;
 alias ErrorItem = ItemOf!ITEM_BYTES;
 
-// The time an Error is made, as sacred-error says one: UTC, to the second.
+// 「[Opus 5.5] The time an Error is made, as sacred-error says one: UTC, to the second.」
 size_t clock(char[] into) @nogc nothrow {
     import core.stdc.time : time, strftime, time_t, tm;
     import core.sys.posix.time : gmtime_r;
@@ -48,8 +48,8 @@ size_t clock(char[] into) @nogc nothrow {
     return strftime(into.ptr, into.length, "%Y-%m-%dT%H:%M:%SZ", &t);
 }
 
-// The Error in what `from` handed: its last line received, and passed on with
-// ground's line. The caller releases it.
+// 「[Opus 5.5] The Error in what `from` handed: its last line received, and passed on with」
+// 「[Opus 5.5] ground's line. The caller releases it.」
 SacredError received(const(char)[] from, const(char)[] handed) {
     import sacred_error : pass;
     size_t last = 0;
@@ -59,8 +59,8 @@ SacredError received(const(char)[] from, const(char)[] handed) {
     return pass(e, HOP);
 }
 
-// One log item holding the Error: its title as the body, and its JSON whole.
-// `over` on the item says it did not fit.
+// 「[Opus 5.5] One log item holding the Error: its title as the body, and its JSON whole.」
+// 「[Opus 5.5] `over` on the item says it did not fit.」
 ref ErrorItem itemOf(ref const SacredError e, const(char)[] json, const(char)[] sessionId) {
     import core.stdc.time : time;
     import sentry : openItemOf;
@@ -73,8 +73,8 @@ ref ErrorItem itemOf(ref const SacredError e, const(char)[] json, const(char)[] 
     return it;
 }
 
-// ground errored <from where> <what was handed>: 0 once the Error is left for
-// Sentry, 1 when it was not, with why, and 2 when either is missing.
+// 「[Opus 5.5] ground errored <from where> <what was handed>: 0 once the Error is left for」
+// 「[Opus 5.5] Sentry, 1 when it was not, with why, and 2 when either is missing.」
 int handleErrored(int argc, const(char)** argv) {
     import core.stdc.stdio : stderr, stdout, fputs;
     import core.stdc.stdlib : free, getenv;
