@@ -239,8 +239,10 @@ void reportDetached(const(char)[] dsn, const Envelope e, const(char)[] owedSessi
 
 // One log item on its own, without the envelope around it. A hook writes one
 // of these to the outbox and exits; the watcher wraps a batch in one envelope.
-struct Item {
-    char[4096] buf = 0;
+// 「[Opus 5.5] N is how much it holds: Item is ground's own, and an Error received whole」
+// 「[Opus 5.5] (errored.d) takes a larger one, which the batch carries as any other.」
+struct ItemOf(size_t N) {
+    char[N] buf = 0;
     size_t len;
     bool over;
     bool open;   // between the attributes' `{` and their `}`
@@ -323,9 +325,16 @@ struct Item {
     }
 }
 
+alias Item = ItemOf!4096;
+
 Item openItem(long unixSeconds, const(char)[] traceFor, const(char)[] level,
               const(char)[] body_) {
-    Item it;
+    return openItemOf!4096(unixSeconds, traceFor, level, body_);
+}
+
+ItemOf!N openItemOf(size_t N)(long unixSeconds, const(char)[] traceFor, const(char)[] level,
+              const(char)[] body_) {
+    ItemOf!N it;
     it.put(`{"timestamp":`);
     it.putLong(unixSeconds);
     it.put(`,"trace_id":"`);

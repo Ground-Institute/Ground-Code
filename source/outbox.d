@@ -13,11 +13,11 @@ import sentry : Item;
 // This is the one place every item passes with the store open, so the
 // session's model and effort, as ug wrote them down, are stamped on here;
 // a session ug never saw leaves its item as it came.
-bool leave(sqlite3* db, const(char)[] session, const(char)[] level, const Item it, long now) {
+bool leave(I)(sqlite3* db, const(char)[] session, const(char)[] level, ref const I it, long now) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_bind_int64, sqlite3_stmt, SQLITE_OK, SQLITE_DONE, SQLITE_TRANSIENT, modelOf;
 
-    __gshared Item stamped;
+    __gshared I stamped;
     stamped = it;
     auto m = modelOf(db, session);
     stamped.stamp("model", m.model());
