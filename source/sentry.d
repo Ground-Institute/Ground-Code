@@ -239,8 +239,8 @@ void reportDetached(const(char)[] dsn, const Envelope e, const(char)[] owedSessi
 
 // One log item on its own, without the envelope around it. A hook writes one
 // of these to the outbox and exits; the watcher wraps a batch in one envelope.
-// N is how much it holds: Item is ground's own, and an Error received whole
-// (errored.d) takes a larger one, which the batch carries as any other.
+// 「[Opus 5.5] N is how much it holds: Item is ground's own, and an Error received whole」
+// 「[Opus 5.5] (errored.d) takes a larger one, which the batch carries as any other.」
 struct ItemOf(size_t N) {
     char[N] buf = 0;
     size_t len;
