@@ -8,21 +8,21 @@ import sacred_error : Origin, SacredError, What, Severity;
 
 private size_t noClock(char[] into) @nogc nothrow { return 0; }
 
-// What ag hands ground: what it drew, a newline, and its Error whole as the last line.
+// 「[Opus 5.5] What ag hands ground: what it drew, a newline, and its Error whole as the last line.」
 private char[] handed(ref SacredError made, const(char)[] drawn) {
     import core.stdc.stdlib : malloc;
     import core.stdc.string : memcpy;
     auto j = made.json();
     auto text = (cast(char*) malloc(drawn.length + 1 + j.length))[0 .. drawn.length + 1 + j.length];
-    // memcpy, as a slice copy wants druntime and dub test builds -betterC.
+    // 「[Opus 5.5] memcpy, as a slice copy wants druntime and dub test builds -betterC.」
     memcpy(text.ptr, drawn.ptr, drawn.length);
     text[drawn.length] = '\n';
     memcpy(text.ptr + drawn.length + 1, j.ptr, j.length);
     return text;
 }
 
-// ag's Error comes to Sentry as ag made it, with ground's one line added to
-// its trace, and nothing else of it changed.
+// 「[Opus 5.5] ag's Error comes to Sentry as ag made it, with ground's one line added to」
+// 「[Opus 5.5] its trace, and nothing else of it changed.」
 unittest {
     Origin ag = Origin("ag", &noClock);
     What what;
@@ -43,7 +43,7 @@ unittest {
     made.release();
 }
 
-// What is no Error is ground's own finding, the answer whole as its raw.
+// 「[Opus 5.5] What is no Error is ground's own finding, the answer whole as its raw.」
 unittest {
     enum page = "a press errored\n<!DOCTYPE html><title>ground.institute | 502: Bad gateway</title>";
     auto e = received("ag", page);
@@ -53,7 +53,7 @@ unittest {
     e.release();
 }
 
-// The Error crosses to Sentry whole: an item holds its JSON, a page in its raw and all.
+// 「[Opus 5.5] The Error crosses to Sentry whole: an item holds its JSON, a page in its raw and all.」
 unittest {
     import core.stdc.stdlib : free, malloc;
     enum big = 70_000;
@@ -76,7 +76,7 @@ unittest {
     free(raw.ptr);
 }
 
-// Without a from-where and what was handed, nothing is told, and how to ask is said.
+// 「[Opus 5.5] Without a from-where and what was handed, nothing is told, and how to ask is said.」
 unittest {
     const(char)*[3] argv = ["ground", "errored", "ag"];
     assert(handleErrored(3, argv.ptr) == 2);
