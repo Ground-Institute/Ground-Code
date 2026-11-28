@@ -1,5 +1,5 @@
-/// The Sacred Error, in D: the same value `src/lib.rs`, `error.go`,
-/// `src/error.ts` and the Swift package read and write. See `ERROR.md`.
+/// 「[Opus 5.5] The Sacred Error, in D: the same value `src/lib.rs`, `error.go`,」
+/// 「[Opus 5.5] `src/error.ts` and the Swift package read and write. See `ERROR.md`.」
 module sacred_error;
 
 // "sacred-error should be the main owner of what we see as an error, the way an end user would experience it."
@@ -20,7 +20,7 @@ import core.sys.posix.locale : LC_ALL_MASK, freelocale, locale_t, newlocale, use
 
 @nogc nothrow:
 
-/// A closed set of four. A label outside it is not the shape.
+/// 「[Opus 5.5] A closed set of four. A label outside it is not the shape.」
 enum Severity : ubyte
 {
     info,
@@ -29,7 +29,7 @@ enum Severity : ubyte
     panic,
 }
 
-/// The severity as it crosses.
+/// 「[Opus 5.5] The severity as it crosses.」
 const(char)[] label(Severity s)
 {
     switch (s)
@@ -45,19 +45,19 @@ const(char)[] label(Severity s)
     }
 }
 
-/// Where on a surface the failure was triggered, in pixels.
+/// 「[Opus 5.5] Where on a surface the failure was triggered, in pixels.」
 struct Anchor
 {
     double x = 0;
     double y = 0;
 }
 
-/// Where the failure happened.
+/// 「[Opus 5.5] Where the failure happened.」
 struct Context
 {
     const(char)[] surface;
     const(char)[] region;
-    /// Whether `anchor` is set.
+    /// 「[Opus 5.5] Whether `anchor` is set.」
     bool placed;
     Anchor anchor;
 }
@@ -76,18 +76,18 @@ struct What
 {
     Severity severity;
     Context context;
-    /// What did not happen, as the person meets it.
+    /// 「[Opus 5.5] What did not happen, as the person meets it.」
     const(char)[] title;
-    /// What was said of it: the cause's own words.
+    /// 「[Opus 5.5] What was said of it: the cause's own words.」
     const(char)[] why;
-    /// What a program reads of it. An empty Code is no code.
+    /// 「[Opus 5.5] What a program reads of it. An empty Code is no code.」
     Code code;
-    /// The JSON pointer to what failed.
+    /// 「[Opus 5.5] The JSON pointer to what failed.」
     const(char)[] path;
-    /// The payload that failed, whole.
+    /// 「[Opus 5.5] The payload that failed, whole.」
     const(char)[] raw;
     const(char)[] ffiCall;
-    /// Where in the code, when it is not the line that calls `make`.
+    /// 「[Opus 5.5] Where in the code, when it is not the line that calls `make`.」
     const(char)[] location;
     const(char)[] jsStack;
     const(char)[] rawStderr;
@@ -107,7 +107,7 @@ struct SacredError
     Context context() const => p.context;
     const(char)[] title() const => p.title;
     const(char)[] why() const => p.why;
-    /// The Error's code. An empty Code is no code.
+    /// 「[Opus 5.5] The Error's code. An empty Code is no code.」
     Code code() const => p.code;
     const(char)[] path() const => p.path;
     const(const(char)[])[] trace() const => p.trace;
@@ -123,7 +123,7 @@ struct SacredError
     /// 「[Fable 5.2] Whether an Origin made this or it was received: `SacredError.init` is not one.」
     bool made() const => unmade(p) is null;
 
-    /// Gives back the text this Error owns.
+    /// 「[Opus 5.5] Gives back the text this Error owns.」
     void release()
     {
         if (arena !is null)
@@ -143,7 +143,7 @@ struct SacredError
         return w.broken ? 0 : w.n;
     }
 
-    /// The Error as it crosses, in text the caller frees with `core.stdc.stdlib.free`.
+    /// 「[Opus 5.5] The Error as it crosses, in text the caller frees with `core.stdc.stdlib.free`.」
     char[] json() const
     {
         immutable need = write(null);
@@ -165,7 +165,7 @@ struct Origin
 {
 @nogc nothrow:
     const(char)[] name;
-    /// Writes the time into `into` and returns its length.
+    /// 「[Opus 5.5] Writes the time into `into` and returns its length.」
     size_t function(char[] into) @nogc nothrow clock;
     private shared ulong count;
 
@@ -341,7 +341,7 @@ SacredError anchored(ref const SacredError e, Anchor at)
 
 private:
 
-/// Every field of an Error, as slices of someone's text.
+/// 「[Opus 5.5] Every field of an Error, as slices of someone's text.」
 struct Parts
 {
     const(char)[] id;
@@ -362,7 +362,7 @@ struct Parts
     bool requiresReload;
 }
 
-/// Why these parts are no Error, or null when they are one.
+/// 「[Opus 5.5] Why these parts are no Error, or null when they are one.」
 const(char)[] unmade(ref const Parts p)
 {
     if (p.id.length == 0)
@@ -406,7 +406,7 @@ struct InC
     }
 }
 
-/// An Error owning a copy of every part, with `hop` after its trace when given.
+/// 「[Opus 5.5] An Error owning a copy of every part, with `hop` after its trace when given.」
 SacredError own(ref const Parts from, const(char)[] hop, bool append = false)
 {
     immutable lines = from.trace.length + (append ? 1 : 0);
@@ -466,12 +466,12 @@ SacredError own(ref const Parts from, const(char)[] hop, bool append = false)
     return e;
 }
 
-/// Writes JSON into `into`, counting past its end.
+/// 「[Opus 5.5] Writes JSON into `into`, counting past its end.」
 struct Writer
 {
     char[] into;
     size_t n;
-    /// A number did not come out as JSON's number: what was written is not to be used.
+    /// 「[Opus 5.5] A number did not come out as JSON's number: what was written is not to be used.」
     bool broken;
 
 @nogc nothrow:
@@ -597,7 +597,7 @@ struct Writer
         put('}');
     }
 
-    /// What was given to a make that was not an Error, so it is kept.
+    /// 「[Opus 5.5] What was given to a make that was not an Error, so it is kept.」
     void what(ref const What given)
     {
         text(`{"severity":`);
@@ -638,7 +638,7 @@ bool same(const(char)[] a, const(char)[] b)
     return true;
 }
 
-/// Reads the shape strictly. An Error that is not `made` came with `why` saying why not.
+/// 「[Opus 5.5] Reads the shape strictly. An Error that is not `made` came with `why` saying why not.」
 SacredError read(const(char)[] text, out const(char)[] why, out bool here)
 {
     // 「[Fable 5.2] Bytes that are not UTF-8 are no JSON, whatever they sit inside.」
@@ -647,7 +647,7 @@ SacredError read(const(char)[] text, out const(char)[] why, out bool here)
         why = "it is not UTF-8";
         return SacredError.init;
     }
-    // Unescaped text is never longer than its JSON, and a trace line takes at least `"",`.
+    // 「[Opus 5.5] Unescaped text is never longer than its JSON, and a trace line takes at least `"",`.」
     immutable lines = text.length / 3 + 1;
     immutable table = lines * (const(char)[]).sizeof;
     auto scratch = cast(char*) malloc(table + text.length + 1);
@@ -690,7 +690,7 @@ struct Reader
     char* buf;
     size_t used;
     const(char)[][] lines;
-    /// What failed was this side's, not what was read.
+    /// 「[Opus 5.5] What failed was this side's, not what was read.」
     bool local;
 
 @nogc nothrow:
@@ -776,7 +776,7 @@ struct Reader
         }
     }
 
-    /// A JSON string, unescaped into the scratch.
+    /// 「[Opus 5.5] A JSON string, unescaped into the scratch.」
     bool str(out const(char)[] s)
     {
         ws();
@@ -847,7 +847,7 @@ struct Reader
         return fail("a string does not end");
     }
 
-    /// A string, or null for an optional field that is absent.
+    /// 「[Opus 5.5] A string, or null for an optional field that is absent.」
     bool optional(const(char)[] name, out const(char)[] s)
     {
         if (word("null"))
@@ -857,7 +857,7 @@ struct Reader
         return true;
     }
 
-    /// A number by JSON's grammar, however long, and finite.
+    /// 「[Opus 5.5] A number by JSON's grammar, however long, and finite.」
     bool number(out double d)
     {
         ws();
@@ -918,7 +918,7 @@ struct Reader
         return true;
     }
 
-    /// Any JSON value, read past.
+    /// 「[Opus 5.5] Any JSON value, read past.」
     bool skip(int depth = 0)
     {
         if (depth > 64)
@@ -966,7 +966,7 @@ struct Reader
         return number(d) ? true : fail("it holds what is not JSON");
     }
 
-    /// Walks one object, handing each member's name to `member`.
+    /// 「[Opus 5.5] Walks one object, handing each member's name to `member`.」
     bool object(scope bool delegate(const(char)[] name) @nogc nothrow member)
     {
         if (!eat('{'))
