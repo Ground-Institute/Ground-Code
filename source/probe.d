@@ -9,6 +9,12 @@ import db : ZBuf, sqlite3;
 // Each piece's score is an attestation in ground's store, and sky carries the
 // store to the node. The asking runs in a child the hook lets go of.
 enum PREDICATE = "AIProseScoreProbeVariantA1";
+
+// "Every PR answers made: []"
+// What a session committed, one row per file the commit changes, written for
+// every commit whether or not it added prose: the probe writes rows only for
+// prose, so a commit with none was no commit of the session's anywhere.
+enum COMMITTED = "Committed";
 enum INSTRUCTIONS = "How would you describe this piece of prose?";
 static immutable string[10] CRITERIA = ["Inverted", "Hedged", "Caveated", "Deferred", "Expanded",
                                         "Inferred", "Warstory", "Blamed", "Referenced", "Specified"];
@@ -26,6 +32,19 @@ private const(char)[] strip(const(char)[] s) {
     while (b < e && (s[b] == ' ' || s[b] == '\t')) b++;
     while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r')) e--;
     return s[b .. e];
+}
+
+// Every file a diff adds or changes, by its path in the repository, once each.
+// A file it deletes is no file of the commit's now.
+void eachFile(const(char)[] diff, scope void delegate(const(char)[] path) found) {
+    size_t at = 0;
+    while (at < diff.length) {
+        size_t end = at;
+        while (end < diff.length && diff[end] != '\n') end++;
+        auto line = diff[at .. end];
+        at = end + 1;
+        if (line.length > 6 && line[0 .. 6] == "+++ b/") found(line[6 .. $]);
+    }
 }
 
 // Every piece of prose a diff added, outside quotes: a run of comment lines
@@ -215,10 +234,73 @@ void probeDetached(const(char)[] sha, const(char)[] tree, const(char)[] sessionI
         freopen("/dev/null\0".ptr, "w\0".ptr, stderr);
     }
     // Read before the scoring, which needs a Jev token and the removal check does not.
+    // Before the scoring, which needs a Jev token: what the session committed
+    // needs none.
+    attestCommitted(sha, tree, sessionId);
     import quoteremoval : attestRemovals;
     attestRemovals(sha, tree, sessionId);
     probeCommit(sha, tree, sessionId);
     _exit(0);
+}
+
+// Whether this commit was attested as committed already: a PostToolUse can be heard twice.
+private bool committedAlready(sqlite3* db, const(char)[] sha) {
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
+                sqlite3_stmt, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
+    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"" ~ COMMITTED ~ "\"]' "
+        ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    sqlite3_bind_text(stmt, 1, sha.ptr, cast(int) sha.length, SQLITE_TRANSIENT);
+    auto found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return found;
+}
+
+// One Committed row for each file the commit changes: the commit, the file by
+// its path in the repository, and the session.
+void attestCommitted(const(char)[] sha, const(char)[] tree, const(char)[] sessionId) {
+    import errors : sayQuietly;
+    import db : openDb, sqlite3_close, attestEvent;
+    import libgit2 : Repo;
+    __gshared Repo g;
+    if (!g.open(tree)) {
+        sayQuietly("committed.diff", "the tree would not open, so what this commit changed was not attested",
+                   -1, sessionId, COMMITTED, sha);
+        return;
+    }
+    __gshared char[4 * 1024 * 1024] diff = "";
+    auto shown = g.show(sha, diff[]);
+    g.close();
+    if (shown is null) {
+        sayQuietly("committed.diff", "the commit would not read, so what it changed was not attested",
+                   -1, sessionId, COMMITTED, sha);
+        return;
+    }
+    auto db = openDb();
+    if (db is null) {
+        sayQuietly("committed.store", "the store would not open, so this commit was not attested",
+                   -1, sessionId, COMMITTED, sha);
+        return;
+    }
+    scope (exit) sqlite3_close(db);
+    if (committedAlready(db, sha)) return;
+    size_t index = 0;
+    eachFile(shown, (const(char)[] file) {
+        __gshared char[2048] attrs = 0;
+        size_t n;
+        char[] dest = attrs[];
+        void put(const(char)[] s) { foreach (c; s) if (n < dest.length) dest[n++] = c; }
+        put(`{"commit":"`); putJson(dest, n, sha);
+        put(`","file":"`); putJson(dest, n, file);
+        put(`"}`);
+        __gshared ZBuf tag;
+        tag.reset();
+        tag.put(sha);
+        tag.put(":");
+        tag.putUint(cast(ulong) index++);
+        attestEvent(db, COMMITTED, tree, sessionId, attrs[0 .. n], tag.slice());
+    });
 }
 
 // Whether this commit's prose was scored already: a PostToolUse can be heard twice.
