@@ -89,11 +89,11 @@ void eachPiece(const(char)[] diff, scope void delegate(const(char)[] file, const
 }
 
 // The commit `git commit` says it made: `[branch sha]` or
-// `[branch (root-commit) sha]` starting a line. Empty when no line says one.
+// 「[Opus 5.5] `[branch (root-commit) sha]` starting a line. Empty when no line says one.」
 //
 // "ground on l wrote its last AIProseScoreProbeVariantA1 row 2026-11-28 16:41:58; commits after got none"
-// Every line is read: pre-commit prints `[WARNING]` and `[INFO]` lines before
-// it, and those name no commit.
+// 「[Opus 5.5] Every line is read: pre-commit prints `[WARNING]` and `[INFO]` lines before」
+// 「[Opus 5.5] it, and those name no commit.」
 const(char)[] committedSha(const(char)[] stdout) {
     __gshared char[64] buf = 0;
     size_t at = 0;
@@ -120,14 +120,14 @@ const(char)[] committedSha(const(char)[] stdout) {
     return "";
 }
 
-// The commit a PostToolUse commit made, whole. PostToolUse is only heard for a
-// command that exited 0: the sha git commit printed, or else the tree's HEAD
-// when it was committed in the last ten minutes. `git commit -q` prints
-// nothing, and `git commit -q && git log --oneline -1` prints no commit line.
-// A HEAD older than that is no commit this command made.
+// 「[Opus 5.5] The commit a PostToolUse commit made, whole. PostToolUse is only heard for a」
+// 「[Opus 5.5] command that exited 0: the sha git commit printed, or else the tree's HEAD」
+// 「[Opus 5.5] when it was committed in the last ten minutes. `git commit -q` prints」
+// 「[Opus 5.5] nothing, and `git commit -q && git log --oneline -1` prints no commit line.」
+// 「[Opus 5.5] A HEAD older than that is no commit this command made.」
 //
 // "1991 of 11704 probe rows hold a 7-8 char sha from git commit's [branch sha] line, which never equals a PR head's 40-char sha"
-// The sha git commit prints is short: HEAD, beginning with it, names it whole.
+// 「[Opus 5.5] The sha git commit prints is short: HEAD, beginning with it, names it whole.」
 const(char)[] commitOf(const(char)[] stdout, const(char)[] tree) {
     import libgit2 : Repo;
     import core.stdc.time : time;
@@ -373,9 +373,9 @@ unittest {
 
 unittest {
     // `git commit -q` prints nothing, and PostToolUse is only heard for a
-    // command that exited 0, so the commit it made is the tree's HEAD, when
-    // HEAD was committed just now. The fixture's HEAD is of 2026-01-01: silence
-    // over it names no commit (probe_test.d holds a HEAD made now).
+    // 「[Opus 5.5] command that exited 0, so the commit it made is the tree's HEAD, when」
+    // 「[Opus 5.5] HEAD was committed just now. The fixture's HEAD is of 2026-01-01: silence」
+    // 「[Opus 5.5] over it names no commit (probe_test.d holds a HEAD made now).」
     import libgit2_test : fixture, gitOut;
     auto root = fixture();
     assert(commitOf("", root.text()) == "");
