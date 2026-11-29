@@ -337,8 +337,8 @@ unittest {
     assert(gitOut(fresh.text(), "rev-parse HEAD").text() == gitOut(r, "rev-parse HEAD").text());
     assert(gitOut(fresh.text(), "status --porcelain").n == 0, "checked out whole");
 
-    // A scratch directory of its own holds it: at $TMPDIR/pre, one run left it
-    // there and every run after failed with "directory exists" (2026-11-29).
+    // 「[Opus 5.5] A scratch directory of its own holds it: at $TMPDIR/pre, one run left it」
+    // 「[Opus 5.5] there and every run after failed with "directory exists" (2026-11-29).」
     Buf pre;
     auto beside = scratch("pre");
     pre.put(beside.text());
