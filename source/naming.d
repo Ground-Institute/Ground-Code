@@ -49,14 +49,23 @@ const(char)[] givenAs(const(char)[] giver) {
 // Whether the person said this name to the session: it stands in a prompt of
 // theirs, as ground wrote each one down.
 bool userSaid(const(char)[] sessionId, const(char)[] name) {
-    import db : openDb, sqlite3, sqlite3_close, sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
-        sqlite3_bind_text, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
+    import db : openDb, sqlite3_close;
     auto db = openDb();
     if (db is null) return false;
     scope (exit) sqlite3_close(db);
-    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"UserPromptSubmit\"]' AND json_extract(attributes, '$.session_id') = ?1 AND instr(lower(json_extract(attributes, '$.prompt')), lower(?2)) > 0 LIMIT 1\0";
+    return userSaidIn(db, sessionId, name);
+}
+
+// 「[Opus 5.5] A prompt's first context is its session (session:<id>), and the two are」
+// 「[Opus 5.5] idx_attestations_pred_session: the session's prompts are read, not every row.」
+enum USER_SAID_SQL = "SELECT 1 FROM attestations WHERE json_extract(predicates, '$[0]') = 'UserPromptSubmit' AND json_extract(contexts, '$[0]') = 'session:' || ?1 AND instr(lower(json_extract(attributes, '$.prompt')), lower(?2)) > 0 LIMIT 1\0";
+
+// 「[Opus 5.5] userSaid, asked of a store already open.」
+bool userSaidIn(T)(T* db, const(char)[] sessionId, const(char)[] name) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
+        sqlite3_bind_text, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    if (sqlite3_prepare_v2(db, USER_SAID_SQL.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     scope (exit) sqlite3_finalize(stmt);
     sqlite3_bind_text(stmt, 1, sessionId.ptr, cast(int) sessionId.length, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, name.ptr, cast(int) name.length, SQLITE_TRANSIENT);
