@@ -337,10 +337,12 @@ unittest {
     assert(gitOut(fresh.text(), "rev-parse HEAD").text() == gitOut(r, "rev-parse HEAD").text());
     assert(gitOut(fresh.text(), "status --porcelain").n == 0, "checked out whole");
 
+    // A scratch directory of its own holds it: at $TMPDIR/pre, one run left it
+    // there and every run after failed with "directory exists" (2026-11-29).
     Buf pre;
-    auto dir = top.text();
-    pre.put(dir[0 .. dir.length - lastSegment(dir).length]);
-    pre.put("pre");
+    auto beside = scratch("pre");
+    pre.put(beside.text());
+    pre.put("/pre");
     assert(g.addWorktree(pre.text()), g.why());
     assert(gitOut(pre.text(), "rev-parse HEAD").text() == gitOut(r, "rev-parse pre").text(),
            "the branch that was there is the one checked out");

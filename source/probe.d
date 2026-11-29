@@ -89,39 +89,61 @@ void eachPiece(const(char)[] diff, scope void delegate(const(char)[] file, const
 }
 
 // The commit `git commit` says it made: `[branch sha]` or
-// `[branch (root-commit) sha]` on its first line. Empty when it made none.
+// `[branch (root-commit) sha]` starting a line. Empty when no line says one.
+//
+// "ground on l wrote its last AIProseScoreProbeVariantA1 row 2026-11-28 16:41:58; commits after got none"
+// Every line is read: pre-commit prints `[WARNING]` and `[INFO]` lines before
+// it, and those name no commit.
 const(char)[] committedSha(const(char)[] stdout) {
     __gshared char[64] buf = 0;
-    if (stdout.length == 0 || stdout[0] != '[') return "";
-    size_t close = 0;
-    while (close < stdout.length && stdout[close] != ']' && stdout[close] != '\n') close++;
-    if (close >= stdout.length || stdout[close] != ']') return "";
-    size_t start = close;
-    while (start > 1 && stdout[start - 1] != ' ') start--;
-    auto sha = stdout[start .. close];
-    if (sha.length < 7 || sha.length > buf.length) return "";
-    foreach (c; sha)
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return "";
-    foreach (i, c; sha) buf[i] = c;
-    return buf[0 .. sha.length];
+    size_t at = 0;
+    while (at < stdout.length) {
+        size_t end = at;
+        while (end < stdout.length && stdout[end] != '\n') end++;
+        auto line = stdout[at .. end];
+        at = end + 1;
+        if (line.length == 0 || line[0] != '[') continue;
+        size_t close = 0;
+        while (close < line.length && line[close] != ']') close++;
+        if (close >= line.length) continue;
+        size_t start = close;
+        while (start > 1 && line[start - 1] != ' ') start--;
+        auto sha = line[start .. close];
+        if (sha.length < 7 || sha.length > buf.length) continue;
+        bool hex = true;
+        foreach (c; sha)
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { hex = false; break; }
+        if (!hex) continue;
+        foreach (i, c; sha) buf[i] = c;
+        return buf[0 .. sha.length];
+    }
+    return "";
 }
 
-// The commit a PostToolUse commit made. `git commit -q` prints nothing, and
-// PostToolUse is only heard for a command that exited 0, so silence names the
-// tree's HEAD. Anything else printed without a sha made no commit.
+// The commit a PostToolUse commit made, whole. PostToolUse is only heard for a
+// command that exited 0: the sha git commit printed, or else the tree's HEAD
+// when it was committed in the last ten minutes. `git commit -q` prints
+// nothing, and `git commit -q && git log --oneline -1` prints no commit line.
+// A HEAD older than that is no commit this command made.
+//
+// "1991 of 11704 probe rows hold a 7-8 char sha from git commit's [branch sha] line, which never equals a PR head's 40-char sha"
+// The sha git commit prints is short: HEAD, beginning with it, names it whole.
 const(char)[] commitOf(const(char)[] stdout, const(char)[] tree) {
-    auto sha = committedSha(stdout);
-    if (sha.length > 0) return sha;
-    foreach (c; stdout)
-        if (c != '\n' && c != '\r' && c != ' ' && c != '\t') return "";
     import libgit2 : Repo;
+    import core.stdc.time : time;
+    enum recent = 600;
+    auto sha = committedSha(stdout);
     __gshared Repo g;
     __gshared char[40] head = 0;
-    if (!g.open(tree)) return "";
+    if (!g.open(tree)) return sha;
     auto id = g.headId();
     size_t n;
     if (id !is null) foreach (i, c; id) { head[i] = c; n = i + 1; }
+    auto at = g.headTime();
     g.close();
+    if (sha.length > 0)
+        return n == 40 && sha.length <= 40 && head[0 .. sha.length] == sha ? head[0 .. n] : sha;
+    if (n != 40 || at <= 0 || cast(long) time(null) - at > recent) return "";
     return head[0 .. n];
 }
 
@@ -351,12 +373,13 @@ unittest {
 
 unittest {
     // `git commit -q` prints nothing, and PostToolUse is only heard for a
-    // command that exited 0, so the commit it made is the tree's HEAD.
+    // command that exited 0, so the commit it made is the tree's HEAD, when
+    // HEAD was committed just now. The fixture's HEAD is of 2026-01-01: silence
+    // over it names no commit (probe_test.d holds a HEAD made now).
     import libgit2_test : fixture, gitOut;
     auto root = fixture();
-    auto head = gitOut(root.text(), "rev-parse HEAD");
-    assert(commitOf("", root.text()) == head.text());
-    assert(commitOf("\n", root.text()) == head.text());
+    assert(commitOf("", root.text()) == "");
+    assert(commitOf("\n", root.text()) == "");
     assert(commitOf("[main d4bf9cd] x\n", root.text()) == "d4bf9cd");
     assert(commitOf("On branch main\nnothing to commit, working tree clean\n", root.text()) == "",
         "a command that printed something else made no commit");

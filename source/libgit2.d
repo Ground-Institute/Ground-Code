@@ -1410,6 +1410,17 @@ struct Repo {
         return headBuf[0 .. 40];
     }
 
+    // `git log -1 --format=%ct HEAD`: when HEAD's commit was committed, in unix
+    // seconds. 0 when HEAD names no commit.
+    long headTime() {
+        git_oid id;
+        if (git_reference_name_to_id(&id, repo, "HEAD") < 0) { say("HEAD would not resolve"); return 0; }
+        git_commit* c;
+        if (git_commit_lookup(&c, repo, &id) < 0) { say("HEAD's commit would not read"); return 0; }
+        scope (exit) git_commit_free(c);
+        return git_commit_time(c);
+    }
+
     // `git stash push --include-untracked -m <message>`: 1 stashed, 0 nothing
     // to stash, -1 refused.
     int stashPush(const(char)[] message) {
