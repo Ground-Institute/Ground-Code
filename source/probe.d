@@ -11,9 +11,9 @@ import db : ZBuf, sqlite3;
 enum PREDICATE = "AIProseScoreProbeVariantA1";
 
 // "Every PR answers made: []"
-// What a session committed, one row per file the commit changes, written for
-// every commit whether or not it added prose: the probe writes rows only for
-// prose, so a commit with none was no commit of the session's anywhere.
+// 「[Opus 5.5] What a session committed, one row per file the commit changes, written for」
+// 「[Opus 5.5] every commit whether or not it added prose: the probe writes rows only for」
+// 「[Opus 5.5] prose, so a commit with none was no commit of the session's anywhere.」
 enum COMMITTED = "Committed";
 enum INSTRUCTIONS = "How would you describe this piece of prose?";
 static immutable string[10] CRITERIA = ["Inverted", "Hedged", "Caveated", "Deferred", "Expanded",
@@ -34,8 +34,8 @@ private const(char)[] strip(const(char)[] s) {
     return s[b .. e];
 }
 
-// Every file a diff adds or changes, by its path in the repository, once each.
-// A file it deletes is no file of the commit's now.
+// 「[Opus 5.5] Every file a diff adds or changes, by its path in the repository, once each.」
+// 「[Opus 5.5] A file it deletes is no file of the commit's now.」
 void eachFile(const(char)[] diff, scope void delegate(const(char)[] path) found) {
     size_t at = 0;
     while (at < diff.length) {
@@ -234,8 +234,8 @@ void probeDetached(const(char)[] sha, const(char)[] tree, const(char)[] sessionI
         freopen("/dev/null\0".ptr, "w\0".ptr, stderr);
     }
     // Read before the scoring, which needs a Jev token and the removal check does not.
-    // Before the scoring, which needs a Jev token: what the session committed
-    // needs none.
+    // 「[Opus 5.5] Before the scoring, which needs a Jev token: what the session committed」
+    // 「[Opus 5.5] needs none.」
     attestCommitted(sha, tree, sessionId);
     import quoteremoval : attestRemovals;
     attestRemovals(sha, tree, sessionId);
@@ -243,7 +243,7 @@ void probeDetached(const(char)[] sha, const(char)[] tree, const(char)[] sessionI
     _exit(0);
 }
 
-// Whether this commit was attested as committed already: a PostToolUse can be heard twice.
+// 「[Opus 5.5] Whether this commit was attested as committed already: a PostToolUse can be heard twice.」
 private bool committedAlready(sqlite3* db, const(char)[] sha) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_stmt, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
@@ -257,8 +257,8 @@ private bool committedAlready(sqlite3* db, const(char)[] sha) {
     return found;
 }
 
-// One Committed row for each file the commit changes: the commit, the file by
-// its path in the repository, and the session.
+// 「[Opus 5.5] One Committed row for each file the commit changes: the commit, the file by」
+// 「[Opus 5.5] its path in the repository, and the session.」
 void attestCommitted(const(char)[] sha, const(char)[] tree, const(char)[] sessionId) {
     import errors : sayQuietly;
     import db : openDb, sqlite3_close, attestEvent;
