@@ -49,14 +49,23 @@ const(char)[] givenAs(const(char)[] giver) {
 // Whether the person said this name to the session: it stands in a prompt of
 // theirs, as ground wrote each one down.
 bool userSaid(const(char)[] sessionId, const(char)[] name) {
-    import db : openDb, sqlite3, sqlite3_close, sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
-        sqlite3_bind_text, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
+    import db : openDb, sqlite3_close;
     auto db = openDb();
     if (db is null) return false;
     scope (exit) sqlite3_close(db);
-    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"UserPromptSubmit\"]' AND json_extract(attributes, '$.session_id') = ?1 AND instr(lower(json_extract(attributes, '$.prompt')), lower(?2)) > 0 LIMIT 1\0";
+    return userSaidIn(db, sessionId, name);
+}
+
+// 「[Opus 5.5] A prompt's first context is its session (session:<id>), and the two are」
+// 「[Opus 5.5] idx_attestations_pred_session: the session's prompts are read, not every row.」
+enum USER_SAID_SQL = "SELECT 1 FROM attestations WHERE json_extract(predicates, '$[0]') = 'UserPromptSubmit' AND json_extract(contexts, '$[0]') = 'session:' || ?1 AND instr(lower(json_extract(attributes, '$.prompt')), lower(?2)) > 0 LIMIT 1\0";
+
+// 「[Opus 5.5] userSaid, asked of a store already open.」
+bool userSaidIn(T)(T* db, const(char)[] sessionId, const(char)[] name) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
+        sqlite3_bind_text, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    if (sqlite3_prepare_v2(db, USER_SAID_SQL.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     scope (exit) sqlite3_finalize(stmt);
     sqlite3_bind_text(stmt, 1, sessionId.ptr, cast(int) sessionId.length, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, name.ptr, cast(int) name.length, SQLITE_TRANSIENT);
@@ -122,7 +131,9 @@ const(char)[] keptGiver(const(char)* keyAt, char[] buf) {
 
 // The name kept beside the key at keyAt, given at node. Null when none is
 // kept, or the one kept was another node's: a name is one node's to give.
-const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf) {
+// 「[Opus 5.5] A name given at before counts as node's too: what q's laye named was」
+// 「[Opus 5.5] brought whole to laye's own address, where names are kept now.」
+const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf, const(char)[] before = null) {
     import core.stdc.stdio : fopen, fread, fclose;
     auto at = nameFile(keyAt);
     if (at is null) return null;
@@ -137,7 +148,7 @@ const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf) {
     auto rest = buf[line + 1 .. got];
     size_t end = 0;
     while (end < rest.length && rest[end] != '\n') end++;
-    if (rest[0 .. end] != node) return null;
+    if (rest[0 .. end] != node && (before.length == 0 || rest[0 .. end] != before)) return null;
     return buf[0 .. line];
 }
 
@@ -353,7 +364,7 @@ int handleName(int argc, const(char)** argv) {
     size_t n = 0;
     while (sid[n] != 0) n++;
     auto here = nodeHere();
-    if (here.sandUrl.length == 0) {
+    if (here.saidAt.length == 0) {
         fputs("ground name: ", stderr);
         fputs(here.why().length > 0 ? here.said.ptr() : "no node to be named at\0".ptr, stderr);
         fputs("\n", stderr);
@@ -361,7 +372,7 @@ int handleName(int argc, const(char)** argv) {
     }
     __gshared Named named;
     auto giver = userSaid(sid[0 .. n], wanted) ? cast(const(char)[]) Giver.user : cast(const(char)[]) Giver.itself;
-    if (nameSession(here.sandUrl, sessionKeyFile(sid[0 .. n]), wanted, giver, named) != 1) {
+    if (nameSession(here.saidAt, sessionKeyFile(sid[0 .. n]), wanted, giver, named) != 1) {
         fputs("ground name: ", stderr);
         fputs(named.why.ptr(), stderr);
         fputs("\n", stderr);
@@ -381,7 +392,7 @@ int handleName(int argc, const(char)** argv) {
     line.put(" (");
     line.put(named.did.slice());
     line.put(") at ");
-    line.put(here.sandUrl);
+    line.put(here.saidAt);
     line.put("\n");
     fputs(line.ptr(), stdout);
     return 0;

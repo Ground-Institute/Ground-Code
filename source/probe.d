@@ -9,6 +9,12 @@ import db : ZBuf, sqlite3;
 // Each piece's score is an attestation in ground's store, and sky carries the
 // store to the node. The asking runs in a child the hook lets go of.
 enum PREDICATE = "AIProseScoreProbeVariantA1";
+
+// "Every PR answers made: []"
+// 「[Opus 5.5] What a session committed, one row per file the commit changes, written for」
+// 「[Opus 5.5] every commit whether or not it added prose: the probe writes rows only for」
+// 「[Opus 5.5] prose, so a commit with none was no commit of the session's anywhere.」
+enum COMMITTED = "Committed";
 enum INSTRUCTIONS = "How would you describe this piece of prose?";
 static immutable string[10] CRITERIA = ["Inverted", "Hedged", "Caveated", "Deferred", "Expanded",
                                         "Inferred", "Warstory", "Blamed", "Referenced", "Specified"];
@@ -26,6 +32,19 @@ private const(char)[] strip(const(char)[] s) {
     while (b < e && (s[b] == ' ' || s[b] == '\t')) b++;
     while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r')) e--;
     return s[b .. e];
+}
+
+// 「[Opus 5.5] Every file a diff adds or changes, by its path in the repository, once each.」
+// 「[Opus 5.5] A file it deletes is no file of the commit's now.」
+void eachFile(const(char)[] diff, scope void delegate(const(char)[] path) found) {
+    size_t at = 0;
+    while (at < diff.length) {
+        size_t end = at;
+        while (end < diff.length && diff[end] != '\n') end++;
+        auto line = diff[at .. end];
+        at = end + 1;
+        if (line.length > 6 && line[0 .. 6] == "+++ b/") found(line[6 .. $]);
+    }
 }
 
 // Every piece of prose a diff added, outside quotes: a run of comment lines
@@ -89,39 +108,61 @@ void eachPiece(const(char)[] diff, scope void delegate(const(char)[] file, const
 }
 
 // The commit `git commit` says it made: `[branch sha]` or
-// `[branch (root-commit) sha]` on its first line. Empty when it made none.
+// 「[Opus 5.5] `[branch (root-commit) sha]` starting a line. Empty when no line says one.」
+//
+// "ground on l wrote its last AIProseScoreProbeVariantA1 row 2026-11-28 16:41:58; commits after got none"
+// 「[Opus 5.5] Every line is read: pre-commit prints `[WARNING]` and `[INFO]` lines before」
+// 「[Opus 5.5] it, and those name no commit.」
 const(char)[] committedSha(const(char)[] stdout) {
     __gshared char[64] buf = 0;
-    if (stdout.length == 0 || stdout[0] != '[') return "";
-    size_t close = 0;
-    while (close < stdout.length && stdout[close] != ']' && stdout[close] != '\n') close++;
-    if (close >= stdout.length || stdout[close] != ']') return "";
-    size_t start = close;
-    while (start > 1 && stdout[start - 1] != ' ') start--;
-    auto sha = stdout[start .. close];
-    if (sha.length < 7 || sha.length > buf.length) return "";
-    foreach (c; sha)
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return "";
-    foreach (i, c; sha) buf[i] = c;
-    return buf[0 .. sha.length];
+    size_t at = 0;
+    while (at < stdout.length) {
+        size_t end = at;
+        while (end < stdout.length && stdout[end] != '\n') end++;
+        auto line = stdout[at .. end];
+        at = end + 1;
+        if (line.length == 0 || line[0] != '[') continue;
+        size_t close = 0;
+        while (close < line.length && line[close] != ']') close++;
+        if (close >= line.length) continue;
+        size_t start = close;
+        while (start > 1 && line[start - 1] != ' ') start--;
+        auto sha = line[start .. close];
+        if (sha.length < 7 || sha.length > buf.length) continue;
+        bool hex = true;
+        foreach (c; sha)
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { hex = false; break; }
+        if (!hex) continue;
+        foreach (i, c; sha) buf[i] = c;
+        return buf[0 .. sha.length];
+    }
+    return "";
 }
 
-// The commit a PostToolUse commit made. `git commit -q` prints nothing, and
-// PostToolUse is only heard for a command that exited 0, so silence names the
-// tree's HEAD. Anything else printed without a sha made no commit.
+// 「[Opus 5.5] The commit a PostToolUse commit made, whole. PostToolUse is only heard for a」
+// 「[Opus 5.5] command that exited 0: the sha git commit printed, or else the tree's HEAD」
+// 「[Opus 5.5] when it was committed in the last ten minutes. `git commit -q` prints」
+// 「[Opus 5.5] nothing, and `git commit -q && git log --oneline -1` prints no commit line.」
+// 「[Opus 5.5] A HEAD older than that is no commit this command made.」
+//
+// "1991 of 11704 probe rows hold a 7-8 char sha from git commit's [branch sha] line, which never equals a PR head's 40-char sha"
+// 「[Opus 5.5] The sha git commit prints is short: HEAD, beginning with it, names it whole.」
 const(char)[] commitOf(const(char)[] stdout, const(char)[] tree) {
-    auto sha = committedSha(stdout);
-    if (sha.length > 0) return sha;
-    foreach (c; stdout)
-        if (c != '\n' && c != '\r' && c != ' ' && c != '\t') return "";
     import libgit2 : Repo;
+    import core.stdc.time : time;
+    enum recent = 600;
+    auto sha = committedSha(stdout);
     __gshared Repo g;
     __gshared char[40] head = 0;
-    if (!g.open(tree)) return "";
+    if (!g.open(tree)) return sha;
     auto id = g.headId();
     size_t n;
     if (id !is null) foreach (i, c; id) { head[i] = c; n = i + 1; }
+    auto at = g.headTime();
     g.close();
+    if (sha.length > 0)
+        return n == 40 && sha.length <= 40 && head[0 .. sha.length] == sha ? head[0 .. n] : sha;
+    if (n != 40 || at <= 0 || cast(long) time(null) - at > recent) return "";
     return head[0 .. n];
 }
 
@@ -193,10 +234,73 @@ void probeDetached(const(char)[] sha, const(char)[] tree, const(char)[] sessionI
         freopen("/dev/null\0".ptr, "w\0".ptr, stderr);
     }
     // Read before the scoring, which needs a Jev token and the removal check does not.
+    // 「[Opus 5.5] Before the scoring, which needs a Jev token: what the session committed」
+    // 「[Opus 5.5] needs none.」
+    attestCommitted(sha, tree, sessionId);
     import quoteremoval : attestRemovals;
     attestRemovals(sha, tree, sessionId);
     probeCommit(sha, tree, sessionId);
     _exit(0);
+}
+
+// 「[Opus 5.5] Whether this commit was attested as committed already: a PostToolUse can be heard twice.」
+private bool committedAlready(sqlite3* db, const(char)[] sha) {
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
+                sqlite3_stmt, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
+    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"" ~ COMMITTED ~ "\"]' "
+        ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    sqlite3_bind_text(stmt, 1, sha.ptr, cast(int) sha.length, SQLITE_TRANSIENT);
+    auto found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return found;
+}
+
+// 「[Opus 5.5] One Committed row for each file the commit changes: the commit, the file by」
+// 「[Opus 5.5] its path in the repository, and the session.」
+void attestCommitted(const(char)[] sha, const(char)[] tree, const(char)[] sessionId) {
+    import errors : sayQuietly;
+    import db : openDb, sqlite3_close, attestEvent;
+    import libgit2 : Repo;
+    __gshared Repo g;
+    if (!g.open(tree)) {
+        sayQuietly("committed.diff", "the tree would not open, so what this commit changed was not attested",
+                   -1, sessionId, COMMITTED, sha);
+        return;
+    }
+    __gshared char[4 * 1024 * 1024] diff = "";
+    auto shown = g.show(sha, diff[]);
+    g.close();
+    if (shown is null) {
+        sayQuietly("committed.diff", "the commit would not read, so what it changed was not attested",
+                   -1, sessionId, COMMITTED, sha);
+        return;
+    }
+    auto db = openDb();
+    if (db is null) {
+        sayQuietly("committed.store", "the store would not open, so this commit was not attested",
+                   -1, sessionId, COMMITTED, sha);
+        return;
+    }
+    scope (exit) sqlite3_close(db);
+    if (committedAlready(db, sha)) return;
+    size_t index = 0;
+    eachFile(shown, (const(char)[] file) {
+        __gshared char[2048] attrs = 0;
+        size_t n;
+        char[] dest = attrs[];
+        void put(const(char)[] s) { foreach (c; s) if (n < dest.length) dest[n++] = c; }
+        put(`{"commit":"`); putJson(dest, n, sha);
+        put(`","file":"`); putJson(dest, n, file);
+        put(`"}`);
+        __gshared ZBuf tag;
+        tag.reset();
+        tag.put(sha);
+        tag.put(":");
+        tag.putUint(cast(ulong) index++);
+        attestEvent(db, COMMITTED, tree, sessionId, attrs[0 .. n], tag.slice());
+    });
 }
 
 // Whether this commit's prose was scored already: a PostToolUse can be heard twice.
@@ -351,12 +455,13 @@ unittest {
 
 unittest {
     // `git commit -q` prints nothing, and PostToolUse is only heard for a
-    // command that exited 0, so the commit it made is the tree's HEAD.
+    // 「[Opus 5.5] command that exited 0, so the commit it made is the tree's HEAD, when」
+    // 「[Opus 5.5] HEAD was committed just now. The fixture's HEAD is of 2026-01-01: silence」
+    // 「[Opus 5.5] over it names no commit (probe_test.d holds a HEAD made now).」
     import libgit2_test : fixture, gitOut;
     auto root = fixture();
-    auto head = gitOut(root.text(), "rev-parse HEAD");
-    assert(commitOf("", root.text()) == head.text());
-    assert(commitOf("\n", root.text()) == head.text());
+    assert(commitOf("", root.text()) == "");
+    assert(commitOf("\n", root.text()) == "");
     assert(commitOf("[main d4bf9cd] x\n", root.text()) == "d4bf9cd");
     assert(commitOf("On branch main\nnothing to commit, working tree clean\n", root.text()) == "",
         "a command that printed something else made no commit");

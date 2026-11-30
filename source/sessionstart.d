@@ -423,12 +423,12 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         import nodeconfig : nodeHere;
         import sky : getppid;
         auto here = nodeHere();
-        if (here.sandUrl.length > 0) {
+        if (here.saidAt.length > 0) {
             char[256] nameBuf;
             // "why would ground ask for a rename, its the same session"
             // The name it holds is asked for again; the harness's only the first time.
             auto keyAt = sessionKeyFile(sessionId);
-            auto kept = keptName(keyAt, here.sandUrl, nameBuf[]);
+            auto kept = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
             // What is written into ctx stands inside a JSON string: a quote, a
             // backslash and every control character of a name, a node's address
             // or a node's answer is escaped.
@@ -458,7 +458,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 inJson(kept);
                 if (givenAs(giver).length > 0) { ctx.put(", "); ctx.put(givenAs(giver)); }
                 ctx.put(" at ");
-                inJson(here.sandUrl);
+                inJson(here.saidAt);
                 ctx.put(". `ground name <Name>` takes another.");
             } else {
                 auto wanted = kept;
@@ -471,7 +471,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 if (wanted is null || wanted.length == 0) {
                     named.why.reset();
                     named.why.put("Claude Code gave it none");
-                } else got = nameSession(here.sandUrl, keyAt, wanted, giver, named);
+                } else got = nameSession(here.saidAt, keyAt, wanted, giver, named);
                 if (got == 1) {
                     title.put(named.name.slice());
                     ctx.put("You are ");
@@ -480,7 +480,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                     ctx.put(" ("); 
                     inJson(named.did.slice());
                     ctx.put(") at ");
-                    inJson(here.sandUrl);
+                    inJson(here.saidAt);
                     ctx.put(". `ground name <Name>` takes another.");
                     if (named.why.len > 0) {
                         ctx.put(" ");
