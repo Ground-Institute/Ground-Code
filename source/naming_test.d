@@ -83,6 +83,11 @@ unittest {
     assert(keptName(sessionKeyFile("ses-kept"), n.url, buf[]) == "Alder", keptName(sessionKeyFile("ses-kept"), n.url, buf[]));
     // A name is one node's to give: at another node this session keeps none.
     assert(keptName(sessionKeyFile("ses-kept"), "https://another.node", buf[]) is null, "a name one node gave was asked for at another");
+    // "so comms stay online, even when working on a QNTX heavily"
+    // 「[Opus 5.5] Names kept at the node before are laye's now: asked at laye's address,」
+    // 「[Opus 5.5] the name the node gave still stands, and another node's still does not.」
+    assert(keptName(sessionKeyFile("ses-kept"), "https://laye.ground.institute", buf[], n.url) == "Alder", "a name the node gave was lost when names moved to laye");
+    assert(keptName(sessionKeyFile("ses-kept"), "https://laye.ground.institute", buf[], "https://another.node") is null, "a name was taken from a node that never gave it");
 }
 
 // A node that will not admit the key says so, and no name is asked for.

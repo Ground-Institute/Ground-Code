@@ -335,7 +335,7 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
     auto keyAt = sessionKeyFile(sessionId);
     if (keyAt is null) { no("this session has no key of its own"); return done; }
     char[256] nameBuf = 0;
-    auto called = keptName(keyAt, here.sandUrl, nameBuf[]);
+    auto called = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
     if (called is null || called.length == 0) { no("this session holds no name at its node, so no Memory Store is its"); return done; }
 
     ZBuf config, harness;

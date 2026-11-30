@@ -195,9 +195,9 @@ const(char)[] layeTitle(const(char)[] sessionId) {
     import sky : getppid;
     if (sessionId.length == 0) return null;
     auto here = nodeHere();
-    if (here.sandUrl.length == 0) return null;
+    if (here.saidAt.length == 0) return null;
     __gshared char[256] keptBuf;
-    auto kept = keptName(sessionKeyFile(sessionId), here.sandUrl, keptBuf[]);
+    auto kept = keptName(sessionKeyFile(sessionId), here.saidAt, keptBuf[], here.sandUrl);
     if (kept is null || kept.length == 0) return null;
     char[256] harnessBuf;
     auto called = harnessName(getppid(), harnessBuf[]);
