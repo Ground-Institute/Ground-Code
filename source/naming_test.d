@@ -70,7 +70,7 @@ unittest {
 // The name the node gave is kept beside the session's key, so the session
 // asks for that one again and for no other.
 unittest {
-    // book: naming-2
+    // 「[Opus 5.5] book: naming-2」
     char[256] home, key;
     testHome(home, key);
     auto n = node(ADMITTED, NAMED);
