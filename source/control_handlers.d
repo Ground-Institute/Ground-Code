@@ -747,7 +747,7 @@ CheckResult prNotRequested(const(char)[] cwd, const(char)[] input) {
 }
 
 // "i agree, those should be excempt, anything -stack"
-// A branch whose name ends in -stack is one a node deploys from.
+// 「[Opus 5.5] A branch whose name ends in -stack is one a node deploys from.」
 bool stackBranch(const(char)[] head) {
     enum S = "-stack";
     return head.length >= S.length && head[$ - S.length .. $] == S;
@@ -761,8 +761,8 @@ unittest {
     assert(!stackBranch("c-stack-next"));
 }
 
-// A word of a command as the shell reads it: one run of characters, a quoted
-// stretch kept whole and without its quotes.
+// 「[Opus 5.5] A word of a command as the shell reads it: one run of characters, a quoted」
+// 「[Opus 5.5] stretch kept whole and without its quotes.」
 private const(char)[] nextWord(const(char)[] s, ref size_t i, ref char[512] word) {
     while (i < s.length && (s[i] == ' ' || s[i] == '\t')) i++;
     if (i >= s.length) return null;
@@ -780,8 +780,8 @@ private const(char)[] nextWord(const(char)[] s, ref size_t i, ref char[512] word
     return word[0 .. n];
 }
 
-// Whether a word may stand in a command ground runs itself: a number, a
-// branch, a URL or a repository, and nothing the shell would act on.
+// 「[Opus 5.5] Whether a word may stand in a command ground runs itself: a number, a」
+// 「[Opus 5.5] branch, a URL or a repository, and nothing the shell would act on.」
 private bool plainWord(const(char)[] w) {
     if (w.length == 0) return false;
     foreach (c; w) {
@@ -792,15 +792,15 @@ private bool plainWord(const(char)[] w) {
     return true;
 }
 
-// The `gh pr view` that finds the pull request a merge segment merges: the
-// same number, branch or URL, or none for the branch checked out, and the
-// same -R. (The long form of -R never reaches here: no-gh-pr-merge-with-repo
-// denies it first.) False when the segment names it in a way ground will not
-// put in a command of its own.
+// 「[Opus 5.5] The `gh pr view` that finds the pull request a merge segment merges: the」
+// 「[Opus 5.5] same number, branch or URL, or none for the branch checked out, and the」
+// 「[Opus 5.5] same -R. (The long form of -R never reaches here: no-gh-pr-merge-with-repo」
+// 「[Opus 5.5] denies it first.) False when the segment names it in a way ground will not」
+// 「[Opus 5.5] put in a command of its own.」
 bool viewOfMerge(const(char)[] segment, ref ZBuf view) {
     enum PREFIX = "gh pr merge";
     if (segment.length < PREFIX.length || segment[0 .. PREFIX.length] != PREFIX) return false;
-    // The flags of a merge that take a value after them.
+    // 「[Opus 5.5] The flags of a merge that take a value after them.」
     static immutable string[10] VALUED = [
         "-R", "-b", "--body", "-F", "--body-file", "-t", "--subject",
         "--match-head-commit", "-A", "--author-email",
@@ -855,9 +855,9 @@ unittest {
     assert(!viewOfMerge("gh pr list", v));
 }
 
-// Whether the pull request a merge merges comes from a branch that is not a
-// node's -stack: only then does its merge delete the branch. When gh cannot
-// say which branch it is, the branch is left standing.
+// 「[Opus 5.5] Whether the pull request a merge merges comes from a branch that is not a」
+// 「[Opus 5.5] node's -stack: only then does its merge delete the branch. When gh cannot」
+// 「[Opus 5.5] say which branch it is, the branch is left standing.」
 CheckResult headIsNotStack(const(char)[] cwd, const(char)[] input) {
     import db : popen, pclose;
     import core.stdc.stdio : fread;
