@@ -196,6 +196,9 @@ scope {
     name: "gh-pr-merge-always-delete-branch"
     cmd: "gh pr merge"
     arg: "--delete-branch"
+    # "i agree, those should be excempt, anything -stack"
+    # A -stack branch is one a node deploys from, and outlives the merge.
+    check_handler: "headIsNotStack"
     msg: "--delete-branch added; branches die on merge."
   }
 }
