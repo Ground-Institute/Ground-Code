@@ -77,10 +77,10 @@ private Asking asking(const(char)* what) {
     size_t n = 0;
     while (sid[n] != 0) n++;
     auto here = nodeHere();
-    if (here.sandUrl.length == 0) { no("no node to say it at"); return a; }
+    if (here.saidAt.length == 0) { no("no node to say it at"); return a; }
     a.keyAt = sessionKeyFile(sid[0 .. n]);
     if (a.keyAt is null) { no("this session has no key of its own to say it by"); return a; }
-    a.node = here.sandUrl;
+    a.node = here.saidAt;
     a.ok = true;
     return a;
 }
@@ -151,11 +151,11 @@ const(char)[] toldTheNode(const(char)[] sessionId, const(char)[] item) {
     auto here = nodeHere();
     auto keyAt = sessionKeyFile(sessionId);
     // No node to say it to, or no key to say it by, is not said: and is said so.
-    if (here.sandUrl.length == 0) return "this ground is signed in to no node, so nothing was said as received";
+    if (here.saidAt.length == 0) return "this ground is signed in to no node, so nothing was said as received";
     if (keyAt is null) return "this session has no key of its own, so nothing was said as received";
     __gshared ZBuf url;
     url.reset();
-    url.put(here.sandUrl);
+    url.put(here.saidAt);
     url.put("/am/statusline/");
     url.put(item);
     __gshared char[4096] reply;

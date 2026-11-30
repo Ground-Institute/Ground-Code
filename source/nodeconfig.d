@@ -131,6 +131,11 @@ void loadNodes(ref NodeConfig c) {
 struct NodeHere {
     const(char)[] url;       // where ground writes its namespace: the stream. Empty is no node.
     const(char)[] sandUrl;   // the node signed in to, the block's gateway: it gives the sand
+    // "so comms stay online, even when working on a QNTX heavily"
+    // 「[Opus 5.5] Where a session is named and says things to a name, and hears they」
+    // 「[Opus 5.5] were received: laye's own address when the controls name one (laye { url }),」
+    // 「[Opus 5.5] else the node signed in to. Empty is nowhere.」
+    const(char)[] saidAt;
     ZBuf said;
     const(char)[] why() return { return said.slice(); }
 }
@@ -146,6 +151,13 @@ private void roles(ref NodeHere h, const(char)[] url, const(char)[] gateway) {
 // nodes.pbt naming several is said: which one a machine pulls from is not decided.
 // A template, so what imports nodeconfig for the file alone (ground code) compiles none of controls.
 NodeHere nodeHere()() {
+    import controls : layeNetwork;
+    auto h = nodeOf();
+    h.saidAt = layeNetwork.url.length > 0 ? layeNetwork.url : h.sandUrl;
+    return h;
+}
+
+private NodeHere nodeOf()() {
     import controls : qntxNode;
     NodeHere h;
     if (qntxNode.url.length > 0) {

@@ -131,7 +131,9 @@ const(char)[] keptGiver(const(char)* keyAt, char[] buf) {
 
 // The name kept beside the key at keyAt, given at node. Null when none is
 // kept, or the one kept was another node's: a name is one node's to give.
-const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf) {
+// 「[Opus 5.5] A name given at before counts as node's too: what q's laye named was」
+// 「[Opus 5.5] brought whole to laye's own address, where names are kept now.」
+const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf, const(char)[] before = null) {
     import core.stdc.stdio : fopen, fread, fclose;
     auto at = nameFile(keyAt);
     if (at is null) return null;
@@ -146,7 +148,7 @@ const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf) {
     auto rest = buf[line + 1 .. got];
     size_t end = 0;
     while (end < rest.length && rest[end] != '\n') end++;
-    if (rest[0 .. end] != node) return null;
+    if (rest[0 .. end] != node && (before.length == 0 || rest[0 .. end] != before)) return null;
     return buf[0 .. line];
 }
 
@@ -362,7 +364,7 @@ int handleName(int argc, const(char)** argv) {
     size_t n = 0;
     while (sid[n] != 0) n++;
     auto here = nodeHere();
-    if (here.sandUrl.length == 0) {
+    if (here.saidAt.length == 0) {
         fputs("ground name: ", stderr);
         fputs(here.why().length > 0 ? here.said.ptr() : "no node to be named at\0".ptr, stderr);
         fputs("\n", stderr);
@@ -370,7 +372,7 @@ int handleName(int argc, const(char)** argv) {
     }
     __gshared Named named;
     auto giver = userSaid(sid[0 .. n], wanted) ? cast(const(char)[]) Giver.user : cast(const(char)[]) Giver.itself;
-    if (nameSession(here.sandUrl, sessionKeyFile(sid[0 .. n]), wanted, giver, named) != 1) {
+    if (nameSession(here.saidAt, sessionKeyFile(sid[0 .. n]), wanted, giver, named) != 1) {
         fputs("ground name: ", stderr);
         fputs(named.why.ptr(), stderr);
         fputs("\n", stderr);
@@ -390,7 +392,7 @@ int handleName(int argc, const(char)** argv) {
     line.put(" (");
     line.put(named.did.slice());
     line.put(") at ");
-    line.put(here.sandUrl);
+    line.put(here.saidAt);
     line.put("\n");
     fputs(line.ptr(), stdout);
     return 0;
