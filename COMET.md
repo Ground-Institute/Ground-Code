@@ -78,12 +78,6 @@ read when the sand it holds names none.
   plugin and presents a token; the hook says the platform and pulls.
 - Renamed into place, never copied over (Makefile, 2026-09-14).
 
-## The stubs
-
-"i see, those stubs, why not send to s3 in a manner that is documented"
-
-They go to the bootstrap bucket the box's role already reads, as a build
-input, from the deploy repository.
 
 ## Rituals
 
@@ -95,7 +89,8 @@ node runs Claude Code with `-p` (QNTX internal/claudecode/run.go).
 
 ## Pi
 
-"and another thing i want, but that is a way bigger item, is for ground to be usage usable with coding agent pi"
+"and another thing i want, but that is a way bigger item, 
+is for ground to be usage usable with coding agent pi"
 
 ground speaks Claude Code's hook protocol. Pi's extensions
 (docs/extensions.md): `pi.on("tool_call")` mutates input or blocks,
