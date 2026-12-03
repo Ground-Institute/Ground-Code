@@ -84,11 +84,19 @@ private int ask(const(char)[] url, const(char)[] form, char[] dest, ref size_t l
 // key kept at keyAt, made there first when there is none: 1 the sign-in is
 // started, -1 it is not, the node's answer in why.
 int startSignIn(const(char)[] node, const(char)* keyAt, ref SignIn s, ref Reply why) {
+    import core.stdc.stdlib : free;
+    import sacred_error : SacredError;
     import signed : keepKey, putDID;
     import zbuf : ZBuf;
-    auto key = keepKey(keyAt);
+    SacredError unkept;
+    scope(exit) unkept.release();
+    auto key = keepKey(keyAt, unkept);
     if (!key.held) {
-        why.add(`{"message":"no key is kept for ground to sign with"}`);
+        // 「[Opus 5.5] The Error whole, beside the message an ACP client reads.」
+        why.add(`{"message":"no key is kept for ground to sign with: `); putEscaped(why, unkept.why); why.add(`"`);
+        auto whole = unkept.json();
+        if (whole !is null) { why.add(`,"error":`); why.add(whole); free(whole.ptr); }
+        why.add(`}`);
         return -1;
     }
     __gshared ZBuf did;

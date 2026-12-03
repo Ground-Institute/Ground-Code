@@ -126,7 +126,9 @@ int handleCollected(int argc, const(char)** argv) {
     import core.sys.posix.time : localtime_r;
     import hookrun : argLen;
     import naming : sessionKeyFile;
-    import signed : keptKey, putDID;
+    import core.stdc.stdio : fwrite;
+    import sacred_error : SacredError;
+    import signed : keptKey, putDID, putError;
 
     const(char)[] arg(int at) { return argc > at ? argv[at][0 .. argLen(argv[at])] : null; }
     auto verb = arg(2);
@@ -150,9 +152,17 @@ int handleCollected(int argc, const(char)** argv) {
     }
     size_t sn = 0;
     while (sid[sn] != 0) sn++;
-    auto key = keptKey(sessionKeyFile(sid[0 .. sn]));
+    SacredError unkept;
+    scope (exit) unkept.release();
+    auto key = keptKey(sessionKeyFile(sid[0 .. sn]), unkept);
     if (!key.held) {
         fputs(NO_KEY.ptr, stderr);
+        static struct Err {
+            void put(const(char)[] s) { fwrite(s.ptr, 1, s.length, stderr); }
+        }
+        Err err;
+        putError(err, unkept);
+        fputs("\n", stderr);
         return 1;
     }
     __gshared ZBuf did;
