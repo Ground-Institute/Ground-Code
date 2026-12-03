@@ -1028,6 +1028,9 @@ ParseResult parsePbt(string input) {
 private:
 
 import lexer : skipWS, skipLine, expect, splitMode, readWord, readValue, parseInt;
+import pbt.read : isNameStart;
+// 「[Opus 5.5] The fields other programs read too.」
+import pbt.common : layeField, orgField, projectField;
 
 void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     string parentPath, string parentDecision, string parentEvent = "")
@@ -1181,24 +1184,14 @@ void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     assert(0, "Unterminated scope block");
 }
 
-// `project { }` and `project <name> { }` both. A word before the brace names
-// the block, and several blocks may share one path.
-private bool isNameStart(ref string s, size_t pos) {
-    if (pos >= s.length) return false;
-    auto c = s[pos];
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-        || (c >= '0' && c <= '9') || c == '_' || c == '-';
-}
-
 void parseProject(ref string input, ref size_t pos, ref ParseResult result,
                   string projectName = "") {
-    string projectPath;
-    string projectOrigin;
+    static struct Common { string path, origin, org; }
+    Common common;
     string projectOpenapi;
     size_t projectMaxGoto;
     ParsedModels projectModels;
     ParsedSentry projectSentry;
-    string projectOrg;
     size_t fileIdx;
     // Temporary file storage — copied to project on close
     string[1024] files;
@@ -1219,20 +1212,20 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             // "i dont want the quick fix asshole , i keep pushing for it"
             // 「[Fable 5.2] A project that names its repository and no path is keyed on that origin:」
             // 「[Fable 5.2] what declares the repository with a place says where it is (ritual/resolve.d).」
-            result.projects[result.projectCount].path = projectPath.length > 0 ? projectPath : projectOrigin;
-            result.projects[result.projectCount].origin = projectOrigin;
+            result.projects[result.projectCount].path = common.path.length > 0 ? common.path : common.origin;
+            result.projects[result.projectCount].origin = common.origin;
             result.projects[result.projectCount].maxGoto = projectMaxGoto;
             result.projects[result.projectCount].openapi = projectOpenapi;
             result.projects[result.projectCount].models = projectModels;
             result.projects[result.projectCount].sentry = projectSentry;
-            result.projects[result.projectCount].org = projectOrg;
+            result.projects[result.projectCount].org = common.org;
             result.projects[result.projectCount].files = files;
             result.projects[result.projectCount].fileCount = fCount;
             result.projectCount++;
             // Store env block separately with project path
             if (envCount > 0) {
                 assert(result.envCount < result.envs.length, "Env overflow");
-                result.envs[result.envCount].path = projectPath.length > 0 ? projectPath : projectOrigin;
+                result.envs[result.envCount].path = common.path.length > 0 ? common.path : common.origin;
                 result.envs[result.envCount].keys = envKeys;
                 result.envs[result.envCount].values = envValues;
                 result.envs[result.envCount].count = envCount;
@@ -1250,13 +1243,13 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         } else if (wm.base == "route") {
             skipWS(input, pos);
             expect(input, pos, '{');
-            assert(projectPath.length > 0, "a route needs the project path before it");
-            parseRouteBlock(input, pos, result, projectPath);
+            assert(common.path.length > 0, "a route needs the project path before it");
+            parseRouteBlock(input, pos, result, common.path);
         } else if (wm.base == "attestation") {
             skipWS(input, pos);
             expect(input, pos, '{');
-            assert(projectPath.length > 0, "an attestation needs the project path before it");
-            parseAttestation(input, pos, result, projectPath);
+            assert(common.path.length > 0, "an attestation needs the project path before it");
+            parseAttestation(input, pos, result, common.path);
         } else if (wm.base == "ritual") {
             skipWS(input, pos);
             auto ritualName = readWord(input, pos);
@@ -1264,7 +1257,7 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             expect(input, pos, '{');
             assert(result.ritualCount < result.rituals.length, "Ritual overflow");
             result.rituals[result.ritualCount] = parseRitual(input, pos, ritualName,
-                projectPath.length > 0 ? projectPath : projectOrigin, projectName);
+                common.path.length > 0 ? common.path : common.origin, projectName);
             result.ritualCount++;
         } else if (wm.base == "scope") {
             skipWS(input, pos);
@@ -1273,9 +1266,9 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             parseScope(input, pos, result, "", "");
             // 「[Fable 5.2] A scope in a project that names its repository and no path is that」
             // 「[Fable 5.2] repository's, unless it names one itself.」
-            if (projectPath.length == 0 && projectOrigin.length > 0)
+            if (common.path.length == 0 && common.origin.length > 0)
                 foreach (si; scopesBefore .. result.scopeCount)
-                    if (result.scopes[si].origin.length == 0) result.scopes[si].origin = projectOrigin;
+                    if (result.scopes[si].origin.length == 0) result.scopes[si].origin = common.origin;
         } else if (wm.base == "control") {
             // A project that names a repo hands the control that repo, and no
             // path decides. One that names none wraps in a scope with path "/".
@@ -1283,18 +1276,18 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             expect(input, pos, '{');
             assert(result.scopeCount < result.scopes.length);
             ParsedScope sc;
-            if (projectOrigin.length == 0) { sc.paths[0] = "/"; sc.pathCount = 1; }
+            if (common.origin.length == 0) { sc.paths[0] = "/"; sc.pathCount = 1; }
             sc.controlStart = result.ctrlPoolLen;
             assert(result.ctrlPoolLen < result.ctrlPool.length);
             result.ctrlPool[result.ctrlPoolLen] = parseControl(input, pos, result);
             result.ctrlPool[result.ctrlPoolLen].mode = wm.mode;
-            result.ctrlPool[result.ctrlPoolLen].origin = projectOrigin;
+            result.ctrlPool[result.ctrlPoolLen].origin = common.origin;
             sc.event = result.ctrlPool[result.ctrlPoolLen].event;
             result.ctrlPoolLen++;
             sc.controlEnd = result.ctrlPoolLen;
             // A project holding a control is what says where its ritual
             // performs: by its path, or keyed on the repository it names.
-            bindInlineRituals(result, sc, projectPath.length > 0 ? projectPath : projectOrigin);
+            bindInlineRituals(result, sc, common.path.length > 0 ? common.path : common.origin);
             result.scopes[result.scopeCount] = sc;
             result.scopeCount++;
         } else if (wm.base == "models") {
@@ -1329,11 +1322,9 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             expect(input, pos, ':');
             skipWS(input, pos);
             auto val = readValue(input, pos);
+            if (projectField(common, key, val)) continue;
             switch (key) {
-                case "path": projectPath = val; break;
-                case "origin": projectOrigin = val; break;
                 case "openapi": projectOpenapi = val; break;
-                case "org": projectOrg = val; break;
                 case "max_goto": projectMaxGoto = cast(size_t) parseInt(val); break;
                 case "files":
                     if (val is null) {
@@ -1494,10 +1485,7 @@ ParsedOrg parseOrg(ref string input, ref size_t pos, string name) {
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
-        if (key == "github") o.github = val;
-        else if (key == "actions_minutes") o.actionsMinutes = parseInt(val);
-        else if (key == "administrator") o.administrator = val;
-        else assert(0, "Unknown org field");
+        if (!orgField(o, key, val)) assert(0, "Unknown org field");
     }
     assert(0, "Unterminated org block");
 }
@@ -1534,9 +1522,7 @@ ParsedLaye parseLaye(ref string input, ref size_t pos) {
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
-        if (key == "url") l.url = val;
-        else if (key == "org") l.org = val;
-        else assert(0, "Unknown laye field");
+        if (!layeField(l, key, val)) assert(0, "Unknown laye field");
     }
     assert(0, "Unterminated laye block");
 }
