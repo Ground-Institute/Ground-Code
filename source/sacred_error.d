@@ -5,7 +5,6 @@ module sacred_error;
 // "sacred-error should be the main owner of what we see as an error, the way an end user would experience it."
 // "each step in the thread should only say their thing, nothing more"
 // "make it so the system cannot lie"
-// "please give sacred-error its D part so Weft can work on owning the changes required to Ground Code and other D software"
 //
 // 「[Fable 5.2] An Error's fields are private to this module. A layer names its Origin」
 // 「[Fable 5.2] once and can make its own where something broke, receive one from the」
