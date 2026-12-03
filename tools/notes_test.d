@@ -43,6 +43,8 @@ static assert(readNote("f.md", "scope", "<div>\n").refused.length == 1);
 // What only looks like one at a glance is text.
 static assert(readNote("f.md", "scope", "1.5 seconds.\n*x* stays.\n\"a quote\"\n").refused.length == 0);
 
+static assert(readNote("f.md", "scope", "## 「[Opus 5.5] m-f」\nWhy.\n").notes[0].name == "m-f");
+
 // Every case the book sets is one name in source and one section in a note.
 enum notesHere = [Note("m-f", "scope", "doc/book/scope.md", 3, ["Why."])];
 static assert(joinNotes([CaseRef("source/m_test.d", 10, "scope", "m-f")], notesHere).length == 0);

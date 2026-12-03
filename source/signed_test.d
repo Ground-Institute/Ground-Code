@@ -47,7 +47,7 @@ unittest {
     assert(jwt[first + 1 .. second] == want, jwt[first + 1 .. second]);
 
     // The signature verifies against the key's public half.
-    const sig = Base64URLNoPadding.decode(jwt[second + 1 .. $]);
+    const sig = Base64URLNoPadding.decode(cast(const(ubyte)[]) jwt[second + 1 .. $]);
     assert(sig.length == 64);
     auto over = jwt[0 .. second];
     assert(crypto_sign_verify_detached(sig.ptr, cast(const(ubyte)*) over.ptr, over.length, key.key.public_.ptr) == 0,
