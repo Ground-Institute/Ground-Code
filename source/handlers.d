@@ -18,6 +18,7 @@ CheckFn resolveCheck(const(char)[] name) {
         case "quoteProvenance": return &control_handlers.quoteProvenance;
         case "quoteStandsAlone": return &control_handlers.quoteStandsAlone;
         case "quoteChronology": return &control_handlers.quoteChronology;
+        case "quoteInCapitals": return &control_handlers.quoteInCapitals;
         case "strikethrough": return &control_handlers.strikethroughCheck;
         case "unanalyzableBash": return &control_handlers.unanalyzableBash;
         case "deepAndChain": return &control_handlers.deepAndChain;
