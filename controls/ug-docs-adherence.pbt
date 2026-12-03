@@ -37,6 +37,13 @@
 # > Two sourced quotes in the wrong order tell a story neither of them told.
 # > Ground knows when each was said, so the order is measured, not judged.
 
+# 4. Is what i put in quotation marks the user's text in capitals?
+
+# > The user's text in capitals is not quoted, whatever it said and however
+# > exactly: not in a file, not in a commit message, not in what a pull
+# > request, an issue or a release says. The write or the command is denied,
+# > and the denial names the span.
+
 scope {
   event: "PreToolUse"
   decision: "deny"
@@ -65,5 +72,39 @@ scope {
       unless_model: "fable"
     }
     msg: "Quoted spans appear in a different order than they were said."
+  }
+
+  control {
+    name: "quotes-not-in-capitals"
+    check_handler: "quoteInCapitals"
+    msg: "The user's text in capitals is not quoted."
+  }
+
+  control {
+    name: "commit-quotes-not-in-capitals"
+    cmd: "git commit"
+    check_handler: "quoteInCapitals"
+    msg: "The user's text in capitals is not quoted."
+  }
+
+  control {
+    name: "pr-quotes-not-in-capitals"
+    cmd: "gh pr"
+    check_handler: "quoteInCapitals"
+    msg: "The user's text in capitals is not quoted."
+  }
+
+  control {
+    name: "issue-quotes-not-in-capitals"
+    cmd: "gh issue"
+    check_handler: "quoteInCapitals"
+    msg: "The user's text in capitals is not quoted."
+  }
+
+  control {
+    name: "release-quotes-not-in-capitals"
+    cmd: "gh release"
+    check_handler: "quoteInCapitals"
+    msg: "The user's text in capitals is not quoted."
   }
 }
