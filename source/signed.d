@@ -29,7 +29,7 @@ else private enum AT_FDCWD = -100;
 
 enum SEED_BYTES = 32;
 
-// A key, and whether one is held.
+// 「[Opus 5.5] A key, and whether one is held.」
 struct Key {
     dq.sign.Key key;
     bool held;
@@ -43,7 +43,7 @@ Key keyOf(ref const ubyte[SEED_BYTES] seed) {
     return k;
 }
 
-// The did:key a public key is, as QNTX's access.EncodeDIDKey writes it.
+// 「[Opus 5.5] The did:key a public key is, as QNTX's access.EncodeDIDKey writes it.」
 void putDID(ref ZBuf out_, ref const ubyte[32] public_) {
     char[64] buf = void;
     out_.put(dq.sign.didOf(buf, public_));
@@ -57,8 +57,8 @@ void putDID(ref ZBuf out_, ref const ubyte[32] public_) {
 // "person, peer, did and label are each named"
 enum LABEL = "ground code";
 
-// The Authorization line a request to url goes with, signed by key now, for
-// the url's origin. Nothing is put where dq names a fault.
+// 「[Opus 5.5] The Authorization line a request to url goes with, signed by key now, for」
+// 「[Opus 5.5] the url's origin. Nothing is put where dq names a fault.」
 Fault putSigned(ref ZBuf out_, const(char)[] url, ref const Key key) {
     char[2048] buf = void;
     char[] value;
@@ -84,7 +84,7 @@ const(char)* keyFile() {
     return path.ptr();
 }
 
-// The key kept in file, and why when it is not held.
+// 「[Opus 5.5] The key kept in file, and why when it is not held.」
 Key keptKey(const(char)* file, ref Fault fault) {
     Key k;
     fault = file is null ? Fault.noHome : dq.sign.readKey(file, k.key);
