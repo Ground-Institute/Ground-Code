@@ -229,22 +229,22 @@ static assert(parsePbt(commentedSrc).sentry.dsn == "https://top@o1.ingest.exampl
 // "do we send things to sentry yet?"
 // A dsn is three things a sender needs apart: the key, the host and the
 // project. Anything that is not all three is nowhere to send.
-import sentry : parseDsn, envelopeUrl, traceId, riteEnvelope, performanceEnvelope;
+import sacred_report : readDsn;
+import sentry : envelopeUrl, traceId, riteEnvelope, performanceEnvelope;
 import rite : Verdict;
 
 enum sendDsn = "https://key123@o1.ingest.example/42";
-enum parts = parseDsn(sendDsn);
+enum parts = readDsn(sendDsn);
 static assert(parts.ok);
-static assert(parts.key == "key123");
 static assert(parts.host == "o1.ingest.example");
 static assert(parts.project == "42");
 static assert(envelopeUrl(parts).text() == "https://o1.ingest.example/api/42/envelope/");
 
-static assert(!parseDsn("").ok);
-static assert(!parseDsn("o1.ingest.example/42").ok, "no scheme");
-static assert(!parseDsn("https://o1.ingest.example/42").ok, "no key");
-static assert(!parseDsn("https://key123@o1.ingest.example/").ok, "no project");
-static assert(!parseDsn("https://key123@/42").ok, "no host");
+static assert(!readDsn("").ok);
+static assert(!readDsn("o1.ingest.example/42").ok, "no scheme");
+static assert(!readDsn("https://o1.ingest.example/42").ok, "no key");
+static assert(!readDsn("https://key123@o1.ingest.example/").ok, "no project");
+static assert(!readDsn("https://key123@/42").ok, "no host");
 
 // One performance is one trace, so its rites thread together. The id is the
 // performance's own, read the same way every time, and sentry wants 32 hex.

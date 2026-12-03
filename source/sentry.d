@@ -12,35 +12,7 @@ module sentry;
 
 import rite : Verdict;
 
-struct Dsn {
-    bool ok;
-    const(char)[] key;
-    const(char)[] host;
-    const(char)[] project;
-}
-
-// https://<key>@<host>/<project>. All three or it is not one.
-Dsn parseDsn(const(char)[] dsn) {
-    enum scheme = "https://";
-    if (dsn.length <= scheme.length || dsn[0 .. scheme.length] != scheme) return Dsn.init;
-    auto rest = dsn[scheme.length .. $];
-
-    size_t at = rest.length;
-    foreach (i, c; rest) if (c == '@') { at = i; break; }
-    if (at == 0 || at == rest.length) return Dsn.init;
-
-    auto after = rest[at + 1 .. $];
-    size_t slash = after.length;
-    foreach (i, c; after) if (c == '/') { slash = i; break; }
-    if (slash == 0 || slash == after.length) return Dsn.init;
-
-    auto project = after[slash + 1 .. $];
-    while (project.length > 0 && project[$ - 1] == '/') project = project[0 .. $ - 1];
-    if (project.length == 0) return Dsn.init;
-    foreach (c; project) if (c < '0' || c > '9') return Dsn.init;
-
-    return Dsn(true, rest[0 .. at], after[0 .. slash], project);
-}
+import sacred_report : Dsn, readDsn;
 
 // Sized for one log and the widest set of attributes ground sends, a budget
 // notice with every phase. A name long enough to overrun it is cut, and `over`
@@ -79,13 +51,16 @@ private void putLong(ref Envelope e, long v) {
 
 Envelope envelopeUrl(const Dsn d) {
     Envelope e;
-    if (!d.ok) return e;
-    e.put("https://");
-    e.put(d.host);
-    e.put("/api/");
-    e.put(d.project);
-    e.put("/envelope/");
+    e.len = d.url(e.buf[]);
     return e;
+}
+
+// 「[Opus 5.5] The line that opens an envelope, as sacred-error writes it.」
+private bool openEnvelope(ref Envelope e, const(char)[] dsn) {
+    immutable n = readDsn(dsn).header(e.buf[e.len .. $]);
+    if (n == 0) return false;
+    e.len += n;
+    return true;
 }
 
 struct TraceId {
@@ -162,11 +137,8 @@ Item budgetItem(PM)(long unixSeconds, const(char)[] sessionId, const(char)[] eve
 // budget notice travels the same way.
 Envelope logEnvelope(const(char)[] dsn, const Item it) {
     Envelope e;
-    if (!parseDsn(dsn).ok) return e;
     if (it.text().length == 0) return e;
-    e.put(`{"dsn":"`);
-    e.putEscaped(dsn);
-    e.put(`"}` ~ "\n");
+    if (!openEnvelope(e, dsn)) return e;
     e.put(`{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}` ~ "\n");
     e.put(`{"items":[`);
     e.put(it.text());
@@ -376,8 +348,9 @@ struct Batch(size_t N = BATCH_CAP) {
 // the items as one list. Empty when the batch holds nothing.
 size_t envelopeInto(B)(const ref B b, const(char)[] dsn, const(char)[] contentType,
                        const(char)[] itemType, char[] dest) {
-    if (b.count == 0 || !parseDsn(dsn).ok) return 0;
-    size_t o = 0;
+    if (b.count == 0) return 0;
+    size_t o = readDsn(dsn).header(dest);
+    if (o == 0) return 0;
     void put(const(char)[] s) { foreach (c; s) if (o < dest.length) dest[o++] = c; }
     void num(size_t v) {
         char[20] d = 0;
@@ -386,9 +359,7 @@ size_t envelopeInto(B)(const ref B b, const(char)[] dsn, const(char)[] contentTy
         while (v > 0) { d[n++] = cast(char)('0' + v % 10); v /= 10; }
         foreach (i; 0 .. n) put(d[n - 1 - i .. n - i]);
     }
-    put(`{"dsn":"`);
-    put(dsn);
-    put("\"}\n{\"type\":\"");
+    put("{\"type\":\"");
     put(itemType);
     put(`","item_count":`);
     num(b.count);
@@ -437,7 +408,7 @@ int postEnvelope(const(char)[] dsn, const Envelope e) {
 import http : Http;
 Http postText(const(char)[] dsn, const(char)[] envelope) {
     import http : httpPost;
-    auto url = envelopeUrl(parseDsn(dsn));
+    auto url = envelopeUrl(readDsn(dsn));
     if (url.text().length == 0 || envelope.length == 0) return Http.init;
     return httpPost(url.text(), envelope, null, 20, "application/x-sentry-envelope");
 }
@@ -485,10 +456,7 @@ private void putAttr(ref Envelope e, const(char)[] key, const(char)[] value, boo
 // Envelope header, item header, and one log up to where its attributes open.
 private bool openLog(ref Envelope e, const(char)[] dsn, long unixSeconds,
                      const(char)[] performance, const(char)[] level) {
-    if (!parseDsn(dsn).ok) return false;
-    e.put(`{"dsn":"`);
-    e.putEscaped(dsn);
-    e.put(`"}` ~ "\n");
+    if (!openEnvelope(e, dsn)) return false;
     e.put(`{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}` ~ "\n");
     e.put(`{"items":[{"timestamp":`);
     e.putLong(unixSeconds);
