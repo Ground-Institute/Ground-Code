@@ -298,6 +298,9 @@ An option that names no rite is a place the walk cannot go.
 ## org-projects
 The whole is what the parts say, composed rather than written twice.
 
+## pbt-comments
+No quote or brace in a comment opens or closes anything.
+
 ## rite_attest-riteAttributes
 A Jev rite carries the size of the diff, asked about or not.
 
