@@ -79,7 +79,7 @@ bool skipQuoted(const(char)[] s, ref size_t pos, ref Bad bad) {
 }
 
 /// 「[Opus 5.5] Past the } that closes the block pos stands in, whatever the block holds. A # is a」
-/// 「[Opus 5.5] comment where a statement could begin, and a value's where a value begins.」
+/// 「[Opus 5.5] comment where a statement could begin, in a sequence too, and a value's in a value.」
 bool skip(const(char)[] s, ref size_t pos, ref Bad bad) {
     size_t depth = 1, lists;
     while (pos < s.length) {
@@ -94,7 +94,7 @@ bool skip(const(char)[] s, ref size_t pos, ref Bad bad) {
             pos++;
             if (depth == 0) return true;
         } else if (c == '[') {
-            lists++;
+            if (lists > 0) lists++;
             pos++;
         } else if (c == ']') {
             if (lists > 0) lists--;
@@ -103,6 +103,10 @@ bool skip(const(char)[] s, ref size_t pos, ref Bad bad) {
             pos++;
             skipSpace(s, pos);
             if (pos < s.length && s[pos] == '#') pos = bareEnd(s, pos);
+            else if (pos < s.length && s[pos] == '[') {
+                lists++;
+                pos++;
+            }
         } else if (c == '#' && lists == 0) {
             skipLine(s, pos);
         } else if (isSpace(c) || c == '#') {

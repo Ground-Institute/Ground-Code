@@ -115,7 +115,7 @@ unittest {
         Bad bad;
         all(c.text, n, bad);
         assert(bad.any, c.text);
-        assert(bad.what == c.what, c.text ~ " says " ~ bad.what);
+        assert(bad.what == c.what, c.text);
         assert(lineOf(c.text, bad.at) == c.line, c.text);
     }
 }
@@ -179,6 +179,17 @@ project { path: "/q" }
 `;
 static assert(countPbt(commented).totalProjects == 2);
 static assert(parsePbt(commented).projectCount == 2);
+
+// 「[Opus 5.5] A sequence holds comments. A list that is a value holds none.」
+private bool skipped(string s) {
+    size_t pos;
+    Bad bad;
+    return skip(s, pos, bad) && s[pos .. $] == " rest";
+}
+static assert(skipped("flag: \"-m\"\n sequence [\n # a } and a \" here\n digits(1..2)\n ]\n} rest"));
+static assert(skipped("sequence [\n repeat(0..3)[ literal(\"_\")\n # one }\n ]\n # two \"\n ]\n} rest"));
+static assert(skipped("a: [#b, \"}\"]\n} rest"));
+static assert(skipped("attributes: { \"a\": [[1], {\"b\": \"}\"}] }\n} rest"));
 
 // 「[Opus 5.5] Where a value begins, a # is the value's.」
 static assert({
