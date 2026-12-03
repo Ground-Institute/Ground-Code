@@ -157,7 +157,7 @@ int handleCollected(int argc, const(char)** argv) {
     }
     __gshared ZBuf did;
     did.reset();
-    putDID(did, key.public_[]);
+    putDID(did, key.public_);
 
     auto home = getenv("HOME\0".ptr);
     if (home is null) {

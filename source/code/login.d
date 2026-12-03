@@ -93,7 +93,7 @@ int startSignIn(const(char)[] node, const(char)* keyAt, ref SignIn s, ref Reply 
     }
     __gshared ZBuf did;
     did.reset();
-    putDID(did, key.public_[]);
+    putDID(did, key.public_);
     s.did.add(did.slice());
     Reply url, form;
     scope(exit) { url.dispose(); form.dispose(); }
