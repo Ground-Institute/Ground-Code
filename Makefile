@@ -23,8 +23,8 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 endif
 else
 
-wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/libgit2.d
-	ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/libgit2.d -L-lgit2
+wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d
+	ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d -L-lgit2
 
 # "ground_hook as the hooks binary"
 # Each binary of its own is bin/<name>.d and what it imports: -i compiles the

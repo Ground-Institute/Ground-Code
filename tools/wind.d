@@ -315,26 +315,10 @@ long findProjectWithKey(string input, string path, string key) {
 
 /// The index of the } that closes the block whose body starts at `bodyStart`.
 size_t blockClose(string input, size_t bodyStart) {
+    import pbt.read : Bad, skip;
     auto pos = bodyStart;
-    int depth = 1;
-    while (pos < input.length) {
-        if (input[pos] == '"') {
-            pos++;
-            while (pos < input.length && input[pos] != '"') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '`') {
-            pos++;
-            while (pos < input.length && input[pos] != '`') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '{') { depth++; pos++; }
-        else if (input[pos] == '}') {
-            depth--;
-            if (depth == 0) return pos;
-            pos++;
-        }
-        else pos++;
-    }
-    return input.length;
+    Bad bad;
+    return skip(input, pos, bad) ? pos - 1 : input.length;
 }
 
 /// Find `path: "..."` inside a block (without consuming past the block).
@@ -481,18 +465,7 @@ bool isBinary(string path) {
 
 /// Skip to matching }.
 void skipBlock(ref string input, ref size_t pos) {
-    int depth = 1;
-    while (pos < input.length && depth > 0) {
-        if (input[pos] == '"') {
-            pos++;
-            while (pos < input.length && input[pos] != '"') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '`') {
-            pos++;
-            while (pos < input.length && input[pos] != '`') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '{') { depth++; pos++; }
-        else if (input[pos] == '}') { depth--; pos++; }
-        else pos++;
-    }
+    import pbt.read : Bad, skip;
+    Bad bad;
+    if (!skip(input, pos, bad)) pos = input.length;
 }
