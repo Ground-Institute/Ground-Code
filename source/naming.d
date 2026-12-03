@@ -246,7 +246,7 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
         out_.why.put(keyAt[0 .. n]);
         return -1;
     }
-    putDID(out_.did, key.public_[]);
+    putDID(out_.did, key.public_);
 
     __gshared ZBuf url;
     __gshared char[8192] reply;
@@ -403,8 +403,9 @@ int handleName(int argc, const(char)** argv) {
 // <url>)". The signature is spent once at the node and lasts a minute; the key
 // never leaves the file.
 int handleSign(int argc, const(char)** argv) {
-    import core.stdc.stdio : stdout, stderr, fputs;
+    import core.stdc.stdio : stdout, stderr, fputs, fprintf;
     import hookrun : argLen;
+    import dq.sign : says;
     import signed : authLine;
     if (argc < 3) {
         fputs("ground sign <url>: the Authorization line for one request to url\n", stderr);
@@ -412,9 +413,10 @@ int handleSign(int argc, const(char)** argv) {
     }
     auto url = argv[2][0 .. argLen(argv[2])];
     __gshared ZBuf line;
-    authLine(line, url, "", true);
+    auto fault = authLine(line, url, "", true);
     if (line.len == 0) {
-        fputs("ground sign: no key is kept in ~/.qntx/key, so nothing signs\n", stderr);
+        auto why = says(fault);
+        fprintf(stderr, "ground sign: nothing is signed with ~/.qntx/key for %s: %.*s\n", argv[2], cast(int) why.length, why.ptr);
         return 1;
     }
     fputs(line.ptr(), stdout);
