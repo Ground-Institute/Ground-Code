@@ -94,7 +94,7 @@ bool skip(const(char)[] s, ref size_t pos, ref Bad bad) {
             pos++;
             if (depth == 0) return true;
         } else if (c == '[') {
-            if (lists > 0) lists++;
+            if (lists > 0 || afterParen(s, pos)) lists++;
             pos++;
         } else if (c == ']') {
             if (lists > 0) lists--;
@@ -118,6 +118,12 @@ bool skip(const(char)[] s, ref size_t pos, ref Bad bad) {
         }
     }
     return wrong(bad, "a block is not closed", s.length);
+}
+
+/// 「[Opus 5.5] Whether a ( is what stands before pos: a list of words, as oneof's, and no sequence.」
+private bool afterParen(const(char)[] s, size_t pos) {
+    while (pos > 0 && isSpace(s[pos - 1])) pos--;
+    return pos > 0 && s[pos - 1] == '(';
 }
 
 /// 「[Opus 5.5] Past the ] that closes the list here.」

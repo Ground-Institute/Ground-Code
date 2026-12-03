@@ -163,6 +163,7 @@ unittest {
 }
 
 // 「[Opus 5.5] No quote or brace in a comment opens or closes anything.」
+// book: pbt-comments
 enum commented = `
 project {
   path: "/p"
@@ -175,7 +176,9 @@ project {
     walk
   }
 }
-project { path: "/q" }
+project {
+  path: "/q"
+}
 `;
 static assert(countPbt(commented).totalProjects == 2);
 static assert(parsePbt(commented).projectCount == 2);
@@ -188,6 +191,8 @@ private bool skipped(string s) {
 }
 static assert(skipped("flag: \"-m\"\n sequence [\n # a } and a \" here\n digits(1..2)\n ]\n} rest"));
 static assert(skipped("sequence [\n repeat(0..3)[ literal(\"_\")\n # one }\n ]\n # two \"\n ]\n} rest"));
+static assert(skipped("sequence [ oneof([#, b]) ] } rest"));
+static assert(skipped("sequence [ oneof( [#] ) # a }\n ] } rest"));
 static assert(skipped("a: [#b, \"}\"]\n} rest"));
 static assert(skipped("attributes: { \"a\": [[1], {\"b\": \"}\"}] }\n} rest"));
 
