@@ -13,19 +13,19 @@ module signed;
 import zbuf : ZBuf;
 // 「[Opus 5.5] dq signs, and reads the key (teranos/dq, kept here at the commit dq/sign.rev names).」
 static import dq.sign;
-import dq.sign : Fault;
+import sacred_error : Origin, SacredError;
 
-extern (C) nothrow @nogc {
-    int sodium_init();
-    void randombytes_buf(void* buf, size_t size);
-    // mkdirat, which nothing else in ground or ug declares: mkdir is declared twice over, with
-    // Darwin's 16-bit mode_t by druntime and as uint by db, and a binary links one of them.
-    int mkdirat(int fd, const(char)* path, uint mode);
+// 「[Opus 5.5] ground, as what makes an Error here. errored.d's own is not linked into ug.」
+private __gshared Origin here = Origin("ground", &clock);
+
+private size_t clock(char[] into) @nogc nothrow {
+    import core.stdc.time : time, strftime, time_t, tm;
+    import core.sys.posix.time : gmtime_r;
+    time_t now = time(null);
+    tm t;
+    if (into.length == 0 || gmtime_r(&now, &t) is null) return 0;
+    return strftime(into.ptr, into.length, "%Y-%m-%dT%H:%M:%SZ", &t);
 }
-
-// The directory a relative path is made in: the working one (fcntl.h's AT_FDCWD).
-version (OSX) private enum AT_FDCWD = -2;
-else private enum AT_FDCWD = -100;
 
 enum SEED_BYTES = 32;
 
@@ -37,9 +37,9 @@ struct Key {
 }
 
 // The key a seed is: what libsodium derives, as QNTX's ed25519.NewKeyFromSeed does.
-Key keyOf(ref const ubyte[SEED_BYTES] seed) {
+Key keyOf(ref const ubyte[SEED_BYTES] seed, ref SacredError why) {
     Key k;
-    k.held = dq.sign.keyOf(seed, k.key) == Fault.none;
+    k.held = dq.sign.keyOf(seed, k.key, why);
     return k;
 }
 
@@ -58,15 +58,14 @@ void putDID(ref ZBuf out_, ref const ubyte[32] public_) {
 enum LABEL = "ground code";
 
 // 「[Opus 5.5] The Authorization line a request to url goes with, signed by key now, for」
-// 「[Opus 5.5] the url's origin. Nothing is put where dq names a fault.」
-Fault putSigned(ref ZBuf out_, const(char)[] url, ref const Key key) {
+// 「[Opus 5.5] the url's origin. Nothing is put where dq did not sign, and why says so.」
+bool putSigned(ref ZBuf out_, const(char)[] url, ref const Key key, ref SacredError why) {
     char[2048] buf = void;
     char[] value;
-    auto fault = dq.sign.authorization(buf[], url, LABEL, key.key, value);
-    if (fault != Fault.none) return fault;
+    if (!dq.sign.authorization(buf[], url, LABEL, key.key, value, why)) return false;
     out_.put("Authorization: ");
     out_.put(value);
-    return fault;
+    return true;
 }
 
 // The file ground's key is kept in: ~/.qntx/key, beside the token every
@@ -85,70 +84,45 @@ const(char)* keyFile() {
 }
 
 // 「[Opus 5.5] The key kept in file, and why when it is not held.」
-Key keptKey(const(char)* file, ref Fault fault) {
+Key keptKey(const(char)* file, ref SacredError why) {
     Key k;
-    fault = file is null ? Fault.noHome : dq.sign.readKey(file, k.key);
-    k.held = fault == Fault.none;
+    k.held = placed(file, why) && dq.sign.readKey(file, k.key, why);
     return k;
-}
-
-Key keptKey(const(char)* file) {
-    Fault fault;
-    return keptKey(file, fault);
 }
 
 // The key in file, made and kept there first when there is none: a seed of
 // random bytes, written readable by its owner alone.
-Key keepKey(const(char)* file) {
-    Fault fault;
-    cast(void) keptKey(file, fault);
-    if (fault == Fault.keyMissing) makeKey(file);
-    return keptKey(file);
+Key keepKey(const(char)* file, ref SacredError why) {
+    Key k;
+    k.held = placed(file, why) && dq.sign.keepKey(file, k.key, why);
+    return k;
 }
 
-private void makeKey(const(char)* file) {
-    import core.sys.posix.fcntl : open, O_WRONLY, O_CREAT, O_EXCL;
-    import core.sys.posix.unistd : write, close;
-    if (sodium_init() < 0) return;
-    ubyte[SEED_BYTES] seed;
-    randombytes_buf(seed.ptr, seed.length);
-    // Every directory on the way, as mkdir -p makes them, each its owner's alone.
-    __gshared ZBuf dir;
-    dir.reset();
-    size_t n = 0;
-    while (file[n] != 0) n++;
-    auto path = file[0 .. n];
-    size_t slash = path.length;
-    while (slash > 0 && path[slash - 1] != '/') slash--;
-    if (slash > 1) {
-        dir.put(path[0 .. slash - 1]);
-        auto d = cast(char*) dir.ptr();
-        foreach (i; 1 .. dir.len + 1) {
-            if (d[i] != '/' && d[i] != 0) continue;
-            auto was = d[i];
-            d[i] = 0;
-            mkdirat(AT_FDCWD, d, 448); // 0700
-            d[i] = was;
-            if (was == 0) break;
-        }
+// 「[Opus 5.5] No file is named where there is no HOME or no session: ground's own Error.」
+private bool placed(const(char)* file, ref SacredError why) {
+    import sacred_error : Severity, What;
+    if (file !is null) return true;
+    What what;
+    what.severity = Severity.error;
+    what.context.surface = "ground";
+    what.title = "where the key is kept is not known";
+    what.why = "there is no HOME, or no session";
+    why.release();
+    why = here.make(what);
+    return false;
+}
+
+// 「[Opus 5.5] The Error in one line, as a terminal shows it.」
+void putError(Into)(ref Into out_, ref const SacredError e) {
+    if (!e.made) {
+        out_.put("there was no memory to say why");
+        return;
     }
-    auto fd = open(file, O_WRONLY | O_CREAT | O_EXCL, 384); // 0600
-    if (fd < 0) return;
-    enum hex = "0123456789abcdef";
-    char[2 * SEED_BYTES + 1] text;
-    foreach (i, b; seed) {
-        text[2 * i] = hex[b >> 4];
-        text[2 * i + 1] = hex[b & 15];
-    }
-    text[2 * SEED_BYTES] = '\n';
-    auto wrote = write(fd, text.ptr, text.length);
-    auto closed = close(fd);
-    if (wrote != text.length || closed != 0) {
-        // A seed half written is no key, and O_EXCL would keep the next sign-in
-        // from making one: what this attempt made goes.
-        import core.sys.posix.unistd : unlink;
-        unlink(file);
-    }
+    out_.put(e.context.surface);
+    out_.put(": ");
+    out_.put(e.title);
+    out_.put(": ");
+    out_.put(e.why);
 }
 
 // The Authorization line for a request to url. To a node (signs), a signature
@@ -157,17 +131,17 @@ private void makeKey(const(char)* file) {
 // absent header.
 //
 // 「[Opus 5.5] What kept a node's line from being signed is returned.」
-Fault authLine(ref ZBuf line, const(char)[] url, const(char)[] token, bool signs, const(char)* keyAt = null) {
+bool authLine(ref ZBuf line, const(char)[] url, const(char)[] token, bool signs, ref SacredError why,
+              const(char)* keyAt = null) {
     import token : trimToken;
     line.reset();
     if (!signs) {
         auto tok = trimToken(token);
-        if (tok.length == 0) return Fault.none;
+        if (tok.length == 0) return true;
         line.put("Authorization: Bearer ");
         line.put(tok);
-        return Fault.none;
+        return true;
     }
-    Fault fault;
-    auto key = keptKey(keyAt is null ? keyFile() : keyAt, fault);
-    return key.held ? putSigned(line, url, key) : fault;
+    auto key = keptKey(keyAt is null ? keyFile() : keyAt, why);
+    return key.held && putSigned(line, url, key, why);
 }

@@ -226,7 +226,8 @@ private void putStatus(ref ZBuf why, const(char)[] url, int status, int code, co
 // The session's key, admitted by ground's at node; then the session named at
 // node as wanted. 1 named; -1 not, and why says.
 int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, const(char)[] giver, ref Named out_) {
-    import signed : keepKey, putDID;
+    import sacred_error : SacredError;
+    import signed : keepKey, putDID, putError;
     import http : httpPostInto, ToNode;
     import parse : extractJsonString;
     import matcher : indexOf;
@@ -238,12 +239,11 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
         out_.why.put("no place for a session's key: no HOME, or no session id");
         return -1;
     }
-    auto key = keepKey(keyAt);
+    SacredError unkept;
+    scope (exit) unkept.release();
+    auto key = keepKey(keyAt, unkept);
     if (!key.held) {
-        out_.why.put("no key could be kept at ");
-        size_t n = 0;
-        while (keyAt[n] != 0) n++;
-        out_.why.put(keyAt[0 .. n]);
+        putError(out_.why, unkept);
         return -1;
     }
     putDID(out_.did, key.public_);
@@ -403,20 +403,26 @@ int handleName(int argc, const(char)** argv) {
 // <url>)". The signature is spent once at the node and lasts a minute; the key
 // never leaves the file.
 int handleSign(int argc, const(char)** argv) {
-    import core.stdc.stdio : stdout, stderr, fputs, fprintf;
+    import core.stdc.stdio : stdout, stderr, fputs, fwrite;
     import hookrun : argLen;
-    import dq.sign : says;
-    import signed : authLine;
+    import sacred_error : SacredError;
+    import signed : authLine, putError;
     if (argc < 3) {
         fputs("ground sign <url>: the Authorization line for one request to url\n", stderr);
         return 2;
     }
     auto url = argv[2][0 .. argLen(argv[2])];
     __gshared ZBuf line;
-    auto fault = authLine(line, url, "", true);
-    if (line.len == 0) {
-        auto why = says(fault);
-        fprintf(stderr, "ground sign: nothing is signed with ~/.qntx/key for %s: %.*s\n", argv[2], cast(int) why.length, why.ptr);
+    SacredError unsigned;
+    scope (exit) unsigned.release();
+    if (!authLine(line, url, "", true, unsigned)) {
+        static struct Err {
+            void put(const(char)[] s) { fwrite(s.ptr, 1, s.length, stderr); }
+        }
+        Err err;
+        fputs("ground sign: ", stderr);
+        putError(err, unsigned);
+        fputs("\n", stderr);
         return 1;
     }
     fputs(line.ptr(), stdout);

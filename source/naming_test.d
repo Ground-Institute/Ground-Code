@@ -17,11 +17,13 @@ private void testHome(ref char[256] home, ref char[256] key) {
     import core.stdc.stdio : snprintf;
     import core.sys.posix.stdlib : setenv;
     import core.sys.posix.unistd : getpid;
+    import sacred_error : SacredError;
     import signed : keepKey;
     snprintf(home.ptr, home.length, "/tmp/ground-names-%d", getpid());
     snprintf(key.ptr, key.length, "/tmp/ground-names-%d/.qntx/key", getpid());
     setenv("HOME", home.ptr, 1);
-    assert(keepKey(key.ptr).held, "ground's key was not kept");
+    SacredError why;
+    assert(keepKey(key.ptr, why).held, "ground's key was not kept");
 }
 
 // The session's key is admitted by ground's, signed; the name wanted is asked

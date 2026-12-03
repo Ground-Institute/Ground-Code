@@ -4,12 +4,14 @@ module signed_test;
 
 import signed;
 import zbuf : ZBuf;
-import dq.sign : crypto_sign_verify_detached, Fault, authorizationAt, jtiBytes, originOf;
+import dq.sign : badUrl, crypto_sign_verify_detached, authorizationAt, isCode, jtiBytes, keyMissing, keyNotAFile, keyOpenToOthers, originOf;
+import sacred_error : SacredError;
 
 // The DID a seed is, as QNTX's access.EncodeDIDKey writes it for the same key.
 unittest {
     ubyte[SEED_BYTES] zero;
-    auto key = keyOf(zero);
+    SacredError why;
+    auto key = keyOf(zero, why);
     assert(key.held, "libsodium made no key of the zero seed");
     ZBuf did;
     putDID(did, key.public_);
@@ -51,12 +53,13 @@ private size_t unBase64Url(const(char)[] text, ubyte[] into) {
 // signature over the first two.
 unittest {
     ubyte[SEED_BYTES] zero;
-    auto key = keyOf(zero);
+    SacredError why;
+    auto key = keyOf(zero, why);
     ubyte[jtiBytes] jti;
     foreach (i; 0 .. jtiBytes) jti[i] = cast(ubyte) i;
     char[2048] buf;
     char[] all;
-    assert(authorizationAt(buf[], "https://api.q.sbvh.nl/api/attestations", LABEL, key.key, 1_800_000_000, jti, all) == Fault.none);
+    assert(authorizationAt(buf[], "https://api.q.sbvh.nl/api/attestations", LABEL, key.key, 1_800_000_000, jti, all, why));
     enum head = "Signed ";
     assert(all.length > head.length && all[0 .. head.length] == head, all);
     auto jwt = all[head.length .. $];
@@ -83,10 +86,12 @@ unittest {
 unittest {
     import core.sys.posix.stdlib : setenv;
     ZBuf line;
+    SacredError why;
+    scope (exit) why.release();
     setenv("HOME", "/nonexistent-ground-home\0".ptr, 1);
-    authLine(line, "https://api.q.sbvh.nl", "qntx_abc\n", true);
+    authLine(line, "https://api.q.sbvh.nl", "qntx_abc\n", true, why);
     assert(line.slice().length == 0, line.slice());
-    authLine(line, "https://api.github.com/repos/teranos/ground", "gh_abc\n", false);
+    authLine(line, "https://api.github.com/repos/teranos/ground", "gh_abc\n", false, why);
     assert(line.slice() == "Authorization: Bearer gh_abc", line.slice());
 }
 
@@ -101,12 +106,14 @@ unittest {
     snprintf(home.ptr, home.length, "/tmp/ground-signs-%d\0", getpid());
     char[256] file = 0;
     snprintf(file.ptr, file.length, "/tmp/ground-signs-%d/.qntx/key\0", getpid());
-    assert(keepKey(file.ptr).held, "no key was made");
+    SacredError why;
+    scope (exit) why.release();
+    assert(keepKey(file.ptr, why).held, "no key was made");
     setenv("HOME", home.ptr, 1);
     ZBuf line;
-    authLine(line, "https://api.github.com/repos/teranos/ground/releases/latest", "", false);
+    authLine(line, "https://api.github.com/repos/teranos/ground/releases/latest", "", false, why);
     assert(line.slice().length == 0, line.slice());
-    authLine(line, "https://api.q.sbvh.nl/api/attestations", "", true);
+    authLine(line, "https://api.q.sbvh.nl/api/attestations", "", true, why);
     enum signedLine = "Authorization: Signed ";
     assert(line.slice().length > signedLine.length && line.slice()[0 .. signedLine.length] == signedLine, line.slice());
     unlink(file.ptr);
@@ -126,9 +133,11 @@ unittest {
     snprintf(file.ptr, file.length, "/tmp/ground-loose-%d/key\0", getpid());
     char[256] link = 0;
     snprintf(link.ptr, link.length, "/tmp/ground-loose-%d/link\0", getpid());
-    assert(keepKey(file.ptr).held, "no key was made");
+    SacredError why;
+    scope (exit) why.release();
+    assert(keepKey(file.ptr, why).held, "no key was made");
     assert(symlink(file.ptr, link.ptr) == 0);
-    assert(!keptKey(link.ptr).held, "a key was read through a link");
+    assert(!keptKey(link.ptr, why).held && isCode(why, keyNotAFile), "a key was read through a link");
     char[256] loose = 0;
     snprintf(loose.ptr, loose.length, "/tmp/ground-loose-%d/loose\0", getpid());
     auto fd = open(loose.ptr, O_WRONLY | O_CREAT, 420); // 0644, as umask 022 leaves it
@@ -136,7 +145,7 @@ unittest {
     enum seed = "0000000000000000000000000000000000000000000000000000000000000000\n";
     assert(write(fd, seed.ptr, seed.length) == seed.length);
     close(fd);
-    assert(!keptKey(loose.ptr).held, "a key readable by others was read");
+    assert(!keptKey(loose.ptr, why).held && isCode(why, keyOpenToOthers), "a key readable by others was read");
     unlink(loose.ptr);
     unlink(link.ptr);
     unlink(file.ptr);
@@ -152,9 +161,10 @@ unittest {
     snprintf(dir.ptr, dir.length, "/tmp/ground-key-%d\0", getpid());
     char[256] file = 0;
     snprintf(file.ptr, file.length, "/tmp/ground-key-%d/key\0", getpid());
-    auto made = keepKey(file.ptr);
+    SacredError why;
+    auto made = keepKey(file.ptr, why);
     assert(made.held, "no key was made");
-    auto again = keepKey(file.ptr);
+    auto again = keepKey(file.ptr, why);
     assert(again.held && again.public_ == made.public_, "the key kept is not the key made");
     stat_t st;
     assert(stat(file.ptr, &st) == 0);
@@ -164,14 +174,29 @@ unittest {
     rmdir(dir.ptr);
 }
 
-// 「[Opus 5.5] Why a line is not signed is named, not only left out.」
+// 「[Opus 5.5] Why a line is not signed is dq's Error, and one line of it is what a terminal shows.」
 unittest {
     import core.sys.posix.stdlib : setenv;
     ZBuf line;
+    SacredError why;
+    scope (exit) why.release();
     setenv("HOME", "/nonexistent-ground-home\0".ptr, 1);
-    assert(authLine(line, "https://api.q.sbvh.nl", "", true) == Fault.keyMissing);
+    assert(!authLine(line, "https://api.q.sbvh.nl", "", true, why) && isCode(why, keyMissing));
+    assert(why.source == "dq");
+    ZBuf said;
+    putError(said, why);
+    enum start = "/nonexistent-ground-home/.qntx/key: the key was not read: open: ";
+    assert(said.slice().length > start.length && said.slice()[0 .. start.length] == start, said.slice());
     ubyte[SEED_BYTES] zero;
-    auto key = keyOf(zero);
-    assert(putSigned(line, "api.q.sbvh.nl", key) == Fault.badUrl);
+    auto key = keyOf(zero, why);
+    assert(!putSigned(line, "api.q.sbvh.nl", key, why) && isCode(why, badUrl));
     assert(line.slice().length == 0, line.slice());
+}
+
+// 「[Opus 5.5] Where no file is named, it is ground that says so, with its time.」
+unittest {
+    SacredError why;
+    scope (exit) why.release();
+    assert(!keptKey(null, why).held && why.made && why.source == "ground" && why.at.length == 20);
+    assert(!keepKey(null, why).held && why.made);
 }
