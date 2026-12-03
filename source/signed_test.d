@@ -23,6 +23,30 @@ unittest {
     assert(originOf("http://127.0.0.1:41234/mcp?x=1") == "http://127.0.0.1:41234");
 }
 
+// 「[Opus 5.5] Base64url without padding, read back: how many bytes, or 0 for what is not it. Phobos' own」
+// 「[Opus 5.5] throws, and ground is built with no exceptions.」
+private size_t unBase64Url(const(char)[] text, ubyte[] into) {
+    uint held;
+    int bits;
+    size_t n;
+    foreach (c; text) {
+        uint v;
+        if (c >= 'A' && c <= 'Z') v = c - 'A';
+        else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') v = c - '0' + 52;
+        else if (c == '-') v = 62;
+        else if (c == '_') v = 63;
+        else return 0;
+        held = (held << 6) | v;
+        bits += 6;
+        if (bits < 8) continue;
+        bits -= 8;
+        if (n == into.length) return 0;
+        into[n++] = cast(ubyte) (held >> bits);
+    }
+    return n;
+}
+
 // What is sent is the scheme and three parts, and the third is the key's
 // signature over the first two.
 unittest {
@@ -41,14 +65,14 @@ unittest {
     assert(dots == 2, jwt);
 
     // 「[Opus 5.5] The claims, read back: who, for which node, until when, its id, and its name.」
-    import std.base64 : Base64URLNoPadding;
     enum claims = `{"iss":"did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp","sub":"did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp","aud":["https://api.q.sbvh.nl"],"exp":1800000060,"jti":"000102030405060708090a0b0c0d0e0f","label":"ground code"}`;
-    const want = Base64URLNoPadding.encode(cast(const(ubyte)[]) claims);
-    assert(jwt[first + 1 .. second] == want, jwt[first + 1 .. second]);
+    ubyte[claims.length] said;
+    assert(unBase64Url(jwt[first + 1 .. second], said[]) == claims.length, jwt[first + 1 .. second]);
+    assert(cast(const(char)[]) said[] == claims, jwt[first + 1 .. second]);
 
     // The signature verifies against the key's public half.
-    const sig = Base64URLNoPadding.decode(cast(const(ubyte)[]) jwt[second + 1 .. $]);
-    assert(sig.length == 64);
+    ubyte[64] sig;
+    assert(unBase64Url(jwt[second + 1 .. $], sig[]) == 64);
     auto over = jwt[0 .. second];
     assert(crypto_sign_verify_detached(sig.ptr, cast(const(ubyte)*) over.ptr, over.length, key.key.public_.ptr) == 0,
         "the signature does not verify against the key");
