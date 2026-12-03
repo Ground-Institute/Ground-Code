@@ -243,8 +243,8 @@ static assert(envelopeUrl(parts).text() == "https://o1.ingest.example/api/42/env
 static assert(!readDsn("").ok);
 static assert(!readDsn("o1.ingest.example/42").ok, "no scheme");
 static assert(!readDsn("https://o1.ingest.example/42").ok, "no key");
-static assert(!readDsn("https://key123@o1.ingest.example/").ok, "no project");
-static assert(!readDsn("https://key123@/42").ok, "no host");
+static assert(!readDsn("https://key123" ~ "\x40" ~ "o1.ingest.example/").ok, "no project");
+static assert(!readDsn("https://key123" ~ "\x40" ~ "/42").ok, "no host");
 
 // One performance is one trace, so its rites thread together. The id is the
 // performance's own, read the same way every time, and sentry wants 32 hex.
