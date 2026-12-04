@@ -2,6 +2,7 @@ module http;
 
 // The buffer, from where it is defined rather than through the store: nothing
 // about making a request needs the schema, the controls, or what a hook wrote.
+import sacred_error : SacredError;
 import zbuf : ZBuf;
 
 // Everything over HTTP goes through libcurl, in this process. It was the curl
@@ -111,6 +112,20 @@ struct ToNode {
     const(char)* key;
 }
 
+// 「[Opus 5.5] The Error in the request's own words for why.」
+private void sayError(ref Http r, ref const SacredError e) {
+    import signed : putError;
+    static struct Into {
+        Http* r;
+        void put(const(char)[] s) {
+            foreach (c; s) if (r.whyLen < r.whyBuf.length) r.whyBuf[r.whyLen++] = c;
+        }
+    }
+    r.whyLen = 0;
+    auto into = Into(&r);
+    putError(into, e);
+}
+
 // One request. `body_` null is a GET. `protocols` is what the url may speak:
 // a caller that did not ask for files cannot be handed one by a url.
 private Http perform(const(char)[] url, const(char)[] body_, bool isPost,
@@ -154,7 +169,10 @@ private Http perform(const(char)[] url, const(char)[] body_, bool isPost,
         authZ.put("Authorization: ");
         authZ.put(authorization);
     } else {
-        authLine(authZ, url, token, signs, key);
+        // 「[Opus 5.5] A request that could not be signed goes without a signature, and says why.」
+        SacredError unsigned;
+        scope (exit) unsigned.release();
+        if (!authLine(authZ, url, token, signs, unsigned, key)) sayError(r, unsigned);
     }
     if (authZ.len > 0) headers = curl_slist_append(headers, authZ.ptr());
     if (isPost && contentType.length > 0) {
@@ -298,7 +316,9 @@ private Http getToFile(const(char)[] url, const(char)[] token, bool signs, const
     void* headers = null;
     scope (exit) if (headers !is null) curl_slist_free_all(headers);
     import signed : authLine;
-    authLine(authZ, url, token, signs);
+    SacredError unsigned;
+    scope (exit) unsigned.release();
+    if (!authLine(authZ, url, token, signs, unsigned)) sayError(r, unsigned);
     if (authZ.len > 0) headers = curl_slist_append(headers, authZ.ptr());
 
     char[CURL_ERROR_SIZE] errBuf = 0;

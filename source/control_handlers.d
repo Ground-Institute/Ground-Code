@@ -1034,6 +1034,148 @@ CheckResult quoteProvenance(const(char)[] cwd, const(char)[] input) {
     return passes();
 }
 
+// 「[Opus 5.5] Whether a span is written in capitals: it holds a letter, and none of its」
+// 「[Opus 5.5] letters is lowercase.」
+bool inCapitals(const(char)[] span) {
+    bool upper = false;
+    foreach (c; span) {
+        if (c >= 'a' && c <= 'z') return false;
+        if (c >= 'A' && c <= 'Z') upper = true;
+    }
+    return upper;
+}
+
+unittest {
+    assert(inCapitals("I WANT ? FOR WHEN A MODEL ENDS A TURN"));
+    assert(inCapitals("CAPITAL S"));
+    assert(!inCapitals("say a session is a line"));
+    assert(!inCapitals("I WANT it"), "one lowercase letter is not capitals");
+    assert(!inCapitals("? 3 --"), "no letter is no capitals");
+    assert(!inCapitals(""));
+}
+
+// 「[Opus 5.5] The commands that write a commit message or what a pull request or an issue」
+// 「[Opus 5.5] says. What they carry is prose, wherever it stands in the command.」
+private static immutable string[4] WRITES_PROSE = ["git commit", "gh pr ", "gh issue ", "gh release "];
+
+// 「[Opus 5.5] The first stretch between two quotation marks of a command that is more」
+// 「[Opus 5.5] than one word and in capitals, or null. A command quotes its message in」
+// 「[Opus 5.5] the shell's own marks and the user's words inside those with escaped ones,」
+// 「[Opus 5.5] so every stretch between two marks is read, the escapes taken away first.」
+const(char)[] capitalsInCommand(const(char)[] command) {
+    bool writes = false;
+    foreach (w; WRITES_PROSE) if (contains(command, w)) writes = true;
+    if (!writes) return null;
+
+    __gshared char[8192] plain = 0;
+    size_t n;
+    foreach (i, c; command) {
+        if (c == '\\' && i + 1 < command.length && command[i + 1] == '"') continue;
+        if (n < plain.length) plain[n++] = c;
+    }
+    auto text = plain[0 .. n];
+
+    size_t open = 0;
+    while (open < text.length && text[open] != '"') open++;
+    while (open < text.length) {
+        size_t close = open + 1;
+        while (close < text.length && text[close] != '"') close++;
+        if (close >= text.length) break;
+        auto inside = trimWS(text[open + 1 .. close]);
+        bool words = false;
+        foreach (c; inside) if (c == ' ' || c == '\t' || c == '\n') words = true;
+        if (words && inCapitals(inside)) return inside;
+        open = close;
+    }
+    return null;
+}
+
+unittest {
+    // 「[Opus 5.5] A heredoc carries the user's marks as they are.」
+    assert(capitalsInCommand("git commit -F - <<'EOF'\nA line\n\n\"I WANT ? FOR WHEN A MODEL ENDS A TURN\"\nEOF") !is null);
+    // 「[Opus 5.5] Inside -m they are escaped, and the message's own marks are around them.」
+    assert(capitalsInCommand(`git commit -m "they said \"CAPITAL S\" today"`) == "CAPITAL S");
+    assert(capitalsInCommand(`gh pr create --title "x" --body "the owner: \"LIKE WITH ESC\""`) !is null);
+    assert(capitalsInCommand(`gh issue comment 3 --body "\"NOT SAID THIS WAY\""`) !is null);
+
+    // 「[Opus 5.5] Words in lowercase pass, and so does a single word in capitals.」
+    assert(capitalsInCommand(`git commit -m "they said \"say a session is a line\""`) is null);
+    assert(capitalsInCommand(`git commit -m "README: \"PR\" fixed"`) is null);
+    // 「[Opus 5.5] A command that writes no prose is not read.」
+    assert(capitalsInCommand(`echo "I WANT ? FOR WHEN"`) is null);
+}
+
+// 「[Opus 5.5] The user's text in capitals is not quoted, whatever it said. In a file」
+// 「[Opus 5.5] written by Edit or Write, the spans are the ones the write claims the user」
+// 「[Opus 5.5] said (quoteClaims), so one already standing in the file is not asked again.」
+// 「[Opus 5.5] In a command, it is the prose a commit message, a pull request, an issue or」
+// 「[Opus 5.5] a release carries.」
+CheckResult quoteInCapitals(const(char)[] cwd, const(char)[] input) {
+    import parse : extractWrittenText, extractFilePath, extractToolName, extractCommand;
+    import zbuf : ZBuf;
+
+    // 「[Opus 5.5] A Bash control is handed the segment of the command it matched, not」
+    // 「[Opus 5.5] the hook's input (matcher.d); the whole of it is in g_input.」
+    auto src = extractToolName(input) is null ? g_input : input;
+    __gshared ZBuf observed;
+    CheckResult refused(const(char)[] text) {
+        observed.reset();
+        observed.put("this quoted span is in capitals: \"");
+        observed.put(text.length > 200 ? text[0 .. 200] : text);
+        observed.put("\"");
+        return CheckResult(true, cast(string) observed.slice());
+    }
+
+    if (extractToolName(src) == "Bash") {
+        auto command = extractCommand(src);
+        if (command is null) return passes();
+        auto shouted = capitalsInCommand(command);
+        return shouted is null ? passes() : refused(shouted);
+    }
+
+    auto written = extractWrittenText(src);
+    if (written is null) return passes();
+    auto path = extractFilePath(src);
+
+    auto claims = quoteClaims(written, path, (const(char)[] span) => spanStandsInFile(src, span));
+    foreach (i; 0 .. claims.count) {
+        auto text = claims.span(written, i);
+        if (inCapitals(text)) return refused(text);
+    }
+    return passes();
+}
+
+unittest {
+    enum shouted = `{"tool_name":"Write","tool_input":{"file_path":"/nonexistent/notes.md","content":"he said\n\"I WANT ? FOR WHEN A MODEL ENDS A TURN\"\n"}}`;
+    assert(quoteInCapitals("", shouted).fired);
+
+    enum said = `{"tool_name":"Write","tool_input":{"file_path":"/nonexistent/notes.md","content":"he said\n\"say a session is a line\"\n"}}`;
+    assert(!quoteInCapitals("", said).fired);
+
+    // 「[Opus 5.5] A string in code is not a quote, in capitals or not.」
+    enum code = `{"tool_name":"Edit","tool_input":{"file_path":"/nonexistent/a.go","new_string":"x := \"NOT A QUOTE\"\n"}}`;
+    assert(!quoteInCapitals("", code).fired);
+
+    // 「[Opus 5.5] In a comment it is.」
+    enum comment = `{"tool_name":"Edit","tool_input":{"file_path":"/nonexistent/a.go","new_string":"// \"CAPITAL S\"\n"}}`;
+    assert(quoteInCapitals("", comment).fired);
+
+    // 「[Opus 5.5] A commit message, as the hook carries it: JSON around the command.」
+    enum commit = `{"tool_name":"Bash","tool_input":{"command":"git commit -m \"they said \\\"CAPITAL S\\\" today\""}}`;
+    assert(quoteInCapitals("", commit).fired);
+
+    enum quiet = `{"tool_name":"Bash","tool_input":{"command":"git commit -m \"they said \\\"capital s\\\" today\""}}`;
+    assert(!quoteInCapitals("", quiet).fired);
+
+    // 「[Opus 5.5] As a Bash control calls it: the segment, with the hook's input in g_input.」
+    auto was = g_input;
+    g_input = commit;
+    assert(quoteInCapitals("", `git commit -m "they said \"CAPITAL S\" today"`).fired);
+    g_input = quiet;
+    assert(!quoteInCapitals("", `git commit -m "they said \"capital s\" today"`).fired);
+    g_input = was;
+}
+
 CheckResult strikethroughCheck(const(char)[] cwd, const(char)[] input) {
     import parse : extractNewString, extractToolName;
     auto toolName = extractToolName(input);

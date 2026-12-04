@@ -11,118 +11,42 @@ module signed;
 // what crosses the wire is spent once, and the key never does.
 
 import zbuf : ZBuf;
+// 「[Opus 5.5] dq signs, and reads the key (teranos/dq, kept here at the commit dq/sign.rev names).」
+static import dq.sign;
+import sacred_error : Origin, SacredError;
 
-extern (C) nothrow @nogc {
-    int sodium_init();
-    int crypto_sign_seed_keypair(ubyte* pk, ubyte* sk, const(ubyte)* seed);
-    int crypto_sign_detached(ubyte* sig, ulong* siglen, const(ubyte)* m, ulong mlen, const(ubyte)* sk);
-    int crypto_sign_verify_detached(const(ubyte)* sig, const(ubyte)* m, ulong mlen, const(ubyte)* pk);
-    void randombytes_buf(void* buf, size_t size);
-    // mkdirat, which nothing else in ground or ug declares: mkdir is declared twice over, with
-    // Darwin's 16-bit mode_t by druntime and as uint by db, and a binary links one of them.
-    int mkdirat(int fd, const(char)* path, uint mode);
+// 「[Opus 5.5] ground, as what makes an Error here. errored.d's own is not linked into ug.」
+private __gshared Origin here = Origin("ground", &clock);
+
+private size_t clock(char[] into) @nogc nothrow {
+    import core.stdc.time : time, strftime, time_t, tm;
+    import core.sys.posix.time : gmtime_r;
+    time_t now = time(null);
+    tm t;
+    if (into.length == 0 || gmtime_r(&now, &t) is null) return 0;
+    return strftime(into.ptr, into.length, "%Y-%m-%dT%H:%M:%SZ", &t);
 }
 
-// The directory a relative path is made in: the working one (fcntl.h's AT_FDCWD).
-version (OSX) private enum AT_FDCWD = -2;
-else private enum AT_FDCWD = -100;
-
 enum SEED_BYTES = 32;
-enum PUBLIC_BYTES = 32;
-enum SECRET_BYTES = 64;
-enum SIGNATURE_BYTES = 64;
-// QNTX's assertionIDBytes: a jti is sixteen random bytes, in hex.
-enum JTI_BYTES = 16;
-// How long a signature lasts: long enough to reach the node, well inside the
-// five minutes the node allows one (assertionMaxLife).
-enum SIGNED_LIFE_SECONDS = 60;
-// The scheme the node reads a signature under (QNTX signedScheme).
-enum SCHEME = "Signed ";
 
-// A key: its seed, the secret libsodium signs with, its public half.
+// 「[Opus 5.5] A key, and whether one is held.」
 struct Key {
-    ubyte[SECRET_BYTES] secret;
-    ubyte[PUBLIC_BYTES] public_;
+    dq.sign.Key key;
     bool held;
+    ref const(ubyte[32]) public_() const return nothrow @nogc { return key.public_; }
 }
 
 // The key a seed is: what libsodium derives, as QNTX's ed25519.NewKeyFromSeed does.
-Key keyOf(const(ubyte)[] seed) {
+Key keyOf(ref const ubyte[SEED_BYTES] seed, ref SacredError why) {
     Key k;
-    if (seed.length != SEED_BYTES) return k;
-    if (sodium_init() < 0) return k;
-    if (crypto_sign_seed_keypair(k.public_.ptr, k.secret.ptr, seed.ptr) != 0) return k;
-    k.held = true;
+    k.held = dq.sign.keyOf(seed, k.key, why);
     return k;
 }
 
-private enum B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-
-// The did:key a public key is: did:key:z, then base58btc of the ed25519
-// multicodec (0xed 0x01) and the key, as QNTX's access.EncodeDIDKey writes it.
-void putDID(ref ZBuf out_, const(ubyte)[] public_) {
-    ubyte[2 + PUBLIC_BYTES] raw;
-    raw[0] = 0xed;
-    raw[1] = 0x01;
-    foreach (i, b; public_[0 .. PUBLIC_BYTES]) raw[2 + i] = b;
-    // Base58 by long division of the bytes as one big-endian number.
-    ubyte[64] digits;
-    size_t n = 0;
-    foreach (b; raw) {
-        uint carry = b;
-        foreach (j; 0 .. n) {
-            carry += cast(uint) digits[j] << 8;
-            digits[j] = cast(ubyte)(carry % 58);
-            carry /= 58;
-        }
-        while (carry > 0) {
-            digits[n++] = cast(ubyte)(carry % 58);
-            carry /= 58;
-        }
-    }
-    out_.put("did:key:z");
-    foreach (b; raw) {
-        if (b != 0) break;
-        out_.putChar('1');
-    }
-    foreach_reverse (j; 0 .. n) out_.putChar(B58[digits[j]]);
-}
-
-private enum B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-// base64url without padding, as a JWT writes each of its parts (RFC 7515 §2).
-void putBase64URL(ref ZBuf out_, const(ubyte)[] bytes) {
-    size_t i = 0;
-    while (i + 3 <= bytes.length) {
-        uint v = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-        out_.putChar(B64URL[(v >> 18) & 63]);
-        out_.putChar(B64URL[(v >> 12) & 63]);
-        out_.putChar(B64URL[(v >> 6) & 63]);
-        out_.putChar(B64URL[v & 63]);
-        i += 3;
-    }
-    auto rest = bytes.length - i;
-    if (rest == 1) {
-        uint v = bytes[i] << 16;
-        out_.putChar(B64URL[(v >> 18) & 63]);
-        out_.putChar(B64URL[(v >> 12) & 63]);
-    } else if (rest == 2) {
-        uint v = (bytes[i] << 16) | (bytes[i + 1] << 8);
-        out_.putChar(B64URL[(v >> 18) & 63]);
-        out_.putChar(B64URL[(v >> 12) & 63]);
-        out_.putChar(B64URL[(v >> 6) & 63]);
-    }
-}
-
-// The origin a URL is reached at: its scheme and host, the port if it names
-// one, nothing after. A node signs for its public origin (QNTX publicOrigin).
-const(char)[] originOf(const(char)[] url) {
-    size_t at = 0;
-    while (at + 2 < url.length && !(url[at] == ':' && url[at + 1] == '/' && url[at + 2] == '/')) at++;
-    if (at + 2 >= url.length) return url;
-    size_t end = at + 3;
-    while (end < url.length && url[end] != '/' && url[end] != '?' && url[end] != '#') end++;
-    return url[0 .. end];
+// 「[Opus 5.5] The did:key a public key is, as QNTX's access.EncodeDIDKey writes it.」
+void putDID(ref ZBuf out_, ref const ubyte[32] public_) {
+    char[64] buf = void;
+    out_.put(dq.sign.didOf(buf, public_));
 }
 
 // 「[Opus 5.5] What ground's key calls itself: the name a node holds it under, said in」
@@ -133,48 +57,15 @@ const(char)[] originOf(const(char)[] url) {
 // "person, peer, did and label are each named"
 enum LABEL = "ground code";
 
-// The Authorization line a request to url goes with, signed by key at now
-// (seconds since the epoch), with jti as its id: the scheme, a header, the
-// claims, and the signature over both.
-void putSigned(ref ZBuf out_, const(char)[] url, ref const Key key, long now, const(ubyte)[] jti) {
-    __gshared ZBuf did, claims, signing;
-    did.reset();
-    putDID(did, key.public_[]);
-
-    claims.reset();
-    claims.put(`{"iss":"`);
-    claims.put(did.slice());
-    claims.put(`","sub":"`);
-    claims.put(did.slice());
-    claims.put(`","aud":"`);
-    claims.put(originOf(url));
-    claims.put(`","exp":`);
-    claims.putUint(cast(ulong)(now + SIGNED_LIFE_SECONDS));
-    claims.put(`,"jti":"`);
-    enum hex = "0123456789abcdef";
-    foreach (b; jti) {
-        claims.putChar(hex[b >> 4]);
-        claims.putChar(hex[b & 15]);
-    }
-    claims.put(`","label":"`);
-    claims.put(LABEL);
-    claims.put(`"}`);
-
-    signing.reset();
-    putBase64URL(signing, cast(const(ubyte)[]) `{"alg":"EdDSA","typ":"JWT"}`);
-    signing.putChar('.');
-    putBase64URL(signing, cast(const(ubyte)[]) claims.slice());
-
-    ubyte[SIGNATURE_BYTES] sig;
-    ulong sigLen;
-    auto signed_ = signing.slice();
-    crypto_sign_detached(sig.ptr, &sigLen, cast(const(ubyte)*) signed_.ptr, signed_.length, key.secret.ptr);
-
+// 「[Opus 5.5] The Authorization line a request to url goes with, signed by key now, for」
+// 「[Opus 5.5] the url's origin. Nothing is put where dq did not sign, and why says so.」
+bool putSigned(ref ZBuf out_, const(char)[] url, ref const Key key, ref SacredError why) {
+    char[2048] buf = void;
+    char[] value;
+    if (!dq.sign.authorization(buf[], url, LABEL, key.key, value, why)) return false;
     out_.put("Authorization: ");
-    out_.put(SCHEME);
-    out_.put(signed_);
-    out_.putChar('.');
-    putBase64URL(out_, sig[0 .. cast(size_t) sigLen]);
+    out_.put(value);
+    return true;
 }
 
 // The file ground's key is kept in: ~/.qntx/key, beside the token every
@@ -192,112 +83,65 @@ const(char)* keyFile() {
     return path.ptr();
 }
 
-private int nibble(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-// The key kept in file: a seed, sixty-four hex characters. Not held when there
-// is no file, what is in it is no seed, or it is not its owner's alone: a
-// link, not a regular file, someone else's, or readable by anyone else.
-Key keptKey(const(char)* file) {
-    import core.sys.posix.fcntl : open, O_RDONLY, O_NOFOLLOW;
-    import core.sys.posix.unistd : read, close, geteuid;
-    import core.sys.posix.sys.stat : stat_t, fstat, S_IFMT, S_IFREG;
-    Key none;
-    if (file is null) return none;
-    auto fd = open(file, O_RDONLY | O_NOFOLLOW);
-    if (fd < 0) return none;
-    stat_t st;
-    if (fstat(fd, &st) != 0 || (st.st_mode & S_IFMT) != S_IFREG
-        || st.st_uid != geteuid() || (st.st_mode & 0x3f) != 0) { // 077: group and others
-        close(fd);
-        return none;
-    }
-    char[2 * SEED_BYTES + 2] text = 0;
-    auto n = read(fd, text.ptr, text.length);
-    close(fd);
-    if (n < 2 * SEED_BYTES) return none;
-    ubyte[SEED_BYTES] seed;
-    foreach (i; 0 .. SEED_BYTES) {
-        auto hi = nibble(text[2 * i]), lo = nibble(text[2 * i + 1]);
-        if (hi < 0 || lo < 0) return none;
-        seed[i] = cast(ubyte)((hi << 4) | lo);
-    }
-    return keyOf(seed[]);
+// 「[Opus 5.5] The key kept in file, and why when it is not held.」
+Key keptKey(const(char)* file, ref SacredError why) {
+    Key k;
+    k.held = placed(file, why) && dq.sign.readKey(file, k.key, why);
+    return k;
 }
 
 // The key in file, made and kept there first when there is none: a seed of
 // random bytes, written readable by its owner alone.
-Key keepKey(const(char)* file) {
-    auto held = keptKey(file);
-    if (held.held || file is null) return held;
-    import core.sys.posix.fcntl : open, O_WRONLY, O_CREAT, O_EXCL;
-    import core.sys.posix.unistd : write, close;
-    if (sodium_init() < 0) return held;
-    ubyte[SEED_BYTES] seed;
-    randombytes_buf(seed.ptr, seed.length);
-    // Every directory on the way, as mkdir -p makes them, each its owner's alone.
-    __gshared ZBuf dir;
-    dir.reset();
-    size_t n = 0;
-    while (file[n] != 0) n++;
-    auto path = file[0 .. n];
-    size_t slash = path.length;
-    while (slash > 0 && path[slash - 1] != '/') slash--;
-    if (slash > 1) {
-        dir.put(path[0 .. slash - 1]);
-        auto d = cast(char*) dir.ptr();
-        foreach (i; 1 .. dir.len + 1) {
-            if (d[i] != '/' && d[i] != 0) continue;
-            auto was = d[i];
-            d[i] = 0;
-            mkdirat(AT_FDCWD, d, 448); // 0700
-            d[i] = was;
-            if (was == 0) break;
-        }
+Key keepKey(const(char)* file, ref SacredError why) {
+    Key k;
+    k.held = placed(file, why) && dq.sign.keepKey(file, k.key, why);
+    return k;
+}
+
+// 「[Opus 5.5] No file is named where there is no HOME or no session: ground's own Error.」
+private bool placed(const(char)* file, ref SacredError why) {
+    import sacred_error : Severity, What;
+    if (file !is null) return true;
+    What what;
+    what.severity = Severity.error;
+    what.context.surface = "ground";
+    what.title = "where the key is kept is not known";
+    what.why = "there is no HOME, or no session";
+    why.release();
+    why = here.make(what);
+    return false;
+}
+
+// 「[Opus 5.5] The Error in one line, as a terminal shows it.」
+void putError(Into)(ref Into out_, ref const SacredError e) {
+    if (!e.made) {
+        out_.put("there was no memory to say why");
+        return;
     }
-    auto fd = open(file, O_WRONLY | O_CREAT | O_EXCL, 384); // 0600
-    if (fd < 0) return held;
-    enum hex = "0123456789abcdef";
-    char[2 * SEED_BYTES + 1] text;
-    foreach (i, b; seed) {
-        text[2 * i] = hex[b >> 4];
-        text[2 * i + 1] = hex[b & 15];
-    }
-    text[2 * SEED_BYTES] = '\n';
-    auto wrote = write(fd, text.ptr, text.length);
-    auto closed = close(fd);
-    if (wrote != text.length || closed != 0) {
-        // A seed half written is no key, and O_EXCL would keep the next sign-in
-        // from making one: what this attempt made goes.
-        import core.sys.posix.unistd : unlink;
-        unlink(file);
-        return held;
-    }
-    return keyOf(seed[]);
+    out_.put(e.context.surface);
+    out_.put(": ");
+    out_.put(e.title);
+    out_.put(": ");
+    out_.put(e.why);
 }
 
 // The Authorization line for a request to url. To a node (signs), a signature
 // by the key kept in ~/.qntx/key, and nothing when no key is kept. Anywhere
 // else, the far end's own token as a bearer, or nothing. An absent line is an
 // absent header.
-void authLine(ref ZBuf line, const(char)[] url, const(char)[] token, bool signs, const(char)* keyAt = null) {
+//
+// 「[Opus 5.5] What kept a node's line from being signed is returned.」
+bool authLine(ref ZBuf line, const(char)[] url, const(char)[] token, bool signs, ref SacredError why,
+              const(char)* keyAt = null) {
     import token : trimToken;
     line.reset();
     if (!signs) {
         auto tok = trimToken(token);
-        if (tok.length == 0) return;
+        if (tok.length == 0) return true;
         line.put("Authorization: Bearer ");
         line.put(tok);
-        return;
+        return true;
     }
-    auto key = keptKey(keyAt is null ? keyFile() : keyAt);
-    if (!key.held) return;
-    import core.stdc.time : time;
-    ubyte[JTI_BYTES] jti;
-    randombytes_buf(jti.ptr, jti.length);
-    putSigned(line, url, key, cast(long) time(null), jti[]);
+    auto key = keptKey(keyAt is null ? keyFile() : keyAt, why);
+    return key.held && putSigned(line, url, key, why);
 }
