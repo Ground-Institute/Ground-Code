@@ -163,7 +163,7 @@ unittest {
 }
 
 // 「[Opus 5.5] No quote or brace in a comment opens or closes anything.」
-// book: pbt-comments
+// 「[Opus 5.5] book: pbt-comments」
 enum commented = `
 project {
   path: "/p"
