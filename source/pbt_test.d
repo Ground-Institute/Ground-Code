@@ -267,7 +267,7 @@ unittest {
 
 // 「[Opus 5.5] ground reads serve too, and refuses what the reader refuses: a pbt that says it is」
 // 「[Opus 5.5] one that both read the same way.」
-// book: pbt-serve
+// 「[Opus 5.5] book: pbt-serve」
 enum serving = `
 project {
   origin: "Ground-Institute/mycelia"
