@@ -15,6 +15,15 @@ struct Project {
     const(char)[] origin;
     /// 「[Opus 5.5] The name of the org it belongs to.」
     const(char)[] org;
+    Serve serve;
+}
+
+/// "mycelia defining itself in pbt"
+/// 「[Opus 5.5] What a machine follows of a project: follows, and nothing else yet.」
+struct Serve {
+    bool present;
+    /// 「[Opus 5.5] The branch the machine runs the project from.」
+    const(char)[] follows;
 }
 
 struct Org {
@@ -62,6 +71,8 @@ enum Kind { project, org, laye }
 
 struct Block {
     Kind kind;
+    /// 「[Opus 5.5] Where in the text the block begins.」
+    size_t at;
     Project project;
     Org org;
     Laye laye;
@@ -84,7 +95,73 @@ bool next(ref Reader r, ref Block b, ref Bad bad) {
     return false;
 }
 
+/// 「[Opus 5.5] A serve block's fields, from just past its {. open is where it begins.」
+bool serveBlock(S)(S s, ref size_t pos, ref Serve into, size_t open, ref Bad bad) {
+    into.present = true;
+    while (true) {
+        skipBetween(s, pos);
+        if (pos >= s.length) return wrong(bad, "a block is not closed", s.length);
+        if (s[pos] == '}') {
+            pos++;
+            return into.follows.length > 0 || wrong(bad, "a serve names what it follows", open);
+        }
+        const at = pos;
+        Statement st;
+        if (!statement(s, pos, st, bad)) return false;
+        if (!st.field) return wrong(bad, "a serve has no such block", at);
+        if (st.word != "follows") return wrong(bad, "a serve has no such field", at);
+        if (st.val.list) return wrong(bad, "a serve follows one thing", at);
+        into.follows = s[st.val.from .. st.val.to];
+    }
+}
+
+/// 「[Opus 5.5] Every project left in r, one to an origin: the blocks that name one origin are one」
+/// 「[Opus 5.5] project, and what each says is kept. Two that say different things of one field are」
+/// 「[Opus 5.5] refused. A project that names no origin is one of its own.」
+bool gather(ref Reader r, Project[] into, ref size_t n, ref Bad bad) {
+    Block b;
+    while (next(r, b, bad)) {
+        if (b.kind != Kind.project) continue;
+        auto p = b.project;
+        size_t i = p.origin.length > 0 ? index(into[0 .. n], p.origin) : n;
+        if (i == n) {
+            if (n >= into.length) return wrong(bad, "more projects than there is room for", b.at);
+            into[n++] = p;
+            continue;
+        }
+        auto same = &into[i];
+        if (!agree(same.path, p.path)) return wrong(bad, "two blocks of one origin say different paths", b.at);
+        if (!agree(same.org, p.org)) return wrong(bad, "two blocks of one origin say different orgs", b.at);
+        if (!agree(same.serve.follows, p.serve.follows))
+            return wrong(bad, "two blocks of one origin say different follows", b.at);
+        if (same.name.length == 0) same.name = p.name;
+        if (same.serve.present == false) same.serve = p.serve;
+    }
+    return !bad.any;
+}
+
+/// 「[Opus 5.5] The project of an origin, or null.」
+const(Project)* find(return scope const(Project)[] projects, const(char)[] origin) {
+    const i = index(projects, origin);
+    return i < projects.length ? &projects[i] : null;
+}
+
+/// 「[Opus 5.5] Where the project of an origin is, or the length when none is.」
+size_t index(const(Project)[] projects, const(char)[] origin) {
+    foreach (i, ref p; projects)
+        if (p.origin == origin) return i;
+    return projects.length;
+}
+
 private:
+
+/// 「[Opus 5.5] Two say the same, or one of them says nothing and the other is kept.」
+bool agree(ref const(char)[] kept, const(char)[] said) {
+    if (said.length == 0 || kept == said) return true;
+    if (kept.length > 0) return false;
+    kept = said;
+    return true;
+}
 
 bool step(ref Reader r, ref Block b, ref Bad bad) {
     auto s = r.text;
@@ -117,16 +194,18 @@ bool step(ref Reader r, ref Block b, ref Bad bad) {
                 r.scopes++;
                 continue;
             case "project":
-                b = Block(Kind.project);
+                b = Block(Kind.project, at);
                 b.project.name = st.name;
-                return fields!projectField(s, r.pos, b.project, bad);
+                if (!fields!projectField(s, r.pos, b.project, bad)) return false;
+                return !b.project.serve.present || b.project.origin.length > 0
+                    || wrong(bad, "a project that serves names its origin", at);
             case "org":
                 if (st.name.length == 0) return wrong(bad, "an org has no name", at);
-                b = Block(Kind.org);
+                b = Block(Kind.org, at);
                 b.org.name = st.name;
                 return fields!orgField(s, r.pos, b.org, bad);
             case "laye":
-                b = Block(Kind.laye);
+                b = Block(Kind.laye, at);
                 return fields!layeField(s, r.pos, b.laye, bad);
             default:
                 if (!skip(s, r.pos, bad)) return false;
@@ -185,7 +264,11 @@ bool fields(alias keep, T)(const(char)[] s, ref size_t pos, ref T into, ref Bad 
         if (!st.field) {
             static if (is(T == Project)) {
                 if (st.word == "project") return wrong(bad, "a project stands in a project", at);
-                if (st.word == "scope" ? !noProject(s, pos, bad) : !skip(s, pos, bad)) return false;
+                if (st.word == "serve") {
+                    if (into.serve.present) return wrong(bad, "a project serves once", at);
+                    if (!serveBlock(s, pos, into.serve, at, bad)) return false;
+                } else if (st.word == "scope" ? !noProject(s, pos, bad) : !skip(s, pos, bad))
+                    return false;
             } else static if (is(T == Org)) {
                 if (st.word != "sentry") return wrong(bad, "an org has no such block", at);
                 if (!skip(s, pos, bad)) return false;

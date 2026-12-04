@@ -369,6 +369,18 @@ Wrong validateOrgs(PR)(const PR r) {
         if (!found) return wrong("org ", r.orgs[i].name, ": no person named ", named);
     }
 
+    // 「[Opus 5.5] A project is one by its origin: its blocks say one path and one org.」
+    foreach (i; 0 .. r.projectCount)
+        foreach (j; i + 1 .. r.projectCount) {
+            auto a = &r.projects[i], b = &r.projects[j];
+            if (a.origin.length == 0 || a.origin != b.origin) continue;
+            // 「[Opus 5.5] A block that names no path holds its origin there.」
+            if (a.path != a.origin && b.path != b.origin && a.path != b.path)
+                return wrong("project ", a.origin, ": two blocks of one origin say different paths");
+            if (a.org.length > 0 && b.org.length > 0 && a.org != b.org)
+                return wrong("project ", a.origin, ": two blocks of one origin say different orgs");
+        }
+
     if (r.laye.org.length > 0) {
         bool found = false;
         foreach (k; 0 .. r.orgCount) if (r.orgs[k].name == r.laye.org) found = true;
@@ -383,6 +395,23 @@ Wrong validateOrgs(PR)(const PR r) {
         if (!found) return wrong("project ", r.projects[i].path, ": no org named ", named);
     }
     return Wrong.init;
+}
+
+// 「[Opus 5.5] What the shared reader refuses in the whole of a pbt, which ground refuses too.」
+// 「[Opus 5.5] ground keeps nothing of serve, so two blocks of one origin that follow different」
+// 「[Opus 5.5] branches are found here, by reading the text the way every other program does.」
+Wrong validateOrigins(size_t room = 256)(string text) {
+    import pbt.common : gather, Project, Reader;
+    import pbt.read : Bad, lineOf;
+    Project[room] kept;
+    size_t n;
+    Bad bad;
+    auto r = Reader(text);
+    if (gather(r, kept[], n, bad)) return Wrong.init;
+    char[20] digits = 0;
+    size_t d = digits.length;
+    for (auto line = lineOf(text, bad.at); line > 0; line /= 10) digits[--d] = cast(char) ('0' + line % 10);
+    return wrong("pbt line ", digits[d .. $], ": ", bad.what);
 }
 
 // What is wrong with a ritual, in a buffer rather than a concatenation. `~`
@@ -1030,7 +1059,7 @@ private:
 import lexer : skipWS, skipLine, expect, splitMode, readWord, readValue, parseInt;
 import pbt.read : isNameStart;
 // 「[Opus 5.5] The fields other programs read too.」
-import pbt.common : layeField, orgField, projectField;
+import pbt.common : layeField, orgField, projectField, Serve, serveBlock;
 
 void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     string parentPath, string parentDecision, string parentEvent = "")
@@ -1188,6 +1217,8 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
                   string projectName = "") {
     static struct Common { string path, origin, org; }
     Common common;
+    // 「[Opus 5.5] Read as every reader reads it, and kept by none of ground's.」
+    Serve serve;
     string projectOpenapi;
     size_t projectMaxGoto;
     ParsedModels projectModels;
@@ -1207,6 +1238,7 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         if (input[pos] == '#') { skipLine(input, pos); continue; }
         if (input[pos] == '}') {
             pos++;
+            assert(!serve.present || common.origin.length > 0, "a project that serves names its origin");
             assert(result.projectCount < result.projects.length);
             result.projects[result.projectCount].name = projectName;
             // "i dont want the quick fix asshole , i keep pushing for it"
@@ -1290,6 +1322,13 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             bindInlineRituals(result, sc, common.path.length > 0 ? common.path : common.origin);
             result.scopes[result.scopeCount] = sc;
             result.scopeCount++;
+        } else if (wm.base == "serve") {
+            skipWS(input, pos);
+            expect(input, pos, '{');
+            assert(!serve.present, "a project serves once");
+            import pbt.read : Bad;
+            Bad bad;
+            assert(serveBlock(input, pos, serve, pos, bad), bad.what);
         } else if (wm.base == "models") {
             skipWS(input, pos);
             expect(input, pos, '{');

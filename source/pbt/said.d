@@ -1,7 +1,7 @@
 /// 「[Opus 5.5] pbt.common for a program that runs: what is wrong is an Error (teranos/sacred-error).」
 module pbt.said;
 
-import pbt.common : Block, Reader, read = next;
+import pbt.common : Block, Project, Reader, read = next;
 import pbt.read : Bad, lineOf;
 import sacred_error : Origin, SacredError, Severity, What;
 
@@ -15,6 +15,17 @@ bool next(ref Reader r, ref Block b, const(char)[] file, ref Origin here, ref Sa
     why = SacredError.init;
     if (read(r, b, bad)) return true;
     if (bad.any) why = errorOf(r.text, bad, file, here);
+    return false;
+}
+
+/// 「[Opus 5.5] pbt.common's gather for the pbt kept in file: false with why where it is wrong.」
+bool gather(ref Reader r, Project[] into, ref size_t n, const(char)[] file, ref Origin here, ref SacredError why) {
+    import pbt.common : gatherAll = gather;
+    Bad bad;
+    why.release();
+    why = SacredError.init;
+    if (gatherAll(r, into, n, bad)) return true;
+    why = errorOf(r.text, bad, file, here);
     return false;
 }
 

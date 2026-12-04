@@ -108,6 +108,11 @@ import proto : ParsedSentry, ParsedOrg, validateOrgs;
 private enum _orgCheck = validateOrgs(allParsed).text();
 static assert(_orgCheck.length == 0, _orgCheck);
 
+// 「[Opus 5.5] What any program reading this pbt would refuse, ground refuses before it is built.」
+import proto : pbtCounts, validateOrigins;
+private enum _originCheck = validateOrigins!(pbtCounts.totalProjects + 4)(SAND_TEXT).text();
+static assert(_originCheck.length == 0, _originCheck);
+
 static immutable allOrgs = allParsed.orgs[0 .. allParsed.orgCount];
 
 // The one node, as the top-level qntx block names it. url empty is no node.
