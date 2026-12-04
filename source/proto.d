@@ -398,8 +398,7 @@ Wrong validateOrgs(PR)(const PR r) {
 }
 
 // 「[Opus 5.5] What the shared reader refuses in the whole of a pbt, which ground refuses too.」
-// 「[Opus 5.5] ground keeps nothing of serve, so two blocks of one origin that follow different」
-// 「[Opus 5.5] branches are found here, by reading the text the way every other program does.」
+// 「[Fable 5.2] Found by reading the text the way every other program does.」
 Wrong validateOrigins(size_t room = 256)(string text) {
     import pbt.common : gather, Project, Reader;
     import pbt.read : Bad, lineOf;
