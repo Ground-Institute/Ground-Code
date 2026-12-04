@@ -6,7 +6,7 @@ import pbt.read : Bad, lineOf, skip;
 import pbt.common : Block, Kind, next, Reader;
 import pbt.said : said = next;
 import sacred_error : Origin, SacredError;
-import proto : parsePbt, validateOrgs;
+import proto : parsePbt, validateOrgs, validateOrigins;
 import count : countPbt;
 
 private Block[8] all(string text, out size_t n, out Bad bad) {
@@ -314,3 +314,10 @@ unittest {
     n = 0;
     assert(gather(fine, kept[], n, "/m/two.pbt", here, why) && !why.made && n == 1);
 }
+
+// 「[Opus 5.5] ground refuses what the shared reader refuses, read over the whole of its pbt:」
+// 「[Opus 5.5] ground keeps nothing of serve, so two branches for one origin are found here.」
+static assert(validateOrigins("project {\n  origin: \"a/b\"\n  serve {\n    follows: \"main\"\n  }\n}\nproject {\n  origin: \"a/b\"\n  serve {\n    follows: \"develop\"\n  }\n}\n").text()
+    == "pbt line 7: two blocks of one origin say different follows");
+static assert(validateOrigins(serving).text() == "");
+static assert(validateOrigins("project {\n  origin: \"a/b\"\n}\nproject x {\n  origin: \"a/b\"\n  serve {\n    follows: \"s\"\n  }\n}\n").text() == "");

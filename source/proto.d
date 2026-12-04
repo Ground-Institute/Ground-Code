@@ -397,6 +397,23 @@ Wrong validateOrgs(PR)(const PR r) {
     return Wrong.init;
 }
 
+// 「[Opus 5.5] What the shared reader refuses in the whole of a pbt, which ground refuses too.」
+// 「[Opus 5.5] ground keeps nothing of serve, so two blocks of one origin that follow different」
+// 「[Opus 5.5] branches are found here, by reading the text the way every other program does.」
+Wrong validateOrigins(size_t room = 256)(string text) {
+    import pbt.common : gather, Project, Reader;
+    import pbt.read : Bad, lineOf;
+    Project[room] kept;
+    size_t n;
+    Bad bad;
+    auto r = Reader(text);
+    if (gather(r, kept[], n, bad)) return Wrong.init;
+    char[20] digits = 0;
+    size_t d = digits.length;
+    for (auto line = lineOf(text, bad.at); line > 0; line /= 10) digits[--d] = cast(char) ('0' + line % 10);
+    return wrong("pbt line ", digits[d .. $], ": ", bad.what);
+}
+
 // What is wrong with a ritual, in a buffer rather than a concatenation. `~`
 // allocates, and this project has no GC, so a message built with it compiles
 // only while nothing emits this function as runtime code.
