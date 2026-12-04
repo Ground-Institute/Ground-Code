@@ -6,7 +6,7 @@ import pbt.read : Bad, lineOf, skip;
 import pbt.common : Block, Kind, next, Reader;
 import pbt.said : said = next;
 import sacred_error : Origin, SacredError;
-import proto : parsePbt;
+import proto : parsePbt, validateOrgs;
 import count : countPbt;
 
 private Block[8] all(string text, out size_t n, out Bad bad) {
@@ -203,3 +203,114 @@ static assert({
     Bad bad;
     return skip(s, pos, bad) && s[pos .. $] == " rest";
 }());
+
+// "mycelia defining itself in pbt"
+// 「[Opus 5.5] A project says what it follows in serve. follows is all serve says yet:」
+// 「[Opus 5.5] its other names are not settled, so any other field or block in it is refused.」
+unittest {
+    size_t n;
+    Bad bad;
+    auto got = all("project {\n  origin: \"Ground-Institute/mycelia\"\n  serve {\n    follows: \"ml-stack\"\n  }\n}\n", n, bad);
+    assert(!bad.any, bad.what);
+    assert(n == 1 && got[0].project.serve.present && got[0].project.serve.follows == "ml-stack");
+
+    got = all("project {\n  origin: \"a/b\"\n}\n", n, bad);
+    assert(!got[0].project.serve.present && got[0].project.serve.follows == "");
+
+    static struct Case { string text, what; size_t line; }
+    static immutable cases = [
+        Case("project {\n  serve {\n  }\n}\n", "a serve names what it follows", 2),
+        Case("project {\n  serve {\n    follows: \"a\"\n    program: \"x\"\n  }\n}\n", "a serve has no such field", 4),
+        Case("project {\n  serve {\n    follows: \"a\"\n    program {\n    }\n  }\n}\n", "a serve has no such block", 4),
+        Case("project {\n  serve {\n    follows: [\"a\"]\n  }\n}\n", "a serve follows one thing", 3),
+        Case("project {\n  serve {\n    follows: \"a\"\n  }\n  serve {\n    follows: \"b\"\n  }\n}\n", "a project serves once", 5),
+        Case("project {\n  path: \"/p\"\n  serve {\n    follows: \"a\"\n  }\n}\n", "a project that serves names its origin", 1),
+    ];
+    foreach (c; cases) {
+        all(c.text, n, bad);
+        assert(bad.any, c.text);
+        assert(bad.what == c.what, c.text);
+        assert(lineOf(c.text, bad.at) == c.line, c.text);
+    }
+}
+
+// 「[Opus 5.5] A project is one thing by its origin, however many blocks say it. What they say」
+// 「[Opus 5.5] is gathered, and two that say different things of one field are refused.」
+unittest {
+    import pbt.common : Project, gather, find;
+
+    Project[4] kept;
+    size_t n;
+    Bad bad;
+    auto r = Reader("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject walk {\n  origin: \"a/b\"\n  org: O\n  serve {\n    follows: \"s\"\n  }\n}\nproject {\n  path: \"/q\"\n}\nproject {\n  path: \"/q\"\n}\n");
+    assert(gather(r, kept[], n, bad), bad.what);
+    assert(n == 3, "one by its origin, and two that name none");
+    auto ab = find(kept[0 .. n], "a/b");
+    assert(ab !is null && ab.path == "/p" && ab.org == "O" && ab.serve.follows == "s");
+    assert(find(kept[0 .. n], "c/d") is null);
+
+    static struct Case { string text, what; size_t line; }
+    static immutable cases = [
+        Case("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject {\n  origin: \"a/b\"\n  path: \"/q\"\n}\n", "two blocks of one origin say different paths", 5),
+        Case("project {\n  origin: \"a/b\"\n  org: A\n}\nproject {\n  origin: \"a/b\"\n  org: B\n}\n", "two blocks of one origin say different orgs", 5),
+        Case("project {\n  origin: \"a/b\"\n  serve {\n    follows: \"x\"\n  }\n}\nproject {\n  origin: \"a/b\"\n  serve {\n    follows: \"y\"\n  }\n}\n", "two blocks of one origin say different follows", 7),
+        Case("project {\n}\nproject {\n}\nproject {\n}\nproject {\n}\nproject {\n}\n", "more projects than there is room for", 9),
+    ];
+    foreach (c; cases) {
+        auto rr = Reader(c.text);
+        n = 0;
+        assert(!gather(rr, kept[], n, bad), c.text);
+        assert(bad.what == c.what, c.text);
+        assert(lineOf(c.text, bad.at) == c.line, c.text);
+    }
+}
+
+// 「[Opus 5.5] ground reads serve too, and refuses what the reader refuses: a pbt that says it is」
+// 「[Opus 5.5] one that both read the same way.」
+// book: pbt-serve
+enum serving = `
+project {
+  origin: "Ground-Institute/mycelia"
+  path: "/src/mycelia"
+
+  serve {
+    follows: "ml-stack"
+  }
+}
+`;
+static assert(countPbt(serving).totalProjects == 1);
+static assert(parsePbt(serving).projects[0].origin == "Ground-Institute/mycelia");
+static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  origin: \"a/b\"\n  serve {\n    program: \"x\"\n  }\n}\n"); }));
+static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  path: \"/p\"\n  serve {\n    follows: \"x\"\n  }\n}\n"); }));
+
+// 「[Opus 5.5] ground holds one origin to one path and one org as the reader does.」
+static assert(validateOrgs(parsePbt("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject {\n  origin: \"a/b\"\n}\nproject x {\n  origin: \"a/b\"\n  path: \"/p\"\n}\n")).text() == "");
+static assert(validateOrgs(parsePbt("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject {\n  origin: \"a/b\"\n  path: \"/q\"\n}\n")).text()
+    == "project a/b: two blocks of one origin say different paths");
+static assert(validateOrgs(parsePbt("org A {\n}\norg B {\n}\nproject {\n  origin: \"a/b\"\n  org: A\n}\nproject {\n  origin: \"a/b\"\n  org: B\n}\n")).text()
+    == "project a/b: two blocks of one origin say different orgs");
+
+// 「[Opus 5.5] What gather refuses is an Error that names the file and the line.」
+unittest {
+    import pbt.common : Project;
+    import pbt.said : gather;
+
+    static size_t clock(char[] into) @nogc nothrow {
+        enum at = "2026-12-04T09:00:00Z";
+        into[0 .. at.length] = at;
+        return at.length;
+    }
+    __gshared Origin here = Origin("test", &clock);
+    Project[4] kept;
+    size_t n;
+    SacredError why;
+    scope (exit) why.release();
+    auto r = Reader("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject {\n  origin: \"a/b\"\n  path: \"/q\"\n}\n");
+    assert(!gather(r, kept[], n, "/m/one.pbt", here, why));
+    assert(why.title == "/m/one.pbt:5 was not read", why.title);
+    assert(why.why == "two blocks of one origin say different paths", why.why);
+
+    auto fine = Reader("project {\n  origin: \"a/b\"\n}\n");
+    n = 0;
+    assert(gather(fine, kept[], n, "/m/two.pbt", here, why) && !why.made && n == 1);
+}

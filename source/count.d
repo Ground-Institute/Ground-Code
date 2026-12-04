@@ -195,7 +195,7 @@ void countProject(ref string input, ref size_t pos, ref PbtCounts r) {
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
-        } else if (wm.base == "models" || wm.base == "sentry" || wm.base == "qntx") {
+        } else if (wm.base == "models" || wm.base == "sentry" || wm.base == "qntx" || wm.base == "serve") {
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
