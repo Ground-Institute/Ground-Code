@@ -261,6 +261,103 @@ const(char)[] notASurface(const(char)[] surface) {
 
 private bool blank(char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r'; }
 
+// "can my quotes share a line with agent interp?"
+// "right, so how to enforce ?"
+// "i want to start banning the word \"settled\" in agent comms,"
+// "just straight up ban."
+// "unless its a legit thing i actually said, only when i use the word"
+//
+// 「[Fable 5.2] What one agent says to another is held to what a write is held to」
+// 「[Fable 5.2] (control_handlers.d quoteStandsAlone): a quote of the person's stands alone」
+// 「[Fable 5.2] on its line, and here it is also found among what the person typed. Between」
+// 「[Fable 5.2] 2026-11-24 and 2026-12-04 one session sent 27 quotes of the person's to other」
+// 「[Fable 5.2] agents, each word for word, and beside them on the same lines its own claims」
+// 「[Fable 5.2] of what the person wanted, which were false.」
+//
+// "this is where slow enforcement comes in. so by default we could let the message go until slow enforcement kills it later"
+//
+// 「[Fable 5.2] Why `said` is not sent; empty when it is. Only what is certain here is」
+// 「[Fable 5.2] refused here: a quote that shares its line, and the word outside a quote」
+// 「[Fable 5.2] standing alone. Whether a quote standing alone is the person's is asked」
+// 「[Fable 5.2] later, of every machine's prompts, on the node (claimed, below).」
+const(char)[] notToBeSaid(const(char)[] said) {
+    import provenance : nextQuotedSpan, standsAlone, isWord;
+    __gshared ZBuf why;
+    enum MAX_OWN = 64;
+    size_t[MAX_OWN] ownStart, ownEnd;
+    size_t own = 0;
+    size_t from = 0;
+    while (true) {
+        auto sp = nextQuotedSpan(said, from);
+        if (!sp.ok) break;
+        from = sp.end + 1;
+        if (isWord(said, sp)) continue;
+        auto span = said[sp.start .. sp.end];
+        if (span.length == 0) continue;
+        if (!standsAlone(said, sp)) {
+            why.reset();
+            why.put(`this quoted span shares its line with other words; what the person said stands alone on its line: "`);
+            why.put(span.length > 200 ? span[0 .. 200] : span);
+            why.put(`"`);
+            return why.slice();
+        }
+        if (own < MAX_OWN) { ownStart[own] = sp.start; ownEnd[own] = sp.end; own++; }
+    }
+    enum word = "settled";
+    if (said.length >= word.length) foreach (at; 0 .. said.length - word.length + 1) {
+        bool same = true;
+        foreach (i, c; word) {
+            char d = said[at + i];
+            if (d >= 'A' && d <= 'Z') d = cast(char) (d + 32);
+            if (d != c) { same = false; break; }
+        }
+        if (!same) continue;
+        bool theirs = false;
+        foreach (i; 0 .. own) if (at >= ownStart[i] && at + word.length <= ownEnd[i]) theirs = true;
+        if (!theirs) {
+            why.reset();
+            why.put(`the word "settled" is said between agents only where the person said it, in their own words on a line of their own`);
+            return why.slice();
+        }
+    }
+    return "";
+}
+
+// "Quote needs to pass always, and sky needs to be told later by QNTX that the Quote is nonexistent, if that is true"
+//
+// 「[Fable 5.2] The quotes a say carried, filed as a write's are (control_handlers.d」
+// 「[Fable 5.2] quoteProvenance): the node asks them of the prompts it holds. The say is」
+// 「[Fable 5.2] named by who it was said to and its Task. Why it was not filed; empty when」
+// 「[Fable 5.2] it was, or when the say quoted nothing.」
+const(char)[] claimed(const(char)[] said, const(char)[] name, const(char)[] task) {
+    import core.stdc.stdlib : getenv;
+    import core.sys.posix.unistd : getcwd;
+    import control_handlers : quoteClaims, claimsInto, QUOTE_CLAIMED;
+    import db : openDb, sqlite3_close, attestEvent;
+    auto claims = quoteClaims(said, "", (const(char)[] span) => false);
+    if (claims.count == 0) return "";
+    auto sid = getenv("CLAUDE_CODE_SESSION_ID\0".ptr);
+    if (sid is null) return "there is no session to file the quotes of this say under, so the node never checks them";
+    size_t n = 0;
+    while (sid[n] != 0) n++;
+    auto store = openDb();
+    if (store is null) return "ground's store did not open, so the quotes of this say are not filed and the node never checks them";
+    scope (exit) sqlite3_close(store);
+    __gshared ZBuf at, body_;
+    at.reset();
+    at.put("say:");
+    at.put(name);
+    at.put(":");
+    at.put(task);
+    body_.reset();
+    claimsInto(body_, at.slice(), said, claims);
+    char[1024] here = 0;
+    size_t h = 0;
+    if (getcwd(here.ptr, here.length) !is null) while (h < here.length && here[h] != 0) h++;
+    attestEvent(store, QUOTE_CLAIMED, here[0 .. h], sid[0 .. n], body_.slice(), "quote");
+    return "";
+}
+
 // The send of `words` to a name, and of `surface` beside them when there is
 // one: the A2UI data part, its messages as they were written. Empty when it
 // was written into `body_`; else why not, and nothing was.
@@ -382,7 +479,14 @@ int handleSay(int argc, const(char)** argv) {
     id.putUint(cast(ulong) time(null));
     id.put("-");
     id.putUint(cast(ulong) getpid());
-    auto why = saidBody(body_, id.slice(), argv[words .. argc], drawn);
+    Reply whole;
+    scope (exit) whole.dispose();
+    foreach (i; words .. argc) {
+        if (i > words) whole.add(" ");
+        whole.add(argv[i][0 .. argLen(argv[i])]);
+    }
+    auto why = notToBeSaid(whole.slice());
+    if (why.length == 0) why = saidBody(body_, id.slice(), argv[words .. argc], drawn);
     if (why.length > 0) {
         __gshared ZBuf line;
         line.reset();
@@ -427,6 +531,14 @@ int handleSay(int argc, const(char)** argv) {
     line.put(task);
     line.put("` says whether it was received.\n");
     fputs(line.ptr(), stdout);
+    auto unfiled = claimed(whole.slice(), name, task);
+    if (unfiled.length > 0) {
+        line.reset();
+        line.put("ground say: ");
+        line.put(unfiled);
+        line.put("\n");
+        fputs(line.ptr(), stderr);
+    }
     return 0;
 }
 
