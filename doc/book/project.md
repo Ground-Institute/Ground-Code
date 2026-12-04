@@ -47,8 +47,8 @@ A project that names the repo's origin is that repo's, wherever the checkout is.
 ## proto_ritual-originInput
 A project can say which repo it is. Set, every checkout of that repo is this project — the worktree cut this afternoon and the clone made tomorrow.
 
-## pbt-serve
-What the machine follows of a project. follows is all serve says yet.
+## 「[Opus 5.5] pbt-serve」
+「[Opus 5.5] What the machine follows of a project. follows is all serve says yet.」
 
 ## proto_ritual-pathOnlyInput
 Saying nothing about a repo leaves origin empty, so a project keyed on a path keeps answering for that path and nothing else.
