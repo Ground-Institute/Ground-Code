@@ -18,12 +18,14 @@ struct Project {
     Serve serve;
 }
 
-/// "mycelia defining itself in pbt"
-/// 「[Opus 5.5] What a machine follows of a project: follows, and nothing else yet.」
+/// "like, mycelia woul define itself in pbt right?"
+/// "i accept serve"
+/// "What if we are not married to stack the way its implied"
+/// "because i left it implied with the idea that its not even what i really want in the longer term"
+/// 「[Fable 5.2] That this machine serves a project, and nothing else: serve named a branch」
+/// 「[Fable 5.2] (follows) for a day, which wrote down what was left implied on purpose.」
 struct Serve {
     bool present;
-    /// 「[Opus 5.5] The branch the machine runs the project from.」
-    const(char)[] follows;
 }
 
 struct Org {
@@ -103,15 +105,13 @@ bool serveBlock(S)(S s, ref size_t pos, ref Serve into, size_t open, ref Bad bad
         if (pos >= s.length) return wrong(bad, "a block is not closed", s.length);
         if (s[pos] == '}') {
             pos++;
-            return into.follows.length > 0 || wrong(bad, "a serve names what it follows", open);
+            return true;
         }
         const at = pos;
         Statement st;
         if (!statement(s, pos, st, bad)) return false;
         if (!st.field) return wrong(bad, "a serve has no such block", at);
-        if (st.word != "follows") return wrong(bad, "a serve has no such field", at);
-        if (st.val.list) return wrong(bad, "a serve follows one thing", at);
-        into.follows = s[st.val.from .. st.val.to];
+        return wrong(bad, "a serve has no such field", at);
     }
 }
 
@@ -132,8 +132,6 @@ bool gather(ref Reader r, Project[] into, ref size_t n, ref Bad bad) {
         auto same = &into[i];
         if (!agree(same.path, p.path)) return wrong(bad, "two blocks of one origin say different paths", b.at);
         if (!agree(same.org, p.org)) return wrong(bad, "two blocks of one origin say different orgs", b.at);
-        if (!agree(same.serve.follows, p.serve.follows))
-            return wrong(bad, "two blocks of one origin say different follows", b.at);
         if (same.name.length == 0) same.name = p.name;
         if (same.serve.present == false) same.serve = p.serve;
     }
