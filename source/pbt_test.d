@@ -86,7 +86,7 @@ unittest {
 unittest {
     size_t n;
     Bad bad;
-    auto got = all("later thing {\n  deep { x: 1 }\n}\nproject {\n  origin: \"a/b\"\n  serve { follows: \"x\" }\n}\n", n, bad);
+    auto got = all("later thing {\n  deep { x: 1 }\n}\nproject {\n  origin: \"a/b\"\n  serve { }\n}\n", n, bad);
     assert(!bad.any, bad.what);
     assert(n == 1 && got[0].project.origin == "a/b");
 }
@@ -204,27 +204,27 @@ static assert({
     return skip(s, pos, bad) && s[pos .. $] == " rest";
 }());
 
-// "mycelia defining itself in pbt"
-// 「[Opus 5.5] A project says what it follows in serve. follows is all serve says yet:」
-// 「[Opus 5.5] its other names are not settled, so any other field or block in it is refused.」
+// "like, mycelia woul define itself in pbt right?"
+// "i accept serve"
+// 「[Fable 5.2] A project says in serve that this machine serves it, and serve says nothing」
+// 「[Fable 5.2] else: any field or block in it is refused, a branch to follow among them.」
 unittest {
     size_t n;
     Bad bad;
-    auto got = all("project {\n  origin: \"Ground-Institute/mycelia\"\n  serve {\n    follows: \"ml-stack\"\n  }\n}\n", n, bad);
+    auto got = all("project {\n  origin: \"Ground-Institute/mycelia\"\n  serve {\n  }\n}\n", n, bad);
     assert(!bad.any, bad.what);
-    assert(n == 1 && got[0].project.serve.present && got[0].project.serve.follows == "ml-stack");
+    assert(n == 1 && got[0].project.serve.present);
 
     got = all("project {\n  origin: \"a/b\"\n}\n", n, bad);
-    assert(!got[0].project.serve.present && got[0].project.serve.follows == "");
+    assert(!got[0].project.serve.present);
 
     static struct Case { string text, what; size_t line; }
     static immutable cases = [
-        Case("project {\n  serve {\n  }\n}\n", "a serve names what it follows", 2),
-        Case("project {\n  serve {\n    follows: \"a\"\n    program: \"x\"\n  }\n}\n", "a serve has no such field", 4),
-        Case("project {\n  serve {\n    follows: \"a\"\n    program {\n    }\n  }\n}\n", "a serve has no such block", 4),
-        Case("project {\n  serve {\n    follows: [\"a\"]\n  }\n}\n", "a serve follows one thing", 3),
-        Case("project {\n  serve {\n    follows: \"a\"\n  }\n  serve {\n    follows: \"b\"\n  }\n}\n", "a project serves once", 5),
-        Case("project {\n  path: \"/p\"\n  serve {\n    follows: \"a\"\n  }\n}\n", "a project that serves names its origin", 1),
+        Case("project {\n  origin: \"a/b\"\n  serve {\n    follows: \"ml-stack\"\n  }\n}\n", "a serve has no such field", 4),
+        Case("project {\n  origin: \"a/b\"\n  serve {\n    program: \"x\"\n  }\n}\n", "a serve has no such field", 4),
+        Case("project {\n  origin: \"a/b\"\n  serve {\n    program {\n    }\n  }\n}\n", "a serve has no such block", 4),
+        Case("project {\n  serve {\n  }\n  serve {\n  }\n}\n", "a project serves once", 4),
+        Case("project {\n  path: \"/p\"\n  serve {\n  }\n}\n", "a project that serves names its origin", 1),
     ];
     foreach (c; cases) {
         all(c.text, n, bad);
@@ -242,18 +242,17 @@ unittest {
     Project[4] kept;
     size_t n;
     Bad bad;
-    auto r = Reader("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject walk {\n  origin: \"a/b\"\n  org: O\n  serve {\n    follows: \"s\"\n  }\n}\nproject {\n  path: \"/q\"\n}\nproject {\n  path: \"/q\"\n}\n");
+    auto r = Reader("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject walk {\n  origin: \"a/b\"\n  org: O\n  serve {\n  }\n}\nproject {\n  path: \"/q\"\n}\nproject {\n  path: \"/q\"\n}\n");
     assert(gather(r, kept[], n, bad), bad.what);
     assert(n == 3, "one by its origin, and two that name none");
     auto ab = find(kept[0 .. n], "a/b");
-    assert(ab !is null && ab.path == "/p" && ab.org == "O" && ab.serve.follows == "s");
+    assert(ab !is null && ab.path == "/p" && ab.org == "O" && ab.serve.present);
     assert(find(kept[0 .. n], "c/d") is null);
 
     static struct Case { string text, what; size_t line; }
     static immutable cases = [
         Case("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject {\n  origin: \"a/b\"\n  path: \"/q\"\n}\n", "two blocks of one origin say different paths", 5),
         Case("project {\n  origin: \"a/b\"\n  org: A\n}\nproject {\n  origin: \"a/b\"\n  org: B\n}\n", "two blocks of one origin say different orgs", 5),
-        Case("project {\n  origin: \"a/b\"\n  serve {\n    follows: \"x\"\n  }\n}\nproject {\n  origin: \"a/b\"\n  serve {\n    follows: \"y\"\n  }\n}\n", "two blocks of one origin say different follows", 7),
         Case("project {\n}\nproject {\n}\nproject {\n}\nproject {\n}\nproject {\n}\n", "more projects than there is room for", 9),
     ];
     foreach (c; cases) {
@@ -274,14 +273,14 @@ project {
   path: "/src/mycelia"
 
   serve {
-    follows: "ml-stack"
   }
 }
 `;
 static assert(countPbt(serving).totalProjects == 1);
 static assert(parsePbt(serving).projects[0].origin == "Ground-Institute/mycelia");
 static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  origin: \"a/b\"\n  serve {\n    program: \"x\"\n  }\n}\n"); }));
-static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  path: \"/p\"\n  serve {\n    follows: \"x\"\n  }\n}\n"); }));
+static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  origin: \"a/b\"\n  serve {\n    follows: \"x\"\n  }\n}\n"); }));
+static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  path: \"/p\"\n  serve {\n  }\n}\n"); }));
 
 // 「[Opus 5.5] ground holds one origin to one path and one org as the reader does.」
 static assert(validateOrgs(parsePbt("project {\n  origin: \"a/b\"\n  path: \"/p\"\n}\nproject {\n  origin: \"a/b\"\n}\nproject x {\n  origin: \"a/b\"\n  path: \"/p\"\n}\n")).text() == "");
@@ -315,9 +314,6 @@ unittest {
     assert(gather(fine, kept[], n, "/m/two.pbt", here, why) && !why.made && n == 1);
 }
 
-// 「[Opus 5.5] ground refuses what the shared reader refuses, read over the whole of its pbt:」
-// 「[Opus 5.5] ground keeps nothing of serve, so two branches for one origin are found here.」
-static assert(validateOrigins("project {\n  origin: \"a/b\"\n  serve {\n    follows: \"main\"\n  }\n}\nproject {\n  origin: \"a/b\"\n  serve {\n    follows: \"develop\"\n  }\n}\n").text()
-    == "pbt line 7: two blocks of one origin say different follows");
+// 「[Fable 5.2] ground refuses what the shared reader refuses, read over the whole of its pbt.」
 static assert(validateOrigins(serving).text() == "");
-static assert(validateOrigins("project {\n  origin: \"a/b\"\n}\nproject x {\n  origin: \"a/b\"\n  serve {\n    follows: \"s\"\n  }\n}\n").text() == "");
+static assert(validateOrigins("project {\n  origin: \"a/b\"\n}\nproject x {\n  origin: \"a/b\"\n  serve {\n  }\n}\n").text() == "");
