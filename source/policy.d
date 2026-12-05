@@ -48,15 +48,16 @@ PolicyFiles policyFiles(const(char)[] home, const(char)[] cwd) {
 // 「[Opus 5.5] Writes down that `session` runs under `text` at `path`, and says whether」
 // 「[Opus 5.5] that was new for it.」
 bool keepPolicy(sqlite3* db, const(char)[] session, const(char)[] path, const(char)[] text, long now) {
-    return keepPolicyAs(db, session, path, text, now, false);
+    return keepPolicyAs(db, session, path, text, now, false) > 0;
 }
 
 // 「[Opus 5.5] `loaded`: a load the transcript records is one event at one moment, and the」
 // 「[Opus 5.5] tail is read again and again; it is the same row only when session, path,」
 // 「[Opus 5.5] hash and moment all are. A file given at start is compared with the last」
 // 「[Opus 5.5] text the session had for it.」
-private bool keepPolicyAs(sqlite3* db, const(char)[] session, const(char)[] path, const(char)[] text,
-                          long now, bool loaded) {
+// 1 new for the session, 0 the same as it had, -1 the store refused a write.
+private int keepPolicyAs(sqlite3* db, const(char)[] session, const(char)[] path, const(char)[] text,
+                         long now, bool loaded) {
     import sha256 : Sha256;
     Sha256 h;
     h.put(cast(const(ubyte)[]) text);
@@ -74,10 +75,12 @@ private bool keepPolicyAs(sqlite3* db, const(char)[] session, const(char)[] path
         sqlite3_bind_text(stmt, 5, text.ptr, cast(int) text.length, SQLITE_TRANSIENT);
         return true;
     }
-    void run(const(char)[] sql) {
-        if (!bind(sql)) return;
-        sqlite3_step(stmt);
+    bool run(const(char)[] sql) {
+        import db : SQLITE_DONE;
+        if (!bind(sql)) return false;
+        bool done = sqlite3_step(stmt) == SQLITE_DONE;
         sqlite3_finalize(stmt);
+        return done;
     }
 
     if (loaded) {
@@ -86,7 +89,7 @@ private bool keepPolicyAs(sqlite3* db, const(char)[] session, const(char)[] path
             had = sqlite3_step(stmt) == SQLITE_ROW;
             sqlite3_finalize(stmt);
         }
-        if (had) return false;
+        if (had) return 0;
     }
     // 「[Opus 5.5] The same text the session last had for this file is no change.」
     else if (bind("SELECT hash FROM session_policy WHERE session = ?1 AND path = ?2 ORDER BY id DESC LIMIT 1\0")) {
@@ -100,25 +103,25 @@ private bool keepPolicyAs(sqlite3* db, const(char)[] session, const(char)[] path
             }
         }
         sqlite3_finalize(stmt);
-        if (same) return false;
+        if (same) return 0;
     }
 
-    run("INSERT OR IGNORE INTO policy_text (hash, text, first_at, first_path) "
-        ~ "VALUES (?3, ?5, ?4, ?2)\0");
-    run("INSERT INTO session_policy (session, path, hash, since) VALUES (?1, ?2, ?3, ?4)\0");
-    run("INSERT OR IGNORE INTO attestations "
+    if (!run("INSERT OR IGNORE INTO policy_text (hash, text, first_at, first_path) "
+        ~ "VALUES (?3, ?5, ?4, ?2)\0")) return -1;
+    if (!run("INSERT INTO session_policy (session, path, hash, since) VALUES (?1, ?2, ?3, ?4)\0")) return -1;
+    if (!run("INSERT OR IGNORE INTO attestations "
         ~ "(id, subjects, predicates, contexts, actors, timestamp, source, attributes) VALUES ("
         ~ "'ground:session-policy:' || ?1 || ':' || ?4 || ':' || ?3, json_array('session:' || ?1), "
         ~ "'[\"session:policy\"]', json_array('session:' || ?1), '[\"ground\"]', "
         ~ "strftime('%Y-%m-%dT%H:%M:%SZ', ?4, 'unixepoch'), 'ground', "
-        ~ "json_object('path', ?2, 'hash', ?3, 'since', ?4))\0");
-    run("INSERT OR IGNORE INTO attestations "
+        ~ "json_object('path', ?2, 'hash', ?3, 'since', ?4))\0")) return -1;
+    if (!run("INSERT OR IGNORE INTO attestations "
         ~ "(id, subjects, predicates, contexts, actors, timestamp, source, attributes) VALUES ("
         ~ "'ground:policy-text:' || ?3, json_array('policy:' || ?3), '[\"policy:text\"]', "
         ~ "json_array('policy:' || ?3), '[\"ground\"]', "
         ~ "strftime('%Y-%m-%dT%H:%M:%SZ', ?4, 'unixepoch'), 'ground', "
-        ~ "json_object('hash', ?3, 'path', ?2, 'text', ?5))\0");
-    return true;
+        ~ "json_object('hash', ?3, 'path', ?2, 'text', ?5))\0")) return -1;
+    return 1;
 }
 
 // 「[Opus 5.5] At SessionStart: every file of policyFiles that exists, read whole and」
@@ -150,6 +153,8 @@ size_t keepPoliciesAt(sqlite3* db, const(char)[] session, const(char)[] home, co
 // Each such line among those of `path` kept past byte `from` (transcript.d) is
 // kept as a policy; how many were new. The text is the attachment's own where it
 // carries one, and the rendered text where it does not (2.1.325 writes it there).
+import transcript : Derived, refused;
+
 enum NESTED_FROM_SQL = "WITH v AS MATERIALIZED (SELECT json_extract(attributes, '$.end') AS e, "
     ~ "json_extract(attributes, '$.line') AS line FROM attestations "
     ~ "WHERE json_extract(predicates, '$[0]') = 'transcript:line' AND json_extract(attributes, '$.path') = ?1 "
@@ -160,13 +165,15 @@ enum NESTED_FROM_SQL = "WITH v AS MATERIALIZED (SELECT json_extract(attributes, 
     ~ "json_extract(line, '$.timestamp') FROM w "
     ~ "WHERE json_extract(line, '$.attachment.type') = 'nested_memory' ORDER BY e\0";
 
-size_t nestedFrom(sqlite3* db, const(char)[] path, long from, const(char)[] session) {
-    import db : sqlite3_bind_int64;
+Derived nestedFrom(sqlite3* db, const(char)[] path, long from, const(char)[] session) {
+    import db : sqlite3_bind_int64, SQLITE_DONE;
     import collected : epochOf;
-    if (db is null) return 0;
+    Derived d;
+    if (db is null) return d;
 
     sqlite3_stmt* s;
-    if (sqlite3_prepare_v2(db, NESTED_FROM_SQL.ptr, -1, &s, null) != SQLITE_OK) return 0;
+    if (sqlite3_prepare_v2(db, NESTED_FROM_SQL.ptr, -1, &s, null) != SQLITE_OK)
+        return refused(db, "the CLAUDE.md given partway through could not be read out of the kept lines");
     sqlite3_bind_text(s, 1, path.ptr, cast(int) path.length, SQLITE_TRANSIENT);
     sqlite3_bind_int64(s, 2, from);
 
@@ -178,16 +185,19 @@ size_t nestedFrom(sqlite3* db, const(char)[] path, long from, const(char)[] sess
         return p[0 .. n];
     }
 
-    size_t kept = 0;
-    while (sqlite3_step(s) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(s)) == SQLITE_ROW) {
         auto file = str(0);
         auto text = str(1);
         auto stamp = str(2);
         if (file is null || text is null || stamp is null) continue;
         auto when = epochOf(stamp);
         if (when < 0) continue;
-        if (keepPolicyAs(db, session, file, text, when, true)) kept++;
+        auto kept = keepPolicyAs(db, session, file, text, when, true);
+        if (kept < 0) { d = refused(db, "a CLAUDE.md given partway through was not stored"); break; }
+        d.added += kept;
     }
+    if (d.ok && rc != SQLITE_DONE) d = refused(db, "the CLAUDE.md given partway through were not read to the end");
     sqlite3_finalize(s);
-    return kept;
+    return d;
 }

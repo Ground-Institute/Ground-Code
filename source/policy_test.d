@@ -100,12 +100,12 @@ unittest {
     enum P = "/t/nested.jsonl";
     enum first = LOADED ~ "\n" ~ OTHER ~ "\n";
     assert(keepLines(db, P, "s-1", first, 0).ok);
-    assert(nestedFrom(db, P, 0, "s-1") == 1, "the file given partway through is kept");
-    assert(nestedFrom(db, P, 0, "s-1") == 0, "reading the same lines again keeps nothing new");
+    assert(nestedFrom(db, P, 0, "s-1").added == 1, "the file given partway through is kept");
+    assert(nestedFrom(db, P, 0, "s-1").added == 0, "reading the same lines again keeps nothing new");
     assert(keepLines(db, P, "s-1", CHANGED ~ "\n", first.length).ok);
-    assert(nestedFrom(db, P, first.length, "s-1") == 1, "a changed text given later is a change");
+    assert(nestedFrom(db, P, first.length, "s-1").added == 1, "a changed text given later is a change");
     // 「[Opus 5.5] The older load read again after the newer one is the same event, not a change back.」
-    assert(nestedFrom(db, P, 0, "s-1") == 0, "the same loads read again are no change");
+    assert(nestedFrom(db, P, 0, "s-1").added == 0, "the same loads read again are no change");
 
     assert(scalarCount(db, "SELECT count(*) FROM session_policy WHERE session = 's-1' "
         ~ "AND path = '/u/teranos/ground/CLAUDE.md'\0") == 2);
@@ -131,7 +131,7 @@ unittest {
         ~ `"type":"attachment","uuid":"b","timestamp":"2026-11-16T17:59:08.963Z",`
         ~ `"rendered":[{"content":"<system-reminder>\nContents of /u/g/CLAUDE.md:\n\n## ORDER\n</system-reminder>"}]}`;
     assert(keepLines(db, "/t/r.jsonl", "s-r", RENDERED ~ "\n", 0).ok);
-    assert(nestedFrom(db, "/t/r.jsonl", 0, "s-r") == 1);
+    assert(nestedFrom(db, "/t/r.jsonl", 0, "s-r").added == 1);
 
     sqlite3_stmt* st;
     enum q = "SELECT count(*) FROM policy_text WHERE text LIKE '%## ORDER%'\0";

@@ -3,6 +3,7 @@ module control_handlers;
 import matcher : contains;
 import hooks : CheckResult, fires, passes, Control;
 import db : sqlite3, ZBuf;
+import queued : PROMPTS_OF, SAID_ORDER;
 
 // Verdict for the approval-gated handlers (commit / merge / kill).
 //
@@ -108,27 +109,36 @@ CheckResult commitNotRequested(const(char)[] cwd, const(char)[] input) {
 
     // Find the most recent successful git commit — GroundedPostToolUse fires only after
     // the commit actually ran (denied PreToolUse never reaches PostToolUse).
-    enum lastCommitSql = "SELECT rowid FROM attestations WHERE json_extract(predicates, '$[0]') = 'GroundedPostToolUse' AND json_extract(contexts, '$[0]') = ?1 AND json_extract(attributes, '$.control') = 'commit-push-reminder' ORDER BY rowid DESC LIMIT 1\0";
+    enum lastCommitSql = "SELECT timestamp FROM attestations WHERE json_extract(predicates, '$[0]') = 'GroundedPostToolUse' AND json_extract(contexts, '$[0]') = ?1 AND json_extract(attributes, '$.control') = 'commit-push-reminder' ORDER BY timestamp DESC, rowid DESC LIMIT 1\0";
 
     sqlite3_stmt* commitStmt;
-    long lastCommitRowid = 0;
+    // When the last commit ran; before any, the start of time.
+    __gshared char[40] lastCommitAt = 0;
+    size_t lastCommitLen = 0;
     if (sqlite3_prepare_v2(db, lastCommitSql.ptr, -1, &commitStmt, null) == SQLITE_OK) {
         sqlite3_bind_text(commitStmt, 1, ctx.ptr(), cast(int) ctx.len, SQLITE_TRANSIENT);
         if (sqlite3_step(commitStmt) == SQLITE_ROW)
-            lastCommitRowid = sqlite3_column_int64(commitStmt, 0);
+        {
+            import db : sqlite3_column_text;
+            auto at = sqlite3_column_text(commitStmt, 0);
+            while (at !is null && at[lastCommitLen] != 0 && lastCommitLen < lastCommitAt.length) {
+                lastCommitAt[lastCommitLen] = at[lastCommitLen];
+                lastCommitLen++;
+            }
+        }
         sqlite3_finalize(commitStmt);
     }
 
     // Check last 3 user messages after the last commit — any approval counts.
     // Window: 3 past messages. After denial, user says "ok"/"y", next attempt sees it.
-    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 AND rowid > ?2 ORDER BY rowid DESC LIMIT 3\0";
+    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " AND timestamp > ?2 ORDER BY " ~ SAID_ORDER ~ " LIMIT 3\0";
 
     import db : sqlite3_column_text;
     sqlite3_stmt* userStmt;
     bool userSaid = false;
     if (sqlite3_prepare_v2(db, last3Sql.ptr, -1, &userStmt, null) == SQLITE_OK) {
         sqlite3_bind_text(userStmt, 1, ctx.ptr(), cast(int) ctx.len, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(userStmt, 2, lastCommitRowid);
+        sqlite3_bind_text(userStmt, 2, lastCommitAt.ptr, cast(int) lastCommitLen, SQLITE_TRANSIENT);
         int msgIdx = 0;
         while (sqlite3_step(userStmt) == SQLITE_ROW) {
             auto text = sqlite3_column_text(userStmt, 0);
@@ -146,12 +156,12 @@ CheckResult commitNotRequested(const(char)[] cwd, const(char)[] input) {
         sqlite3_finalize(userStmt);
     }
 
-    // Standing approval. Deliberately ignores lastCommitRowid: the whole point
+    // Standing approval. Deliberately ignores the last commit: the whole point
     // is that a bare "commit" is not spent by the first commit it authorises.
     // Only the single newest prompt counts — the moment the user says anything
     // else, the standing approval is over and the window rules apply again.
     if (!userSaid) {
-        enum newestSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 1\0";
+        enum newestSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 1\0";
         sqlite3_stmt* newestStmt;
         if (sqlite3_prepare_v2(db, newestSql.ptr, -1, &newestStmt, null) == SQLITE_OK) {
             sqlite3_bind_text(newestStmt, 1, ctx.ptr(), cast(int) ctx.len, SQLITE_TRANSIENT);
@@ -200,7 +210,7 @@ CheckResult mergeNotRequested(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum last5Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 5\0";
+    enum last5Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 5\0";
 
 
     sqlite3_stmt* stmt;
@@ -446,7 +456,7 @@ bool operatorWentAhead(int limit) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 8\0";
+    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 8\0";
 
     sqlite3_stmt* stmt;
     bool went = false;
@@ -578,7 +588,7 @@ CheckResult killNotRequested(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 3\0";
+    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 3\0";
 
     sqlite3_stmt* stmt;
     bool userSaid = false;
@@ -648,7 +658,7 @@ private bool userRecentlySaid(const(char)[] word, int limit) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 8\0";
+    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 8\0";
 
     sqlite3_stmt* stmt;
     bool said = false;
@@ -773,7 +783,7 @@ CheckResult branchNotRequested(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum lastSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 5\0";
+    enum lastSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 5\0";
 
     sqlite3_stmt* stmt;
     bool userSaid = false;
@@ -825,7 +835,8 @@ CheckResult quoteChronology(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum saidSql = "SELECT MIN(rowid) FROM attestations WHERE json_extract(contexts, '$[0]') = ?1 AND json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND instr(json_extract(attributes, '$.prompt'), ?2) > 0\0";
+    enum saidSql = // When it was first said, in milliseconds: by rowid, a prompt stored late read as said late.
+    "SELECT CAST(round((julianday(MIN(timestamp)) - 2440587.5) * 86400000) AS INTEGER) FROM attestations WHERE " ~ PROMPTS_OF ~ " AND instr(json_extract(attributes, '$.prompt'), ?2) > 0\0";
 
     enum MAX_SPANS = 64;
     long[MAX_SPANS] said;

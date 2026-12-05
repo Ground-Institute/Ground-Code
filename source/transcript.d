@@ -17,6 +17,35 @@ struct Kept {
     const(char)[] why; // what stopped it, when !ok
 }
 
+// What is read out of kept lines (queued.d, policy.d): how many rows it added,
+// or what stopped it.
+struct Derived {
+    bool ok = true;
+    size_t added;
+    const(char)[] why;
+}
+
+// The store's own words for what it refused, copied: sqlite's message is gone
+// at its next call, and a ROLLBACK is one.
+const(char)[] storeSays(sqlite3* db, const(char)[] what) {
+    __gshared char[1024] buf = 0;
+    size_t n = 0;
+    void put(const(char)[] t) { foreach (c; t) if (n < buf.length) buf[n++] = c; }
+    put(what);
+    put(": ");
+    auto m = sqlite3_errmsg(db);
+    if (m is null) put("sqlite gave no message");
+    else { size_t l = 0; while (m[l]) l++; put(m[0 .. l]); }
+    return buf[0 .. n];
+}
+
+Derived refused(sqlite3* db, const(char)[] what) {
+    Derived d;
+    d.ok = false;
+    d.why = storeSays(db, what);
+    return d;
+}
+
 // A kept line is an attestation, transcript:line, in the same store as every
 // row a hook writes. Its id is its file and byte offset: keeping it twice, here
 // or at a node, is the same row. It is not streamed through q: it waits, whole,
@@ -49,8 +78,13 @@ private const(char)[] sqliteWhy(sqlite3* db) {
 
 // Every complete line of `content`, which starts at byte `base` of `path`. A
 // line with no newline yet is still being written and waits for the next walk.
+// With `derive`, what the lines say (the prompts typed while a turn ran and each
+// CLAUDE.md given partway through) is written in the same transaction: the
+// lines and what they say are kept together, or neither is and the next walk
+// reads them again. Read out after the lines committed, a refused write left the
+// lines kept and the walk past them: 559 typed prompts were nowhere (2026-12-05).
 Kept keepLines(sqlite3* db, const(char)[] path, const(char)[] session,
-               const(char)[] content, long base) {
+               const(char)[] content, long base, const(char)[] cwd = null, bool derive = false) {
     Kept k;
     k.end = base;
 
@@ -103,8 +137,17 @@ Kept keepLines(sqlite3* db, const(char)[] path, const(char)[] session,
     }
     sqlite3_finalize(s);
 
+    if (derive) {
+        auto d = deriveFrom(db, path, base, session, cwd);
+        if (!d.ok) {
+            k.why = d.why;
+            sqlite3_exec(db, "ROLLBACK\0".ptr, null, null, null);
+            return k;
+        }
+    }
+
     if (sqlite3_exec(db, "COMMIT\0".ptr, null, null, null) != SQLITE_OK) {
-        k.why = sqliteWhy(db);
+        k.why = storeSays(db, "the kept lines did not commit");
         sqlite3_exec(db, "ROLLBACK\0".ptr, null, null, null);
         return k;
     }
@@ -123,7 +166,7 @@ enum WALK_BYTES = 4 * 1024 * 1024;
 // The file from where the store left off, up to `cap` bytes of it, kept. A line
 // longer than `cap` is read to its end.
 Kept keepTranscript(sqlite3* db, const(char)[] path, const(char)[] session,
-                    size_t cap = WALK_BYTES) {
+                    size_t cap = WALK_BYTES, const(char)[] cwd = null, bool derive = false) {
     import core.stdc.stdio : FILE, fopen, fclose, fread, fseek, ftell, SEEK_END, SEEK_SET;
     import core.stdc.stdlib : malloc, free;
 
@@ -190,7 +233,7 @@ Kept keepTranscript(sqlite3* db, const(char)[] path, const(char)[] session,
     }
     fclose(f);
 
-    k = keepLines(db, path, session, buf[0 .. got], from);
+    k = keepLines(db, path, session, buf[0 .. got], from, cwd, derive);
     free(buf);
     return k;
 }
@@ -199,7 +242,8 @@ Kept keepTranscript(sqlite3* db, const(char)[] path, const(char)[] session,
 // the file for only some agents: 454 of 454 named from 2026-11-19 to 2026-11-20,
 // all with an empty agent_type, were never written. A file that does not exist
 // holds nothing to keep; every other failure is one.
-Kept keepAgentTranscript(sqlite3* db, const(char)[] path, const(char)[] session) {
+Kept keepAgentTranscript(sqlite3* db, const(char)[] path, const(char)[] session,
+                         const(char)[] cwd = null, bool derive = false) {
     import core.sys.posix.sys.stat : stat_t, stat;
     import core.stdc.errno : errno, ENOENT;
     __gshared char[4096] pathBuf = 0;
@@ -213,22 +257,29 @@ Kept keepAgentTranscript(sqlite3* db, const(char)[] path, const(char)[] session)
             return nothing;
         }
     }
-    return keepTranscript(db, path, session);
+    return keepTranscript(db, path, session, WALK_BYTES, cwd, derive);
 }
 
-// The lines kept, and what is read out of them: the prompts typed while a
-// turn ran (queued.d) and each CLAUDE.md given partway through (policy.d).
-// Asked from where this walk began, so each line is read for them once.
-Kept keepAndRead(sqlite3* db, const(char)[] path, const(char)[] session, const(char)[] cwd,
-                 bool agent = false) {
-    auto from = keptUpTo(db, path);
-    auto k = agent ? keepAgentTranscript(db, path, session) : keepTranscript(db, path, session);
-    if (from < 0) return k;
+// What the lines of `path` past byte `from` say: the prompts typed while a turn
+// ran (queued.d) and each CLAUDE.md given partway through (policy.d). Each is
+// written once, so asking again from an earlier byte adds only what is missing.
+Derived deriveFrom(sqlite3* db, const(char)[] path, long from, const(char)[] session,
+                   const(char)[] cwd) {
     import queued : queuedFrom;
     import policy : nestedFrom;
-    queuedFrom(db, path, from, session, cwd);
-    nestedFrom(db, path, from, session);
-    return k;
+    auto q = queuedFrom(db, path, from, session, cwd);
+    if (!q.ok) return q;
+    auto n = nestedFrom(db, path, from, session);
+    if (!n.ok) return n;
+    q.added += n.added;
+    return q;
+}
+
+// The lines kept, and what they say, together (keepLines).
+Kept keepAndRead(sqlite3* db, const(char)[] path, const(char)[] session, const(char)[] cwd,
+                 bool agent = false) {
+    return agent ? keepAgentTranscript(db, path, session, cwd, true)
+                 : keepTranscript(db, path, session, WALK_BYTES, cwd, true);
 }
 
 // A hook's walk: the transcript it was handed, and the subagent's when it is a
@@ -340,6 +391,103 @@ private void walkDir(sqlite3* db, const(char)[] dir, size_t cap, ref Swept sw, i
             if (k.lines == 0) break;
         }
     }
+}
+
+struct Rederived {
+    bool ok = true;
+    size_t files;
+    size_t added;
+    size_t failed;
+}
+
+// "i dont want to come back, and find out i missed something"
+// What every kept line says, read from each file's start: what a refused write
+// left out before lines and what they say were kept together. Walked by the
+// paths the store holds lines for, not the disk: a transcript Claude Code has
+// removed is still kept, and 451 typed prompts were in 14 of those (2026-12-05).
+// Each is written once, so a second pass adds nothing. `ground keep` runs it.
+Rederived deriveAll(sqlite3* db) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
+                sqlite3_column_text, SQLITE_OK, SQLITE_ROW, SQLITE_DONE;
+    import core.stdc.stdlib : malloc, realloc, free;
+    import core.stdc.string : memcpy;
+    import core.stdc.stdio : fprintf, stderr;
+    import errors : sayAside;
+    Rederived r;
+
+    enum pathsSql = "SELECT DISTINCT json_extract(attributes, '$.path') FROM attestations "
+        ~ "WHERE json_extract(predicates, '$[0]') = 'transcript:line'\0";
+
+    // Every path first, NUL-separated: each is then written in its own transaction.
+    char* all = null;
+    size_t used = 0, cap = 0;
+    scope (exit) free(all);
+
+    void failed(const(char)[] path, const(char)[] why) {
+        r.ok = false;
+        r.failed++;
+        fprintf(stderr, "ground keep: %.*s: %.*s\n", cast(int) path.length, path.ptr,
+                cast(int) why.length, why.ptr);
+        sayAside("transcript.derive", "what a transcript's lines say was not kept", -1,
+                 sessionOfPath(path), "", why);
+    }
+
+    sqlite3_stmt* s;
+    if (sqlite3_prepare_v2(db, pathsSql.ptr, -1, &s, null) != SQLITE_OK) {
+        failed("", storeSays(db, "the kept transcripts could not be listed"));
+        return r;
+    }
+    int rc;
+    while ((rc = sqlite3_step(s)) == SQLITE_ROW) {
+        auto t = sqlite3_column_text(s, 0);
+        if (t is null) continue;
+        size_t n = 0;
+        while (t[n]) n++;
+        if (used + n + 1 > cap) {
+            auto grown = cap == 0 ? 65536 : cap * 2;
+            while (grown < used + n + 1) grown *= 2;
+            auto p = cast(char*) realloc(all, grown);
+            if (p is null) {
+                sqlite3_finalize(s);
+                failed("", "no memory to list the kept transcripts");
+                return r;
+            }
+            all = p;
+            cap = grown;
+        }
+        memcpy(all + used, t, n);
+        all[used + n] = 0;
+        used += n + 1;
+    }
+    if (rc != SQLITE_DONE) {
+        auto why = storeSays(db, "the kept transcripts were not listed to the end");
+        sqlite3_finalize(s);
+        failed("", why);
+        return r;
+    }
+    sqlite3_finalize(s);
+
+    size_t at = 0;
+    while (at < used) {
+        size_t n = 0;
+        while (all[at + n]) n++;
+        auto path = cast(const(char)[]) all[at .. at + n];
+        at += n + 1;
+
+        r.files++;
+        Derived got;
+        if (sqlite3_exec(db, "BEGIN IMMEDIATE\0".ptr, null, null, null) != SQLITE_OK)
+            got = refused(db, "the store would not take a write");
+        else {
+            got = deriveFrom(db, path, 0, sessionOfPath(path), "");
+            if (got.ok && sqlite3_exec(db, "COMMIT\0".ptr, null, null, null) != SQLITE_OK)
+                got = refused(db, "what the lines say did not commit");
+            if (!got.ok) sqlite3_exec(db, "ROLLBACK\0".ptr, null, null, null);
+        }
+        if (got.ok) r.added += got.added;
+        else failed(path, got.why);
+    }
+    return r;
 }
 
 // ~/.claude/projects, where Claude Code keeps every session's transcript.
