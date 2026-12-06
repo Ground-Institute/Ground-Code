@@ -10,7 +10,7 @@ on:
   push:
     tags: ['*']
   pull_request:
-    paths: ['.github/workflows/release.yml', 'release/**', 'source/**', 'bin/**', 'libmcp/**', 'libacp/**', 'phone/**', 'controls/*.pbt', 'tools/**', 'dub.json', 'Makefile']
+    paths: ['.github/workflows/release.yml', 'release/**', 'source/**', 'bin/**', 'libmcp/**', 'libacp/**', 'phone/**', 'controls/*.pbt', 'tools/**', 'dub.json', 'Makefile', 'plugin/**', '.claude-plugin/**', 'README.md']
   workflow_dispatch:
 
 jobs:

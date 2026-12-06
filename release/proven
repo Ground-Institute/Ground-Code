@@ -44,14 +44,22 @@ printf '%s' '{"session_id":"stranger","hook_event_name":"SessionStart","source":
 started "ground_hook SessionStart" "$dir/ground_hook"
 
 # 「[Opus 5.5] Asks nobody: every connection the hook and the courier open, in their children too.」
+# 「[Opus 5.5] Each trace must end in its process's exit, or it traced nothing and proves nothing;」
+# 「[Opus 5.5] the courier runs as the hooks start it, ground_sky <cwd>, until it is stopped.」
+traced() {
+  name=$1; shift
+  env -i HOME=/tmp/stranger PATH="$PATH" timeout 10 strace -f -q -e trace=connect -o "/tmp/connects-$name" \
+    "$@" < /tmp/in > /dev/null 2>&1 || true
+  echo "== connect() of $name"
+  cat "/tmp/connects-$name"
+  grep -q -e '+++ exited' -e '+++ killed' "/tmp/connects-$name" || fail "$name was not traced to its end"
+}
 for event in SessionStart UserPromptSubmit Stop; do
   printf '{"session_id":"stranger","hook_event_name":"%s","prompt":"hello","cwd":"/tmp/stranger/work","transcript_path":"/tmp/stranger/none.jsonl"}' "$event" > /tmp/in
-  env -i HOME=/tmp/stranger PATH="$PATH" timeout 10 strace -f -qq -e trace=connect -o "/tmp/connects-$event" \
-    "$dir/ground_hook" < /tmp/in > /dev/null 2>&1 || true
+  traced "ground_hook-$event" "$dir/ground_hook"
 done
 : > /tmp/in
-env -i HOME=/tmp/stranger PATH="$PATH" timeout 10 strace -f -qq -e trace=connect -o /tmp/connects-sky \
-  "$dir/ground_sky" < /tmp/in > /dev/null 2>&1 || true
+traced ground_sky "$dir/ground_sky" /tmp/stranger/work
 if cat /tmp/connects-* | grep -q -e AF_INET -e AF_INET6; then
   fail "unconfigured, ground opened a connection:"
   cat /tmp/connects-* | grep -e AF_INET -e AF_INET6 >&2

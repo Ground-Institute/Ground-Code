@@ -30,7 +30,7 @@ echo "$command"
 cd /tmp/stranger-work
 printf '%s' '{"session_id":"stranger","hook_event_name":"SessionStart","source":"startup","cwd":"/tmp/stranger-work","transcript_path":"/tmp/stranger-home/none.jsonl"}' > /tmp/start
 status=0
-CLAUDE_PLUGIN_ROOT="$root" GROUND_RELEASE_URL="$asset" PATH=/usr/bin:/bin \
+CLAUDE_PLUGIN_ROOT="$root" GROUND_RELEASE_URL="$asset" PATH=/usr/local/bin:/usr/bin:/bin \
   sh -c "$command" < /tmp/start > /tmp/answer 2> /tmp/said || status=$?
 echo "== what it said (status $status)"
 cat /tmp/said

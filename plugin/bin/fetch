@@ -23,4 +23,5 @@ for b in ground ground_hook ground_sky ground_drive ground_code; do
   chmod +x "$into/$b.new"
   mv -f "$into/$b.new" "$into/$b"
 done
-echo "ground: $("$into/ground" version 2>/dev/null || echo installed) in $into" >&2
+# 「[Opus 5.5] ground version says itself on stderr.」
+echo "$("$into/ground" version 2>&1), in $into" >&2
