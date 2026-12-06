@@ -1,0 +1,159 @@
+Date: 2026-12-06
+Status: a design, nothing of it is built
+Relates to: [[Clef]], [[ADR-058-Media-Assets]], [[RFC A node states its own name]]
+
+## Policy, not the repository
+
+"it really feels like this kind of stuff, and the mapping to what is knowable about these kinds of files should be considered policy, and not be part o the repo itself."
+
+"as ground pbt, like how we do for raven"
+
+- 「[Fable 5.2] QNTX holds no prompt, no option and no kind. It compares a line it wrote on arrival with what the policy says, sends the question to the model named, and attests the answer.」
+- 「[Fable 5.2] With no policy on the node, nothing is asked.」
+
+## ix
+
+"its actually an ix block in a sense"
+
+"like, ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
+
+"i think its a nice all-catch abstraction"
+
+- 「[Fable 5.2] `ix` holds what comes in. `media` is one thing that comes in; a webhook would stand beside it.」
+- 「[Fable 5.2] Inside `media`, a block is named after a line the node writes on every asset: `exif`, `quicktime`. A key and what it says, as they stand in that line, open what is asked.」
+- 「[Fable 5.2] Nothing names a kind. The only words for what a file is are the file's own.」
+
+"but, i would not always want to expend resources on classifying all errors indiscriminately"
+
+"because it came from a real user experiencing it."
+
+- 「[Fable 5.2] Declaring something under `ix` asks nothing. Only a question block costs a call.」
+
+## A fast classifier is not a prompt
+
+"a fast classifier is different from a normal prompt"
+
+"in a fast classifier you have the things typesafe systems describes"
+
+"so i do want to see the one where you pre-define options beforehand"
+
+- 「[Fable 5.2] `choice`: one option of those listed; the answer is a probability per option.」
+- 「[Fable 5.2] `noul`: a statement; the answer is the probability of yes.」
+- 「[Fable 5.2] `score`: a level on an ordered scale.」
+- 「[Fable 5.2] `prompt`: words in, words out, with nothing to check the answer against.」
+- 「[Fable 5.2] `choice`, `noul`, `score`, `criteria` and `model` are ground's words. `prompt` is the user's.」
+
+## An answer decides what is asked next
+
+"right, so you ask this one first given a screenshot, and once there is Error you do one more just to see what it thinks about affecting User Experience"
+
+"because i can already predict that some ERROR will end up in CODE instead"
+
+"which can be fine"
+
+- 「[Fable 5.2] An option of a choice names the block asked next, as a choice does in ground. `ERROR` is reached from `SHOWS` or through `CODE`, and the lines on the asset show which road.」
+
+## A noul
+
+"you are never asking for something precise from a noul, it's always a vague value judgement and that is where the value is"
+
+"the value is to have yet another signal so we can make that affect which errors we show first in a UI"
+
+"then you can also see if there is a meaningful difference between UX, UI/UX, User Experience,"
+
+- 「[Fable 5.2] An idea is a block. The nouls inside it are wordings of that one idea, and compare with each other.」
+- 「[Fable 5.2] Security is another idea, in a block of its own. Ideas are not compared with each other.」
+
+"you could presicely say that an error has to be this speciifc Error in the errors table before you have even sent the question to the fast classifier"
+
+- 「[Fable 5.2] What the system can know precisely is known before a model is asked, and is never a noul's job.」
+
+## The block
+
+```
+ix {
+
+  media {
+    model: "@cf/cloudflare/clef"
+
+    exif {
+      "IFD/ImageDescription": "Screenshot" {
+
+        SHOWS {
+          choice: "What does this screenshot show?"
+          criteria {
+            ERROR:        "an error message, a crash or a failed action"
+            CONVERSATION: "a chat or a message thread"
+            CODE:         "source code or a terminal"
+            DOCUMENT:     "an article, a page or a document being read"
+            MEDIA:        "a photo, a video or a player"
+            OTHER:        "none of the above"
+          }
+        }
+
+        CODE {
+          choice: "Code in what way?"
+          criteria {
+            ERROR:          "It's an Error Code"
+            CREATIVE:       "Creative Live Coding"
+            BACKEND:        "Backend Code"
+            DATA_SCIENCE:   "Data Science"
+            INFRASTRUCTURE: "Infrastructure"
+            ASCII:          "ASCII"
+            MACHINE:        "Bytecode, Assembly, Machine Code"
+            OTHER:          "Other"
+          }
+        }
+
+        ERROR {
+          USER_EXPERIENCE {
+            noul: "This Error affects User Experience."
+            noul: "This Error affects UX."
+            noul: "This Error affects UI/UX."
+          }
+
+          SECURITY {
+            noul: "This Error is about Security."
+          }
+        }
+      }
+
+      "IFD/Exif/SceneType": "1" {
+
+        DESCRIBED {
+          model:  "gaze"
+          prompt: "What do you see? Describe this photograph"
+        }
+      }
+    }
+  }
+}
+```
+
+- 「[Fable 5.2] The user's: the `ERROR` option of `SHOWS`, the question and options of `CODE`, the nouls, the photograph prompt.」
+- 「[Fable 5.2] Placeholders of mine: the other five options of `SHOWS`, and every short name in capitals except `ERROR`.」
+
+## What an answer leaves
+
+- 「[Fable 5.2] One line on the asset per answer: the policy line that asked, the block, the words and options as they stood, the model, and every probability.」
+- 「[Fable 5.2] A question that failed leaves a line that says so.」
+- 「[Fable 5.2] Side by side is two models on one question, or two wordings on one model, read back as a query over those lines.」
+
+## Stands today
+
+- 「[Fable 5.2] QNTX writes an `exif` line on every asset it keeps, Apple's maker note included, and a `quicktime` line on a video (teranos/QNTX PR 1895 and PR 1904).」
+- 「[Fable 5.2] `SceneType` 1 is "Directly photographed" in ExifTool's reference.」
+
+## Not built
+
+- [ ] 「[Fable 5.2] Ground reads an `ix` block and sends it to the node as one line. Its grammar has no `ix` today, holds 16 options to a `criteria`, and one `noul` to a block.」
+- [ ] 「[Fable 5.2] QNTX takes what it asks from the newest such line and walks it per asset.」
+- [ ] 「[Fable 5.2] QNTX calls Clef on Workers AI.」
+- [ ] 「[Fable 5.2] A screenshot pinned to one row of the errors table.」
+
+## Not known
+
+- 「[Fable 5.2] How good Clef's answers are on the user's screenshots.」
+- 「[Fable 5.2] How many calls a day Cloudflare's free allocation covers.」
+- 「[Fable 5.2] What line the node writes for what arrives at `/ix/sentry/` and `/ix/otel`.」
+- 「[Fable 5.2] In which namespace the policy line lands and how the reader finds it, which the RFC leaves open.」
