@@ -36,22 +36,25 @@ QNTX already keeps one kind of thing outside the repo and outside that file: a p
 
 ## A fast classifier
 
-「[Fable 5.2] I drew:」
-```
-    DESCRIBED {
-      model:  "gaze"
-      prompt: "Describe what is in this picture in three sentences. Name the app if you can tell."
-    }
+- 「[Fable 5.2] A fast classifier is asked typed questions about what it is shown. Each question has its possible answers fixed before anything is asked.」
+- 「[Fable 5.2] `choice`: one option of those listed; the answer is a probability per option.」
+- 「[Fable 5.2] `noul`: a statement; the answer is the probability of yes.」
+- 「[Fable 5.2] `score`: a level on an ordered scale.」
+- 「[Fable 5.2] A `prompt` is something else: words in, words out.」
 
-    SHOWS {
-      model:  "@cf/cloudflare/clef"
-      choice: "What does this screenshot show?"
-      criteria {
-        ERROR: "an error message, a crash or a failed action"
-      }
-    }
 ```
-	"your pbt suggestion is better but is still not taking into account that a fast classifier is different from a normal prompt"
+        SHOWS {
+          choice: "What does this screenshot show?"
+          criteria {
+            ERROR:        "an error message, a crash or a failed action"
+            CONVERSATION: "a chat or a message thread"
+            CODE:         "source code or a terminal"
+            DOCUMENT:     "an article, a page or a document being read"
+            MEDIA:        "a photo, a video or a player"
+            OTHER:        "none of the above"
+          }
+        }
+```
 	"in a fast classifier you have the things typesafe systems describes"
 	"so i do want to see the one where you pre-define options beforehand"
 
