@@ -4,7 +4,7 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 
 ## Policy, not the repository
 
-"it really feels like this kind of stuff, and the mapping to what is knowable about these kinds of files should be considered policy, and not be part o the repo itself."
+"it really feels like this kind of stuff, and the mapping to what is knowable about these kinds of files should be considered policy, and not be part of the actual repo itself."
 
 "as ground pbt, like how we do for raven"
 
