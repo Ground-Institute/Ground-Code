@@ -378,10 +378,10 @@ unittest {
 }
 
 // "i dont want to come back, and find out i missed something"
-// A line and what it says are kept together or not at all. The typed prompts and
-// nested CLAUDE.md were read out after the lines committed; when that write was
-// refused, the lines stood and the walk had moved past them, so no later walk
-// read them again: 559 typed prompts were nowhere in the corpus (2026-12-05).
+// 「[Opus 5.5] A line and what it says are kept together or not at all. The typed prompts and」
+// 「[Opus 5.5] nested CLAUDE.md were read out after the lines committed; when that write was」
+// 「[Opus 5.5] refused, the lines stood and the walk had moved past them, so no later walk」
+// 「[Opus 5.5] read them again: 559 typed prompts were nowhere in the corpus (2026-12-05).」
 
 import transcript : keepAndRead;
 
@@ -429,7 +429,7 @@ unittest {
 }
 
 unittest {
-    // The same for a CLAUDE.md given partway through.
+    // 「[Opus 5.5] The same for a CLAUDE.md given partway through.」
     import core.stdc.stdio : remove;
     import matcher : contains;
     import db : sqlite3_exec;
@@ -460,7 +460,7 @@ unittest {
 }
 
 unittest {
-    // A prompt longer than ground's escape buffer is still a prompt.
+    // 「[Opus 5.5] A prompt longer than ground's escape buffer is still a prompt.」
     import core.stdc.stdio : remove;
     __gshared char[40000] big = 'x';
     enum head = `{"attachment":{"type":"queued_command","prompt":"`;
@@ -490,12 +490,12 @@ unittest {
 import transcript : deriveAll;
 
 unittest {
-    // `ground keep` reads what every kept line says from each file's start: what
-    // a refused write left behind before lines and what they say were one. Read
-    // from the store, whose lines outlive the file: 451 typed prompts were in
-    // the lines of 14 transcripts Claude Code had since removed (2026-12-05).
+    // 「[Opus 5.5] `ground keep` reads what every kept line says from each file's start: what」
+    // 「[Opus 5.5] a refused write left behind before lines and what they say were one. Read」
+    // 「[Opus 5.5] from the store, whose lines outlive the file: 451 typed prompts were in」
+    // 「[Opus 5.5] the lines of 14 transcripts Claude Code had since removed (2026-12-05).」
     auto db = memDb();
-    // Kept as the lines alone were, before; the file is gone.
+    // 「[Opus 5.5] Kept as the lines alone were, before; the file is gone.」
     assert(keepLines(db, "/gone/sess-d.jsonl", "sess-d", typed, 0).ok);
     assert(queuedRows(db, "sess-d") == 0);
 
