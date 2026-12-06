@@ -55,7 +55,7 @@ bool keepPolicy(sqlite3* db, const(char)[] session, const(char)[] path, const(ch
 // 「[Opus 5.5] tail is read again and again; it is the same row only when session, path,」
 // 「[Opus 5.5] hash and moment all are. A file given at start is compared with the last」
 // 「[Opus 5.5] text the session had for it.」
-// 1 new for the session, 0 the same as it had, -1 the store refused a write.
+// 「[Opus 5.5] 1 new for the session, 0 the same as it had, -1 the store refused a write.」
 private int keepPolicyAs(sqlite3* db, const(char)[] session, const(char)[] path, const(char)[] text,
                          long now, bool loaded) {
     import sha256 : Sha256;
