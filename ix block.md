@@ -61,7 +61,7 @@ QNTX already keeps one kind of thing outside the repo and outside that file: a p
 ## What is asked first, and a noul
 
 - 「[Fable 5.2] A screenshot is asked `SHOWS` first. When the answer is `ERROR`, the nouls under `ERROR` are asked.」
-- 「[Fable 5.2] A noul is a statement. Its answer is a probability, and it is one more signal for which errors are shown first.」
+- 「[Fable 5.2] A noul is a statement, and its answer is a vague value judgement. "This Error affects User Experience." comes back as a probability. It is never a fact; it is one more signal.」
 - 「[Fable 5.2] An idea is a block, and the nouls inside it are wordings of that idea. Security is an idea of its own.」
 
 ```
