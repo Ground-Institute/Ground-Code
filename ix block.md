@@ -60,45 +60,29 @@ QNTX already keeps one kind of thing outside the repo and outside that file: a p
 
 ## What is asked first, and a noul
 
-「[Fable 5.2] I drew:」
+- 「[Fable 5.2] A screenshot is asked `SHOWS` first. When the answer is `ERROR`, the nouls under `ERROR` are asked.」
+- 「[Fable 5.2] A noul is a statement. Its answer is a probability, and it is one more signal for which errors are shown first.」
+- 「[Fable 5.2] An idea is a block, and the nouls inside it are wordings of that idea. Security is an idea of its own.」
+
 ```
-  IS_ERROR {
-    noul: "Does this screenshot show an error?"
-  }
+        ERROR {
+          USER_EXPERIENCE {
+            noul: "This Error affects User Experience."
+            noul: "This Error affects UX."
+            noul: "This Error affects UI/UX."
+          }
+
+          SECURITY {
+            noul: "This Error is about Security."
+          }
+        }
 ```
 	"^ this one could be asked after the we already know its an error, instead it could ask like: This Error affects User Experience."
-
-「[Fable 5.2] I drew:」
-```
-  SHOWS {
-    choice: "What does this screenshot show?"
-    criteria {
-      ERROR:        "an error message, a crash or a failed action"
-      CONVERSATION: "a chat or a message thread"
-      CODE:         "source code or a terminal"
-      DOCUMENT:     "an article, a page or a document being read"
-      MEDIA:        "a photo, a video or a player"
-      OTHER:        "none of the above"
-    }
-  }
-```
 	"^ right, so you ask this one first given a screenshot, and once there is Error you do one more just to see what it thinks about affecting User Experience"
 	"but instead of User Experience, you may also want to sample another idea, like: This Error is about Security"
 	"That is why a Noul could be usefull, to quicly gauge scales on what it thinks of relations toi certain words, then you can also see if there is a meaningful difference between UX, UI/UX, User Experience, or more specific, like because we already know a lot about where errors originate from and they callchain. you could actually know systemside a lot about what it is actually relating to. because of timestamps, and deploys and the fact we have every conversation ever had with the llm you could presicely say that an error has to be this speciifc Error in the errors table before you have even sent the question to the fast classifier"
 	"you are never asking for something precise from a noul, it's always a vague value judgement and that is where the value is"
 	"the value is to have yet another signal so we can make that affect which errors we show first in a UI"
-
-「[Fable 5.2] I drew:」
-```
-      ERROR {
-        model: "@cf/cloudflare/clef"
-
-        USER_EXPERIENCE { noul: "This Error affects User Experience." }
-        UX              { noul: "This Error affects UX." }
-        UI_UX           { noul: "This Error affects UI/UX." }
-        SECURITY        { noul: "This Error is about Security." }
-      }
-```
 	"I say, to me this is still not incorporating what i said about Security being a different idea entirely"
 
 ## CODE
