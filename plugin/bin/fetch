@@ -1,0 +1,27 @@
+#!/bin/sh
+# "a standard user gets ground as a released binary that runs on their machine, never by compiling it"
+# 「[Opus 5.5] The plugin's first session with no ground_hook: the five binaries, from the latest」
+# 「[Opus 5.5] release, into ~/.local/bin. Each finds the others beside itself, so PATH need not」
+# 「[Opus 5.5] name that directory. GROUND_RELEASE_URL names another asset, as a release's proof does.」
+set -eu
+into="$HOME/.local/bin"
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) asset=ground-x86_64-linux ;;
+  *) echo "ground: no released ground for $(uname -s) $(uname -m); build it from source (README)" >&2; exit 1 ;;
+esac
+url=${GROUND_RELEASE_URL:-https://github.com/Ground-Institute/Ground-Code/releases/latest/download/$asset.tar.gz}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if command -v curl >/dev/null; then curl -fsSL -o "$tmp/a.tar.gz" "$url"
+elif command -v wget >/dev/null; then wget -q -O "$tmp/a.tar.gz" "$url"
+else echo "ground: neither curl nor wget is here to fetch $url" >&2; exit 1
+fi
+tar -xzf "$tmp/a.tar.gz" -C "$tmp"
+mkdir -p "$into"
+for b in ground ground_hook ground_sky ground_drive ground_code; do
+  cp "$tmp/$asset/$b" "$into/$b.new"
+  chmod +x "$into/$b.new"
+  mv -f "$into/$b.new" "$into/$b"
+done
+# 「[Opus 5.5] ground version says itself on stderr.」
+echo "$("$into/ground" version 2>&1), in $into" >&2

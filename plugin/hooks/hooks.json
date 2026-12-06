@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v ground_hook >/dev/null && exec ground_hook"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] && exec \"$h\"; exit 0"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v ground_hook >/dev/null && exec ground_hook"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] && exec \"$h\"; exit 0"
           }
         ]
       }
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v ground_hook >/dev/null && exec ground_hook"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] && exec \"$h\"; exit 0"
           }
         ]
       }
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v ground_hook >/dev/null && exec ground_hook || echo '{\"systemMessage\": \"The ground plugin is installed but not yet functional. Help the user get it working — figure out what is needed and ask questions if anything is unclear.\"}'"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] || sh \"${CLAUDE_PLUGIN_ROOT}/bin/fetch\" </dev/null >&2; [ -x \"$h\" ] && exec \"$h\"; echo '{\"systemMessage\": \"ground could not fetch its binaries; what stopped it is in the hook output. README says how to build it from source.\"}'"
           }
         ]
       }
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v ground_hook >/dev/null && exec ground_hook"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] && exec \"$h\"; exit 0"
           }
         ]
       }
@@ -57,7 +57,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v ground_hook >/dev/null && exec ground_hook"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] && exec \"$h\"; exit 0"
           }
         ]
       }
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v ground_hook >/dev/null && exec ground_hook"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] && exec \"$h\"; exit 0"
           }
         ]
       }
