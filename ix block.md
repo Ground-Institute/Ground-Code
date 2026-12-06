@@ -11,28 +11,10 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 - 「[Fable 5.2] QNTX holds no prompt, no option and no kind. It compares a line it wrote on arrival with what the policy says, sends the question to the model named, and attests the answer.」
 - 「[Fable 5.2] With no policy on the node, nothing is asked.」
 
-## ix
+## A fast classifier
 
-"its actually an ix block when you think about it."
-"Ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
-"i think its a nice all-catch abstraction for anything ingest."
-
-- 「[Fable 5.2] `ix` holds what comes in. `media` is one thing that comes in; a webhook would stand beside it.」
-- 「[Fable 5.2] Inside `media`, a block is named after a line the node writes on every asset: `exif`, `quicktime`. A key and what it says, as they stand in that line, open what is asked.」
-- 「[Fable 5.2] Nothing names a kind. The only words for what a file is are the file's own.」
-
-"but, i would not always want to expend resources on classifying all errors indiscriminately"
-
-"because it came from a real user experiencing it."
-
-- 「[Fable 5.2] Declaring something under `ix` asks nothing. Only a question block costs a call.」
-
-## A fast classifier is not a prompt
-
-"a fast classifier is different from a normal prompt"
-
+"your pbt suggestion is better but is still not taking into account that a fast classifier is different from a normal prompt"
 "in a fast classifier you have the things typesafe systems describes"
-
 "so i do want to see the one where you pre-define options beforehand"
 
 - 「[Fable 5.2] `choice`: one option of those listed; the answer is a probability per option.」
@@ -41,30 +23,60 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 - 「[Fable 5.2] `prompt`: words in, words out, with nothing to check the answer against.」
 - 「[Fable 5.2] `choice`, `noul`, `score`, `criteria` and `model` are ground's words. `prompt` is the user's.」
 
-## An answer decides what is asked next
+## What is asked first, and a noul
 
-"right, so you ask this one first given a screenshot, and once there is Error you do one more just to see what it thinks about affecting User Experience"
+「[Fable 5.2] Said of a noul I had drawn that asked whether a screenshot shows an error:」
 
-"because i can already predict that some ERROR will end up in CODE instead"
+"^ this one could be asked after the we already know its an error, instead it could ask like: This Error affects User Experience."
 
-"which can be fine"
+「[Fable 5.2] Said of the choice `SHOWS`:」
 
-- 「[Fable 5.2] An option of a choice names the block asked next, as a choice does in ground. `ERROR` is reached from `SHOWS` or through `CODE`, and the lines on the asset show which road.」
-
-## A noul
-
+"^ right, so you ask this one first given a screenshot, and once there is Error you do one more just to see what it thinks about affecting User Experience"
+"but instead of User Experience, you may also want to sample another idea, like: This Error is about Security"
+"That is why a Noul could be usefull, to quicly gauge scales on what it thinks of relations toi certain words, then you can also see if there is a meaningful difference between UX, UI/UX, User Experience, or more specific, like because we already know a lot about where errors originate from and they callchain. you could actually know systemside a lot about what it is actually relating to. because of timestamps, and deploys and the fact we have every conversation ever had with the llm you could presicely say that an error has to be this speciifc Error in the errors table before you have even sent the question to the fast classifier"
 "you are never asking for something precise from a noul, it's always a vague value judgement and that is where the value is"
-
 "the value is to have yet another signal so we can make that affect which errors we show first in a UI"
 
-"then you can also see if there is a meaningful difference between UX, UI/UX, User Experience,"
+- 「[Fable 5.2] An option of a choice names the block asked next, as a choice does in ground.」
+- 「[Fable 5.2] A noul's answer is one line on the asset: the statement as it stood, the model, the probability.」
 
-- 「[Fable 5.2] An idea is a block. The nouls inside it are wordings of that one idea, and compare with each other.」
-- 「[Fable 5.2] Security is another idea, in a block of its own. Ideas are not compared with each other.」
+"I say, to me this is still not incorporating what i said about Security being a different idea entirely"
 
-"you could presicely say that an error has to be this speciifc Error in the errors table before you have even sent the question to the fast classifier"
+- 「[Fable 5.2] An idea is a block. The nouls inside it are wordings of that one idea. Security is a block of its own.」
 
-- 「[Fable 5.2] What the system can know precisely is known before a model is asked, and is never a noul's job.」
+## CODE
+
+"and in your example, i want to see what happens when CODE happens, because i can already predict that some ERROR will end up in CODE instead which can be fine but it means you would want a CODE choice criteria going like this"
+"Code in what way?"
+"It's an Error Code"
+"Creative Live Coding"
+"Backend Code"
+"Data Science"
+"Infrastructure"
+"ASCII"
+"Bytecode, Assembly, Machine Code"
+"Other"
+
+- 「[Fable 5.2] `ERROR` is reached from `SHOWS`, or through `CODE` by its option for an error code, and the lines on the asset show which road.」
+
+## ix
+
+"its actually an ix block when you think about it."
+"Ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
+"i think its a nice all-catch abstraction for anything ingest."
+"but, i would not always want to expend resources on classifying all errors indiscriminately"
+"with a screenshot the story is entirely different, because it came from a real user experiencing it."
+
+- 「[Fable 5.2] `ix` holds what comes in. `media` is one thing that comes in; a webhook would stand beside it.」
+- 「[Fable 5.2] Declaring something under `ix` asks nothing. Only a question block costs a call.」
+
+## media
+
+"but you dont think this is weirdly defined?"
+"why not say media { ... instead of screenshot { ... ... "Screenshot""
+
+- 「[Fable 5.2] Inside `media`, a block is named after a line the node writes on every asset: `exif`, `quicktime`. A key and what it says, as they stand in that line, open what is asked.」
+- 「[Fable 5.2] Nothing names a kind. The only words for what a file is are the file's own.」
 
 ## The block
 
@@ -128,8 +140,8 @@ ix {
 }
 ```
 
-- 「[Fable 5.2] The user's: the `ERROR` option of `SHOWS`, the question and options of `CODE`, the nouls, the photograph prompt.」
-- 「[Fable 5.2] Placeholders of mine: the other five options of `SHOWS`, and every short name in capitals except `ERROR`.」
+- 「[Fable 5.2] The user's: error as an option of `SHOWS`, the question and options of `CODE`, the nouls on User Experience and on Security, the photograph prompt.」
+- 「[Fable 5.2] Mine: the question of `SHOWS` and its other five options, the description beside its `ERROR`, the two nouls worded with UX and UI/UX, and every short name in capitals except `ERROR`.」
 
 ## What an answer leaves
 
