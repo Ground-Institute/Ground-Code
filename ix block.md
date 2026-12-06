@@ -1,6 +1,6 @@
 Date: 2026-12-06
 Status: a design, nothing of it is built
-Relates to: [[Clef]], [[ADR-058-Media-Assets]], [[RFC A node states its own name]]
+Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its own name]]
 
 ## Policy, not the repository
 
