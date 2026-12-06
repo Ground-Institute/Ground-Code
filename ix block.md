@@ -24,7 +24,14 @@ prompt = "Describe what is in this picture in three sentences. Name the app if i
 [[files.ask]]
 prompt = "What do you see? Describe this photograph"
 ```
-「[Fable 5.2] Not `am.toml`. That is a file on the box and it only changes with a deploy, which is the same problem as a Go constant. QNTX already keeps one kind of thing outside the repo and outside that file: a plugin's record on the node (ADR-002). Policy for media assets would be held the same way: a record on the node, attested, so each version of the policy says who set it and when.」
+	"no, not as am.toml"
+
+「[Fable 5.2] Not `am.toml`. That is a file on the box and it only changes with a deploy, which is the same problem as a Go constant.
+
+QNTX already keeps one kind of thing outside the repo and outside that file: a plugin's record on the node (ADR-002). It is written at runtime through an element and a sigil, and it takes effect without a deploy. Policy for media assets would be held the same way:
+
+- **Where it lives:** a record on the node, attested, so each version of the policy says who set it and when.」
+	"also not as attestations"
 	"as ground .pbt, like how we do for other QNTX software"
 
 ## A fast classifier
