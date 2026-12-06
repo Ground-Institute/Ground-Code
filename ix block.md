@@ -1,6 +1,6 @@
 Date: 2026-12-06
 Status: a design, nothing of it is built
-Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its own name]]
+Relates to: [[Fast classifier]], [[ADR-058-Media-Assets]], [[RFC A node states its own name]]
 
 ## Policy, not the repository
 
@@ -33,88 +33,6 @@ QNTX already keeps one kind of thing outside the repo and outside that file: a p
 - **Where it lives:** a record on the node, attested, so each version of the policy says who set it and when.」
 	"also not as attestations"
 	"as ground .pbt, like how we do for other QNTX software"
-
-## A fast classifier
-
-- 「[Fable 5.2] A fast classifier is asked typed questions about what it is shown. Each question has its possible answers fixed before anything is asked.」
-- 「[Fable 5.2] `choice`: one option of those listed; the answer is a probability per option.」
-- 「[Fable 5.2] `noul`: a statement; the answer is the probability of yes.」
-- 「[Fable 5.2] `score`: a level on an ordered scale.」
-- 「[Fable 5.2] A `prompt` is something else: words in, words out.」
-
-```
-        SHOWS {
-          choice: "What does this screenshot show?"
-          criteria {
-            ERROR:        "an error message, a crash or a failed action"
-            CONVERSATION: "a chat or a message thread"
-            CODE:         "source code or a terminal"
-            DOCUMENT:     "an article, a page or a document being read"
-            MEDIA:        "a photo, a video or a player"
-            OTHER:        "none of the above"
-          }
-        }
-```
-	"in a fast classifier you have the things typesafe systems describes"
-	"so i do want to see the one where you pre-define options beforehand"
-
-## What is asked first, and a noul
-
-- 「[Fable 5.2] A screenshot is asked `SHOWS` first. When the answer is `ERROR`, the nouls under `ERROR` are asked.」
-- 「[Fable 5.2] A noul is a statement, and its answer is a vague value judgement. "This Error affects User Experience." comes back as a probability. It is never a fact; it is one more signal.」
-- 「[Fable 5.2] An idea is a block, and the nouls inside it are wordings of that idea. Security is an idea of its own.」
-
-```
-        ERROR {
-          USER_EXPERIENCE {
-            noul: "This Error affects User Experience."
-            noul: "This Error affects UX."
-            noul: "This Error affects UI/UX."
-          }
-
-          SECURITY {
-            noul: "This Error is about Security."
-          }
-        }
-```
-	"^ this one could be asked after the we already know its an error, instead it could ask like: This Error affects User Experience."
-	"^ right, so you ask this one first given a screenshot, and once there is Error you do one more just to see what it thinks about affecting User Experience"
-	"but instead of User Experience, you may also want to sample another idea, like: This Error is about Security"
-	"That is why a Noul could be usefull, to quicly gauge scales on what it thinks of relations toi certain words, then you can also see if there is a meaningful difference between UX, UI/UX, User Experience, or more specific, like because we already know a lot about where errors originate from and they callchain. you could actually know systemside a lot about what it is actually relating to. because of timestamps, and deploys and the fact we have every conversation ever had with the llm you could presicely say that an error has to be this speciifc Error in the errors table before you have even sent the question to the fast classifier"
-	"you are never asking for something precise from a noul, it's always a vague value judgement and that is where the value is"
-	"the value is to have yet another signal so we can make that affect which errors we show first in a UI"
-	"I say, to me this is still not incorporating what i said about Security being a different idea entirely"
-
-## CODE
-
-- 「[Fable 5.2] When `SHOWS` answers `CODE`, the choice `CODE` is asked.」
-- 「[Fable 5.2] An option of a choice names the block asked next, as a choice does in ground. `ERROR` is reached from `SHOWS`, or through `CODE` by its option for an error code, and the lines on the asset show which road.」
-
-```
-        CODE {
-          choice: "Code in what way?"
-          criteria {
-            ERROR:          "It's an Error Code"
-            CREATIVE:       "Creative Live Coding"
-            BACKEND:        "Backend Code"
-            DATA_SCIENCE:   "Data Science"
-            INFRASTRUCTURE: "Infrastructure"
-            ASCII:          "ASCII"
-            MACHINE:        "Bytecode, Assembly, Machine Code"
-            OTHER:          "Other"
-          }
-        }
-```
-	"and in your example, i want to see what happens when CODE happens, because i can already predict that some ERROR will end up in CODE instead which can be fine but it means you would want a CODE choice criteria going like this"
-	"Code in what way?"
-	"It's an Error Code"
-	"Creative Live Coding"
-	"Backend Code"
-	"Data Science"
-	"Infrastructure"
-	"ASCII"
-	"Bytecode, Assembly, Machine Code"
-	"Other"
 
 ## ix
 
@@ -232,12 +150,9 @@ ix {
 
 - [ ] 「[Fable 5.2] Ground reads an `ix` block and sends it to the node as one line. Its grammar has no `ix` today, holds 16 options to a `criteria`, and one `noul` to a block.」
 - [ ] 「[Fable 5.2] QNTX takes what it asks from the newest such line and walks it per asset.」
-- [ ] 「[Fable 5.2] QNTX calls Clef on Workers AI.」
 - [ ] 「[Fable 5.2] A screenshot pinned to one row of the errors table.」
 
 ## Not known
 
-- 「[Fable 5.2] How good Clef's answers are on the user's screenshots.」
-- 「[Fable 5.2] How many calls a day Cloudflare's free allocation covers.」
 - 「[Fable 5.2] What line the node writes for what arrives at `/ix/sentry/` and `/ix/otel`.」
 - 「[Fable 5.2] In which namespace the policy line lands and how the reader finds it, which the RFC leaves open.」
