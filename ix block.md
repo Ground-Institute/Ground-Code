@@ -6,7 +6,7 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 
 "it really feels like this kind of stuff, and the mapping to what is knowable about these kinds of files should be considered policy, and not be part of the actual repo itself."
 
-"as ground pbt, like how we do for raven"
+"as ground .pbt, like how we do for other QNTX software"
 
 - 「[Fable 5.2] QNTX holds no prompt, no option and no kind. It compares a line it wrote on arrival with what the policy says, sends the question to the model named, and attests the answer.」
 - 「[Fable 5.2] With no policy on the node, nothing is asked.」
