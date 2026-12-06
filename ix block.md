@@ -13,7 +13,7 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 
 ## ix
 
-"its actually an ix block in a sense"
+"its actually an ix block when you think about it."
 
 "like, ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
 
