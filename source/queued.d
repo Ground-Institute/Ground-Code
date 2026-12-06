@@ -30,18 +30,18 @@ enum QUEUED_FROM_SQL = "WITH v AS MATERIALIZED (SELECT json_extract(attributes, 
     ~ "WHERE json_extract(line, '$.attachment.type') = 'queued_command' "
     ~ "AND json_extract(line, '$.attachment.origin.kind') = 'human' ORDER BY e\0";
 
-// Every prompt a session typed, read from both the hook that saw it and the
-// transcript that held it when no hook did; bound to ?1, the session's context.
+// 「[Opus 5.5] Every prompt a session typed, read from both the hook that saw it and the」
+// 「[Opus 5.5] transcript that held it when no hook did; bound to ?1, the session's context.」
 enum PROMPTS_OF = "json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') "
     ~ "AND json_extract(contexts, '$[0]') = ?1";
 
 // "i dont want to come back, and find out i missed something"
-// Newest said first. A prompt is read out of the transcript when its line is
-// walked, which can be long after it was typed: a session's lines waited two
-// days behind a locked store (2026-12-03 to 2026-12-05), and by rowid what was
-// stored last read as said last. A hook's stamp is to the second and the
-// transcript's to the millisecond; within one second the hook's, written after
-// the words were typed, sorts later ('Z' after '.').
+// 「[Opus 5.5] Newest said first. A prompt is read out of the transcript when its line is」
+// 「[Opus 5.5] walked, which can be long after it was typed: a session's lines waited two」
+// 「[Opus 5.5] days behind a locked store (2026-12-03 to 2026-12-05), and by rowid what was」
+// 「[Opus 5.5] stored last read as said last. A hook's stamp is to the second and the」
+// 「[Opus 5.5] transcript's to the millisecond; within one second the hook's, written after」
+// 「[Opus 5.5] the words were typed, sorts later ('Z' after '.').」
 enum SAID_ORDER = "timestamp DESC, rowid DESC";
 
 import transcript : Derived, refused;
@@ -89,7 +89,7 @@ Derived queuedFrom(sqlite3* db, const(char)[] path, long from, const(char)[] ses
             d = refused(db, "a typed prompt was not stored");
             break;
         }
-        // Written, or ignored because its id was taken: only the store can say which.
+        // 「[Opus 5.5] Written, or ignored because its id was taken: only the store can say which.」
         if (alreadyStored(db, ctx.slice(), prompt, stamp) != 1) {
             d.ok = false;
             d.why = "a typed prompt's id was taken by another row, so it was not stored";
@@ -108,10 +108,10 @@ enum ALREADY_STORED_SQL = "SELECT 1 FROM attestations WHERE "
     ~ "json_extract(attributes, '$.prompt') = ?2 AND timestamp = ?3 LIMIT 1\0";
 
 // The same bytes are read again every time the transcript is walked, and a
-// window counting the last three messages would read one prompt as three. Asked
-// by when it was said too: the same words typed again later are said again, and
-// 259 times a session's repeat was dropped as already stored (2026-12-05).
-// 1 stored, 0 not, -1 the store could not be asked: an unasked question read as
+// 「[Opus 5.5] window counting the last three messages would read one prompt as three. Asked」
+// 「[Opus 5.5] by when it was said too: the same words typed again later are said again, and」
+// 「[Opus 5.5] 259 times a session's repeat was dropped as already stored (2026-12-05).」
+// 「[Opus 5.5] 1 stored, 0 not, -1 the store could not be asked: an unasked question read as」
 // "stored" was a prompt dropped.
 private int alreadyStored(sqlite3* db, const(char)[] ctx, const(char)[] prompt,
                           const(char)[] stamp) {
@@ -140,8 +140,8 @@ private int alreadyStored(sqlite3* db, const(char)[] ctx, const(char)[] prompt,
 
 // The pid is zero because no hook process produced this. Nothing forked, and
 // naming one would be a claim about an invocation that never happened.
-// A JSON string's inside, every control character escaped: the store takes no
-// raw newline in one, and every prompt typed on more than one line was refused.
+// 「[Opus 5.5] A JSON string's inside, every control character escaped: the store takes no」
+// 「[Opus 5.5] raw newline in one, and every prompt typed on more than one line was refused.」
 ptrdiff_t jsonStringInto(const(char)[] s, char[] dst) {
     import core.stdc.string : memcpy;
     enum hex = "0123456789abcdef";
@@ -181,8 +181,8 @@ private bool attestPrompt(sqlite3* db, const(char)[] cwd, const(char)[] sessionI
     import core.stdc.stdlib : malloc, free;
     import core.stdc.string : memcpy;
 
-    // Escaped, a byte is at most six. A fixed 16 KB escape, and a 4 KB payload
-    // after it, cut every longer prompt into JSON the store would not take.
+    // 「[Opus 5.5] Escaped, a byte is at most six. A fixed 16 KB escape, and a 4 KB payload」
+    // 「[Opus 5.5] after it, cut every longer prompt into JSON the store would not take.」
     enum head = `{"prompt":"`;
     enum tail = `"}`;
     auto cap = head.length + prompt.length * 6 + tail.length;
@@ -195,10 +195,10 @@ private bool attestPrompt(sqlite3* db, const(char)[] cwd, const(char)[] sessionI
     auto at = head.length + cast(size_t) n;
     memcpy(buf + at, tail.ptr, tail.length);
 
-    // The id names the session and the line: a resumed session's transcript
-    // carries the lines it was resumed from, the same stamp under another
-    // session, and a subagent's lines carry only the line's stamp, three prompts
-    // to a millisecond. An id of the stamp alone kept one and ignored the rest.
+    // 「[Opus 5.5] The id names the session and the line: a resumed session's transcript」
+    // 「[Opus 5.5] carries the lines it was resumed from, the same stamp under another」
+    // 「[Opus 5.5] session, and a subagent's lines carry only the line's stamp, three prompts」
+    // 「[Opus 5.5] to a millisecond. An id of the stamp alone kept one and ignored the rest.」
     __gshared ZBuf tag;
     tag.reset();
     tag.put(sessionId);
