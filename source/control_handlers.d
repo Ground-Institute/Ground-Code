@@ -112,7 +112,7 @@ CheckResult commitNotRequested(const(char)[] cwd, const(char)[] input) {
     enum lastCommitSql = "SELECT timestamp FROM attestations WHERE json_extract(predicates, '$[0]') = 'GroundedPostToolUse' AND json_extract(contexts, '$[0]') = ?1 AND json_extract(attributes, '$.control') = 'commit-push-reminder' ORDER BY timestamp DESC, rowid DESC LIMIT 1\0";
 
     sqlite3_stmt* commitStmt;
-    // When the last commit ran; before any, the start of time.
+    // 「[Opus 5.5] When the last commit ran; before any, the start of time.」
     __gshared char[40] lastCommitAt = 0;
     size_t lastCommitLen = 0;
     if (sqlite3_prepare_v2(db, lastCommitSql.ptr, -1, &commitStmt, null) == SQLITE_OK) {
@@ -156,7 +156,7 @@ CheckResult commitNotRequested(const(char)[] cwd, const(char)[] input) {
         sqlite3_finalize(userStmt);
     }
 
-    // Standing approval. Deliberately ignores the last commit: the whole point
+    // 「[Opus 5.5] Standing approval. Deliberately ignores the last commit: the whole point」
     // is that a bare "commit" is not spent by the first commit it authorises.
     // Only the single newest prompt counts — the moment the user says anything
     // else, the standing approval is over and the window rules apply again.
