@@ -59,8 +59,8 @@ bool gatesOff(const(char)[] sessionId) {
     ctx.put("session:");
     ctx.put(sessionId);
 
-    // Only prompts that are the words alone can decide, so only those are read,
-    // the latest said first (queued.d).
+    // 「[Opus 5.5] Only prompts that are the words alone can decide, so only those are read,」
+    // 「[Opus 5.5] the latest said first (queued.d).」
     import queued : PROMPTS_OF, SAID_ORDER;
     enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations "
         ~ "WHERE " ~ PROMPTS_OF ~ " "
