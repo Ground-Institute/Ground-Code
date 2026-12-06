@@ -51,7 +51,7 @@ bool keyOf(const(char)[] did, ref ubyte[32] key) nothrow @nogc {
     // 34 bytes: 0xed 0x01, then the key.
     foreach (b; bytes[0 .. 6]) if (b != 0) return false;
     if (bytes[6] != 0xed || bytes[7] != 0x01) return false;
-    key[] = bytes[8 .. 40];
+    foreach (i; 0 .. 32) key[i] = bytes[8 + i];
     return true;
 }
 
@@ -132,8 +132,8 @@ const(char)[] unsigned(const(char)[] card, char[] dest) nothrow @nogc {
     else if (to < card.length && card[to] == ',') to++;
     const n = from + (card.length - to);
     if (n > dest.length) return null;
-    dest[0 .. from] = card[0 .. from];
-    dest[from .. n] = card[to .. $];
+    foreach (i; 0 .. from) dest[i] = card[i];
+    foreach (i; to .. card.length) dest[from + i - to] = card[i];
     return dest[0 .. n];
 }
 
@@ -183,7 +183,7 @@ void readCard(const(char)[] card, ref Said said) {
         if (protected_.length == 0 || b64urlDecode(str(jsonField(s, "signature")), sig[]) != 64) continue;
         __gshared char[1 << 17] over;
         if (protected_.length + 1 >= over.length) continue;
-        over[0 .. protected_.length] = protected_[];
+        foreach (k, c; protected_) over[k] = c;
         over[protected_.length] = '.';
         const enc = b64urlEncode(cast(const(ubyte)[]) signedOver, over[protected_.length + 1 .. $]);
         if (enc < 0) { said.why.put("the card is longer than ground reads"); return; }

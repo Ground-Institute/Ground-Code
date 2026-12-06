@@ -21,8 +21,7 @@ unittest {
     bool done;
     for (size_t i = 0; i < card.length; i++) {
         if (!done && i + 10 <= card.length && card[i .. i + 10] == `"name":"l"`) {
-            changed[n .. n + 10] = `"name":"K"`;
-            n += 10;
+            foreach (c; `"name":"K"`) changed[n++] = c;
             i += 9;
             done = true;
             continue;
