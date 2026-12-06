@@ -4,7 +4,8 @@
 # 「[Opus 5.5] ground's five binaries for x86_64 Linux, each static, built in Alpine against musl:」
 # 「[Opus 5.5] none asks a dynamic loader or names /nix/store, so they start on any x86_64 Linux.」
 # 「[Opus 5.5] Alpine ships no static json-c, protobuf or abseil, so those three are built here, at」
-# 「[Opus 5.5] the versions Alpine built its static libphonenumber against. Run in alpine:3.22,」
+# 「[Opus 5.5] the versions Alpine built its static libphonenumber against; and libgit2, whose static」
+# 「[Opus 5.5] archive asks for an llhttp Alpine has no archive of. Run in alpine:3.22,」
 # 「[Opus 5.5] from the tree:  release/linux v0.21.0   writes ground-x86_64-linux.tar.gz」
 set -eu
 tag=${1:?release/linux <tag>}
@@ -15,7 +16,7 @@ apk add --no-cache make gcc g++ musl-dev binutils pkgconf cmake patch curl git p
   curl-dev curl-static openssl-dev openssl-libs-static nghttp2-static nghttp3-static ngtcp2-static \
   zlib-static zstd-static brotli-static xz-static libpsl-static libidn2-static libunistring-static \
   libsodium-dev libsodium-static sqlite-dev sqlite-static \
-  libgit2-dev libgit2-static libssh2-static pcre2-static llhttp-dev http-parser-dev \
+  libgit2-dev libssh2-dev libssh2-static pcre2-static \
   libphonenumber-dev libphonenumber-static icu-dev icu-static boost-dev >/dev/null
 
 # 「[Opus 5.5] libmcp's validator asks rustc 1.89; Alpine 3.22's is 1.87.」
@@ -27,13 +28,15 @@ export PATH="$HOME/.cargo/bin:$PATH"
 ABSL=20240722.1
 PROTOBUF=29.4
 JSONC=0.18
+# 「[Opus 5.5] Alpine 3.22's own, with the HTTP parser it bundles in place of llhttp.」
+LIBGIT2=1.9.0
 deps=/opt/static
 work=/tmp/release
 mkdir -p "$work" "$deps"
 cd "$work"
 
 # 「[Opus 5.5] Built once for these versions: a cache restores /opt/static whole, with its stamp.」
-stamp="$ABSL $PROTOBUF $JSONC"
+stamp="$ABSL $PROTOBUF $JSONC $LIBGIT2"
 if [ "$(cat "$deps/stamp" 2>/dev/null)" != "$stamp" ]; then
   curl -fsSL "https://github.com/abseil/abseil-cpp/archive/refs/tags/$ABSL.tar.gz" | tar xz
   cmake -S "abseil-cpp-$ABSL" -B absl -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
@@ -52,6 +55,13 @@ if [ "$(cat "$deps/stamp" 2>/dev/null)" != "$stamp" ]; then
   cmake -S "json-c-$JSONC" -B jc -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
     -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DDISABLE_EXTRA_LIBS=ON >/dev/null
   cmake --build jc -j"$(nproc)" --target install >/dev/null
+
+  # 「[Opus 5.5] SSH and HTTPS stay: ground fetches with git_remote_fetch, by the agent's key.」
+  curl -fsSL "https://github.com/libgit2/libgit2/archive/refs/tags/v$LIBGIT2.tar.gz" | tar xz
+  cmake -S "libgit2-$LIBGIT2" -B lg -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_HTTP_PARSER=builtin \
+    -DUSE_SSH=libssh2 -DUSE_HTTPS=OpenSSL -DREGEX_BACKEND=builtin -DUSE_GSSAPI=OFF >/dev/null
+  cmake --build lg -j"$(nproc)" --target install >/dev/null
   echo "$stamp" > "$deps/stamp"
 fi
 
