@@ -110,10 +110,10 @@ unittest {
 }
 
 // "i dont want to come back, and find out i missed something"
-// A prompt is read out of the transcript when its line is walked, which can be
-// long after it was typed: a session's lines waited two days behind a locked
-// store (2026-12-03 to 2026-12-05). Stored late, it is not said late. Every
-// window over what a person said reads it in the order it was said.
+// 「[Opus 5.5] A prompt is read out of the transcript when its line is walked, which can be」
+// 「[Opus 5.5] long after it was typed: a session's lines waited two days behind a locked」
+// 「[Opus 5.5] store (2026-12-03 to 2026-12-05). Stored late, it is not said late. Every」
+// 「[Opus 5.5] window over what a person said reads it in the order it was said.」
 
 import queued : PROMPTS_OF, SAID_ORDER;
 
@@ -121,7 +121,7 @@ unittest {
     import db : sqlite3_exec, attestEventAt, sqlite3_column_text;
     auto db = memDb();
     attestEventAt(db, "UserPromptSubmit", "/tmp", "sess-o", `{"prompt":"fix the doc"}`, "2026-12-03T13:05:00Z", 11);
-    // Typed before it, kept after it.
+    // 「[Opus 5.5] Typed before it, kept after it.」
     attestEventAt(db, "QueuedPromptSubmit", "/tmp", "sess-o", `{"prompt":"commit"}`, "2026-12-03T13:03:35.513Z", 0);
 
     enum newest = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE "
@@ -136,8 +136,8 @@ unittest {
     assert(t[0 .. n] == "fix the doc", "the newest said, not the newest stored");
     sqlite3_finalize(s);
 
-    // Within one second, a stamp without its fraction is the later of the two:
-    // the hook stamps when it ran, after the words were typed.
+    // 「[Opus 5.5] Within one second, a stamp without its fraction is the later of the two:」
+    // 「[Opus 5.5] the hook stamps when it ran, after the words were typed.」
     attestEventAt(db, "UserPromptSubmit", "/tmp", "sess-o2", `{"prompt":"later"}`, "2026-12-03T13:03:35Z", 12);
     attestEventAt(db, "QueuedPromptSubmit", "/tmp", "sess-o2", `{"prompt":"earlier"}`, "2026-12-03T13:03:35.100Z", 0);
     assert(sqlite3_prepare_v2(db, newest.ptr, -1, &s, null) == SQLITE_OK);
@@ -151,7 +151,7 @@ unittest {
 }
 
 unittest {
-    // The gates read through it: a `gates off` said before `gates on`, stored after it, is not the latest word.
+    // 「[Opus 5.5] The gates read through it: a `gates off` said before `gates on`, stored after it, is not the latest word.」
     import db : openDb, attestEventAt;
     import gates : gatesOff;
     auto db = openDb();
@@ -163,8 +163,8 @@ unittest {
 }
 
 unittest {
-    // The store takes no raw newline in a JSON string, and every prompt typed on
-    // more than one line was refused as a payload that is not JSON.
+    // 「[Opus 5.5] The store takes no raw newline in a JSON string, and every prompt typed on」
+    // 「[Opus 5.5] more than one line was refused as a payload that is not JSON.」
     auto db = memDb();
     enum multi = `{"attachment":{"type":"queued_command","prompt":"first line\nsecond\tthird \"quoted\" back\\slash\u0001","origin":{"kind":"human"},"timestamp":"2026-12-03T13:05:47.314Z"},"type":"attachment"}` ~ "\n";
     assert(keepLines(db, "/t/multi.jsonl", "sess-m", multi, 0).ok);
@@ -178,9 +178,9 @@ unittest {
 }
 
 unittest {
-    // A resumed session's transcript carries the lines it was resumed from, each
-    // under the new session. The row's id named only the stamp, so the second
-    // session's prompt was ignored as already there, and counted as added.
+    // 「[Opus 5.5] A resumed session's transcript carries the lines it was resumed from, each」
+    // 「[Opus 5.5] under the new session. The row's id named only the stamp, so the second」
+    // 「[Opus 5.5] session's prompt was ignored as already there, and counted as added.」
     auto db = memDb();
     enum said = `{"attachment":{"type":"queued_command","prompt":"do you get me ?","origin":{"kind":"human"},"timestamp":"2026-12-03T13:03:35.513Z"},"type":"attachment"}` ~ "\n";
     assert(keepLines(db, "/t/first.jsonl", "sess-first", said, 0).ok);
@@ -194,8 +194,8 @@ unittest {
 }
 
 unittest {
-    // The same words typed again later are said again, and three prompts can be
-    // written in one millisecond (a subagent's lines carry only the line's stamp).
+    // 「[Opus 5.5] The same words typed again later are said again, and three prompts can be」
+    // 「[Opus 5.5] written in one millisecond (a subagent's lines carry only the line's stamp).」
     auto db = memDb();
     enum lines =
           `{"attachment":{"type":"queued_command","prompt":"oh","origin":{"kind":"human"},"timestamp":"2026-11-07T20:45:54.565Z"},"type":"attachment"}` ~ "\n"
