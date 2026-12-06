@@ -95,14 +95,16 @@ links="$links -L-lstdc++ -L-lm -L--end-group"
 
 out=ground-x86_64-linux
 mkdir -p "$out"
+# 「[Opus 5.5] ldc writes each object file beside its binary unless told where; they go to $work.」
+obj="-od=$work/obj"
 # 「[Opus 5.5] ground as dub builds it in production: every module but the tests and parity's.」
 sources=$(find source -name '*.d' | grep -v -e '^source/[^/]*_test\.d$' -e '^source/parity\.d$' -e '^source/shipped\.d$' | sort)
-ldc2 -betterC --lowmem -O -release -boundscheck=off -d-version=Floor -J=. -I=source -static \
+ldc2 -betterC --lowmem -O -release -boundscheck=off -d-version=Floor -J=. -I=source -static $obj \
   -of="$out/ground" $sources $links
 for b in ground_hook ground_sky ground_drive; do
-  ldc2 -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -i -static -of="$out/$b" "bin/$b.d" $links
+  ldc2 -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -i -static $obj -of="$out/$b" "bin/$b.d" $links
 done
-ldc2 --lowmem -release -d-version=Floor -J=. -I=source -i -static -of="$out/ground_code" bin/ground_code.d $links
+ldc2 --lowmem -release -d-version=Floor -J=. -I=source -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
 
 # 「[Opus 5.5] A file in a release is not a release: one that asks a loader, or names the store, fails here.」
 for b in ground ground_hook ground_sky ground_drive ground_code; do
