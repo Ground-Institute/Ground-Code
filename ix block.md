@@ -4,15 +4,46 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 
 ## Policy, not the repository
 
-「[Fable 5.2] I had written two prompts into QNTX's source, one for a screenshot and one for a photograph, with the EXIF rule that tells them apart.」
+「[Fable 5.2] In `server/files_reading.go`:」
+```
+        screenshotAsks = "Describe what is in this picture in three sentences. Name the app if it is a screenshot and you can tell."
+        // "What do you see? Describe this photograph"
+        // photographAsks is what the reader is asked of every other picture.
+        photographAsks = "What do you see? Describe this photograph"
+        // "well, it makes sense to give a smaller jpeg to gaze always right?"
+        // readSize is the long side, in pixels, of the JPEG the reader is given.
+```
 	"it really feels like this kind of stuff, and the mapping to what is knowable about these kinds of files should be considered policy, and not be part of the actual repo itself."
 
-「[Fable 5.2] I proposed the node's `am.toml` for it, and then attestations written by hand.」
+「[Fable 5.2] The shape I'd build is a list of rules the node reads.」
+```toml
+[[files.ask]]
+when_exif = { "IFD/ImageDescription" = "Screenshot" }
+prompt = "Describe what is in this picture in three sentences. Name the app if it is a screenshot and you can tell."
+
+[[files.ask]]
+prompt = "What do you see? Describe this photograph"
+```
+「[Fable 5.2] Not `am.toml`. That is a file on the box and it only changes with a deploy, which is the same problem as a Go constant. QNTX already keeps one kind of thing outside the repo and outside that file: a plugin's record on the node (ADR-002). Policy for media assets would be held the same way: a record on the node, attested, so each version of the policy says who set it and when.」
 	"as ground .pbt, like how we do for other QNTX software"
 
 ## A fast classifier
 
-「[Fable 5.2] I drew a block in which `DESCRIBED`, a prompt, and `SHOWS`, a choice, stood beside each other as the same kind of thing, each with a model.」
+「[Fable 5.2] I drew:」
+```
+    DESCRIBED {
+      model:  "gaze"
+      prompt: "Describe what is in this picture in three sentences. Name the app if you can tell."
+    }
+
+    SHOWS {
+      model:  "@cf/cloudflare/clef"
+      choice: "What does this screenshot show?"
+      criteria {
+        ERROR: "an error message, a crash or a failed action"
+      }
+    }
+```
 	"your pbt suggestion is better but is still not taking into account that a fast classifier is different from a normal prompt"
 	"in a fast classifier you have the things typesafe systems describes"
 	"so i do want to see the one where you pre-define options beforehand"
@@ -62,7 +93,22 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 
 ## CODE
 
-「[Fable 5.2] I drew `SHOWS`, and under it `ERROR` with an idea to a block.」
+「[Fable 5.2] I drew:」
+```
+      ERROR {
+        model: "@cf/cloudflare/clef"
+
+        USER_EXPERIENCE {
+          noul: "This Error affects User Experience."
+          noul: "This Error affects UX."
+          noul: "This Error affects UI/UX."
+        }
+
+        SECURITY {
+          noul: "This Error is about Security."
+        }
+      }
+```
 	"and in your example, i want to see what happens when CODE happens, because i can already predict that some ERROR will end up in CODE instead which can be fine but it means you would want a CODE choice criteria going like this"
 	"Code in what way?"
 	"It's an Error Code"
@@ -76,10 +122,11 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 
 ## ix
 
-「[Fable 5.2] I had said that what was asked for is a tree of fixed questions, where an answer decides the next question and every answer is kept.」
+「[Fable 5.2] No. What you're asking for is small and well-defined: a tree of fixed questions, where an answer decides the next question and every answer is kept.」
 	"its actually an ix block when you think about it."
 
-「[Fable 5.2] I drew `ix { screenshot { … } }` and said the `ERROR` ideas could be asked of a screenshot with a picture, or of an error that arrives at `/ix/sentry/` with its text.」
+「[Fable 5.2] So "an ix block in a sense" would be a new block in a `.pbt` that says: for what comes in and states this about itself, ask these, and attest the answers.」
+「[Fable 5.2] The questions don't care what arrived. The `ERROR` ideas can be asked of a screenshot with a picture, or of an error with its text as the `state`.」
 	"Ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
 	"i think its a nice all-catch abstraction for anything ingest."
 	"but, i would not always want to expend resources on classifying all errors indiscriminately"
