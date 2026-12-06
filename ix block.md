@@ -87,21 +87,23 @@ QNTX already keeps one kind of thing outside the repo and outside that file: a p
 
 ## CODE
 
-「[Fable 5.2] I drew:」
+- 「[Fable 5.2] When `SHOWS` answers `CODE`, the choice `CODE` is asked.」
+- 「[Fable 5.2] An option of a choice names the block asked next, as a choice does in ground. `ERROR` is reached from `SHOWS`, or through `CODE` by its option for an error code, and the lines on the asset show which road.」
+
 ```
-      ERROR {
-        model: "@cf/cloudflare/clef"
-
-        USER_EXPERIENCE {
-          noul: "This Error affects User Experience."
-          noul: "This Error affects UX."
-          noul: "This Error affects UI/UX."
+        CODE {
+          choice: "Code in what way?"
+          criteria {
+            ERROR:          "It's an Error Code"
+            CREATIVE:       "Creative Live Coding"
+            BACKEND:        "Backend Code"
+            DATA_SCIENCE:   "Data Science"
+            INFRASTRUCTURE: "Infrastructure"
+            ASCII:          "ASCII"
+            MACHINE:        "Bytecode, Assembly, Machine Code"
+            OTHER:          "Other"
+          }
         }
-
-        SECURITY {
-          noul: "This Error is about Security."
-        }
-      }
 ```
 	"and in your example, i want to see what happens when CODE happens, because i can already predict that some ERROR will end up in CODE instead which can be fine but it means you would want a CODE choice criteria going like this"
 	"Code in what way?"
@@ -116,11 +118,18 @@ QNTX already keeps one kind of thing outside the repo and outside that file: a p
 
 ## ix
 
-「[Fable 5.2] No. What you're asking for is small and well-defined: a tree of fixed questions, where an answer decides the next question and every answer is kept.」
-	"its actually an ix block when you think about it."
+- 「[Fable 5.2] `ix` holds what comes in. `media` is one thing that comes in; a webhook would stand beside it.」
+- 「[Fable 5.2] Declaring something under `ix` asks nothing. Only a question block costs a call.」
 
-「[Fable 5.2] So "an ix block in a sense" would be a new block in a `.pbt` that says: for what comes in and states this about itself, ask these, and attest the answers.」
-「[Fable 5.2] The questions don't care what arrived. The `ERROR` ideas can be asked of a screenshot with a picture, or of an error with its text as the `state`.」
+```
+ix {
+
+  media {
+    …
+  }
+}
+```
+	"its actually an ix block when you think about it."
 	"Ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
 	"i think its a nice all-catch abstraction for anything ingest."
 	"but, i would not always want to expend resources on classifying all errors indiscriminately"
@@ -128,24 +137,20 @@ QNTX already keeps one kind of thing outside the repo and outside that file: a p
 
 ## media
 
-「[Fable 5.2] I drew:」
+- 「[Fable 5.2] Inside `media`, a block is named after a line the node writes on every asset: `exif`, `quicktime`. A key and what it says, as they stand in that line, open what is asked.」
+- 「[Fable 5.2] Nothing names a kind. The only words for what a file is are the file's own.」
+
 ```
-  screenshot {
+  media {
     exif {
-      "IFD/ImageDescription": "Screenshot"
+      "IFD/ImageDescription": "Screenshot" {
+        …
+      }
     }
+  }
 ```
 	"but you dont think this is weirdly defined?"
 	"why not say media { ... instead of screenshot { ... ... "Screenshot""
-
-## What follows from it
-
-- 「[Fable 5.2] QNTX holds no prompt, no option and no kind. With no policy on the node, nothing is asked.」
-- 「[Fable 5.2] `choice`, `noul`, `score`, `criteria` and `model` are ground's words. `prompt` is the user's.」
-- 「[Fable 5.2] An option of a choice names the block asked next, as a choice does in ground.」
-- 「[Fable 5.2] An idea is a block, and the nouls inside it are wordings of that one idea.」
-- 「[Fable 5.2] `ix` holds what comes in, and `media` is one thing that comes in. Declaring something there asks nothing; only a question block costs a call.」
-- 「[Fable 5.2] Inside `media`, a block is named after a line the node writes on every asset: `exif`, `quicktime`. A key and what it says, as they stand in that line, open what is asked.」
 
 ## The block
 
