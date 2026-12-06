@@ -22,6 +22,14 @@ for b in ground ground_hook ground_sky ground_drive ground_code; do
     fi
   done
 done
+# 「[Opus 5.5] The release holds the five and nothing else: no object file a user has no use for.」
+for f in "$dir"/* "$dir"/.[!.]*; do
+  [ -e "$f" ] || continue
+  case "${f##*/}" in
+    ground|ground_hook|ground_sky|ground_drive|ground_code) ;;
+    *) fail "the release holds ${f##*/}, which is not one of the five" ;;
+  esac
+done
 
 mkdir -p /tmp/stranger/work
 cd /tmp/stranger/work
