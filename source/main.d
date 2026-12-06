@@ -34,6 +34,10 @@ extern (C) int main(int argc, const(char)** argv) {
             import administers : handleLaye;
             return handleLaye(argc, argv);
         }
+        if (cmd == "node") {
+            import nodename : handleNode;
+            return handleNode(argc, argv);
+        }
         if (cmd == "say") {
             import say : handleSay;
             return handleSay(argc, argv);
