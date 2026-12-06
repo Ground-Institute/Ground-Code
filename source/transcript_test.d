@@ -376,3 +376,134 @@ unittest {
     rmdir(at(""));
     sqlite3_close(db);
 }
+
+// "i dont want to come back, and find out i missed something"
+// 「[Opus 5.5] A line and what it says are kept together or not at all. The typed prompts and」
+// 「[Opus 5.5] nested CLAUDE.md were read out after the lines committed; when that write was」
+// 「[Opus 5.5] refused, the lines stood and the walk had moved past them, so no later walk」
+// 「[Opus 5.5] read them again: 559 typed prompts were nowhere in the corpus (2026-12-05).」
+
+import transcript : keepAndRead;
+
+enum typed = `{"attachment":{"type":"queued_command","prompt":"do you get me ?","origin":{"kind":"human"},"timestamp":"2026-12-03T13:03:35.513Z"},"type":"attachment","timestamp":"2026-12-03T13:03:35.513Z"}` ~ "\n";
+
+private long queuedRows(sqlite3* db, const(char)[] session) {
+    import zbuf : ZBuf;
+    __gshared ZBuf q;
+    q.reset();
+    q.put("SELECT count(*) FROM attestations WHERE json_extract(predicates,'$[0]') = 'QueuedPromptSubmit' AND json_extract(contexts,'$[0]') = 'session:");
+    q.put(session);
+    q.put("'\0");
+    return counted(db, q.ptr());
+}
+
+unittest {
+    import core.stdc.stdio : remove;
+    import matcher : contains;
+    import db : sqlite3_exec;
+    char[512] pb;
+    auto p = tmpPath("-atomic.jsonl", pb);
+    size_t pl = 0; while (p[pl]) pl++;
+    auto path = p[0 .. pl];
+    writeFile(p, typed, "wb");
+
+    auto db = memDb();
+    enum refuse = "CREATE TRIGGER refuse BEFORE INSERT ON attestations "
+        ~ "WHEN json_extract(NEW.predicates, '$[0]') = 'QueuedPromptSubmit' "
+        ~ "BEGIN SELECT RAISE(ABORT, 'the store refused it'); END\0";
+    assert(sqlite3_exec(db, refuse.ptr, null, null, null) == 0);
+
+    auto k = keepAndRead(db, path, "sess-atomic", "/tmp");
+    assert(!k.ok, "a prompt not written is a walk that failed");
+    assert(contains(k.why, "the store refused it"), "and it says why");
+    assert(keptUpTo(db, path) == 0, "the line is not kept without what it says");
+
+    assert(sqlite3_exec(db, "DROP TRIGGER refuse\0".ptr, null, null, null) == 0);
+    auto again = keepAndRead(db, path, "sess-atomic", "/tmp");
+    assert(again.ok);
+    assert(again.lines == 1, "the next walk reads it again");
+    assert(queuedRows(db, "sess-atomic") == 1, "and the typed prompt lands with it");
+
+    remove(p);
+    sqlite3_close(db);
+}
+
+unittest {
+    // 「[Opus 5.5] The same for a CLAUDE.md given partway through.」
+    import core.stdc.stdio : remove;
+    import matcher : contains;
+    import db : sqlite3_exec;
+    enum nested = `{"attachment":{"type":"nested_memory","path":"/u/g/CLAUDE.md","content":{"path":"/u/g/CLAUDE.md","type":"Project"}},"type":"attachment","timestamp":"2026-11-16T17:59:08.963Z","rendered":[{"content":"## ORDER"}]}` ~ "\n";
+    char[512] pb;
+    auto p = tmpPath("-atomic-nested.jsonl", pb);
+    size_t pl = 0; while (p[pl]) pl++;
+    auto path = p[0 .. pl];
+    writeFile(p, nested, "wb");
+
+    auto db = memDb();
+    enum refuse = "CREATE TRIGGER refuse BEFORE INSERT ON session_policy "
+        ~ "BEGIN SELECT RAISE(ABORT, 'policy refused'); END\0";
+    assert(sqlite3_exec(db, refuse.ptr, null, null, null) == 0);
+
+    auto k = keepAndRead(db, path, "sess-n", "");
+    assert(!k.ok);
+    assert(contains(k.why, "policy refused"));
+    assert(keptUpTo(db, path) == 0);
+
+    assert(sqlite3_exec(db, "DROP TRIGGER refuse\0".ptr, null, null, null) == 0);
+    assert(keepAndRead(db, path, "sess-n", "").ok);
+    enum q = "SELECT count(*) FROM session_policy WHERE session = 'sess-n'\0";
+    assert(counted(db, q.ptr) == 1);
+
+    remove(p);
+    sqlite3_close(db);
+}
+
+unittest {
+    // 「[Opus 5.5] A prompt longer than ground's escape buffer is still a prompt.」
+    import core.stdc.stdio : remove;
+    __gshared char[40000] big = 'x';
+    enum head = `{"attachment":{"type":"queued_command","prompt":"`;
+    enum tail = `","origin":{"kind":"human"},"timestamp":"2026-12-03T13:03:36.000Z"},"type":"attachment"}` ~ "\n";
+    __gshared char[40200] line;
+    size_t n = 0;
+    foreach (c; head) line[n++] = c;
+    foreach (c; big) line[n++] = c;
+    foreach (c; tail) line[n++] = c;
+
+    char[512] pb;
+    auto p = tmpPath("-long.jsonl", pb);
+    size_t pl = 0; while (p[pl]) pl++;
+    writeFile(p, line[0 .. n], "wb");
+
+    auto db = memDb();
+    auto k = keepAndRead(db, p[0 .. pl], "sess-long", "/tmp");
+    assert(k.ok);
+    assert(queuedRows(db, "sess-long") == 1);
+    enum len = "SELECT length(json_extract(attributes,'$.prompt')) FROM attestations WHERE json_extract(predicates,'$[0]') = 'QueuedPromptSubmit'\0";
+    assert(counted(db, len.ptr) == 40000, "whole");
+
+    remove(p);
+    sqlite3_close(db);
+}
+
+import transcript : deriveAll;
+
+unittest {
+    // 「[Opus 5.5] `ground keep` reads what every kept line says from each file's start: what」
+    // 「[Opus 5.5] a refused write left behind before lines and what they say were one. Read」
+    // 「[Opus 5.5] from the store, whose lines outlive the file: 451 typed prompts were in」
+    // 「[Opus 5.5] the lines of 14 transcripts Claude Code had since removed (2026-12-05).」
+    auto db = memDb();
+    // 「[Opus 5.5] Kept as the lines alone were, before; the file is gone.」
+    assert(keepLines(db, "/gone/sess-d.jsonl", "sess-d", typed, 0).ok);
+    assert(queuedRows(db, "sess-d") == 0);
+
+    auto d = deriveAll(db);
+    assert(d.ok);
+    assert(d.files == 1);
+    assert(d.added == 1);
+    assert(queuedRows(db, "sess-d") == 1, "the prompt the lines held is in the corpus");
+    assert(deriveAll(db).added == 0, "and only once");
+    sqlite3_close(db);
+}
