@@ -1,0 +1,121 @@
+# "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
+# "if they dont offer it, make them offer it, it's that simple."
+# 「[Opus 5.5] A tag builds ground's five binaries for x86_64 Linux, each static (release/linux),」
+# 「[Opus 5.5] releases them, and then proves the release: its own asset, downloaded into plain ubuntu」
+# 「[Opus 5.5] and debian with no Nix, must start there and ask nobody (release/proven). A pull request」
+# 「[Opus 5.5] that touches what they are built from builds and proves them the same way, unreleased.」
+name: Release
+
+on:
+  push:
+    tags: ['*']
+  pull_request:
+    paths: ['.github/workflows/release.yml', 'release/**', 'source/**', 'bin/**', 'libmcp/**', 'libacp/**', 'phone/**', 'controls/*.pbt', 'tools/**', 'dub.json', 'Makefile', 'plugin/**', '.claude-plugin/**', 'README.md']
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: alpine:3.22
+    steps:
+      - run: apk add --no-cache git tar
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/cache@v4
+        with:
+          path: /opt/static
+          key: static-deps-${{ hashFiles('release/linux', 'libmcp/json-c-strict-utf8.patch') }}
+      - name: ground, static, in Alpine
+        run: sh release/linux "${{ github.ref_type == 'tag' && github.ref_name || 'unreleased' }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ground-x86_64-linux
+          path: ground-x86_64-linux.tar.gz
+          if-no-files-found: error
+
+  # 「[Opus 5.5] Unreleased: the built binaries started in clean containers, as a release would be.」
+  starts:
+    if: github.ref_type != 'tag'
+    needs: linux
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12']
+    container:
+      image: ${{ matrix.image }}
+      options: --cap-add SYS_PTRACE
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ground-x86_64-linux
+      - uses: actions/checkout@v6
+        with:
+          path: tree
+      - name: the five, started and unconfigured in ${{ matrix.image }}
+        env:
+          NOT_NAMED: ${{ vars.NOT_NAMED }}
+        run: |
+          tar -xzf ground-x86_64-linux.tar.gz
+          sh tree/release/proven "$PWD/ground-x86_64-linux"
+      - name: the README's plugin install, followed in ${{ matrix.image }}
+        run: sh tree/release/stranger "$PWD/tree" "file://$PWD/ground-x86_64-linux.tar.gz"
+
+  darwin:
+    if: github.ref_type == 'tag'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v30
+      - run: nix build -L .#ground
+      - run: cp result/bin/ground ground-aarch64-darwin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ground-aarch64-darwin
+          path: ground-aarch64-darwin
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [linux, darwin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: the release, with its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" ground-x86_64-linux.tar.gz ground-aarch64-darwin \
+            --title "ground ${{ github.ref_name }}" \
+            --notes "ground-x86_64-linux.tar.gz holds ground, ground_hook, ground_code, ground_sky and ground_drive, each static, for any x86_64 Linux. How to install is in the README."
+
+  # "the release job itself proves it: it downloads its own asset into a clean container with no Nix"
+  proven:
+    needs: release
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12']
+    container:
+      image: ${{ matrix.image }}
+      options: --cap-add SYS_PTRACE
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: tree
+      - name: the released asset, downloaded, started and unconfigured in ${{ matrix.image }}
+        env:
+          NOT_NAMED: ${{ vars.NOT_NAMED }}
+        run: |
+          apt-get update -qq >/dev/null && apt-get install -y -qq curl ca-certificates >/dev/null
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ground-x86_64-linux.tar.gz" | tar -xz
+          sh tree/release/proven "$PWD/ground-x86_64-linux"
+      - name: the README's plugin install, followed in ${{ matrix.image }}
+        run: sh tree/release/stranger Ground-Institute/Ground-Code "https://github.com/${{ github.repository }}/releases/latest/download/ground-x86_64-linux.tar.gz"
