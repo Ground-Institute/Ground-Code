@@ -14,9 +14,7 @@ Relates to: [[Clef]], [[Jev]], [[ADR-058-Media-Assets]], [[RFC A node states its
 ## ix
 
 "its actually an ix block when you think about it."
-
-"like, ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
-
+"Ideally i want to define anything ix, with the ix block, that is true, think webhooks and so on."
 "i think its a nice all-catch abstraction"
 
 - 「[Fable 5.2] `ix` holds what comes in. `media` is one thing that comes in; a webhook would stand beside it.」
