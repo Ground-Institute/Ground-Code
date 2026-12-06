@@ -17,16 +17,16 @@ struct Kept {
     const(char)[] why; // what stopped it, when !ok
 }
 
-// What is read out of kept lines (queued.d, policy.d): how many rows it added,
-// or what stopped it.
+// 「[Opus 5.5] What is read out of kept lines (queued.d, policy.d): how many rows it added,」
+// 「[Opus 5.5] or what stopped it.」
 struct Derived {
     bool ok = true;
     size_t added;
     const(char)[] why;
 }
 
-// The store's own words for what it refused, copied: sqlite's message is gone
-// at its next call, and a ROLLBACK is one.
+// 「[Opus 5.5] The store's own words for what it refused, copied: sqlite's message is gone」
+// 「[Opus 5.5] at its next call, and a ROLLBACK is one.」
 const(char)[] storeSays(sqlite3* db, const(char)[] what) {
     __gshared char[1024] buf = 0;
     size_t n = 0;
@@ -78,11 +78,11 @@ private const(char)[] sqliteWhy(sqlite3* db) {
 
 // Every complete line of `content`, which starts at byte `base` of `path`. A
 // line with no newline yet is still being written and waits for the next walk.
-// With `derive`, what the lines say (the prompts typed while a turn ran and each
-// CLAUDE.md given partway through) is written in the same transaction: the
-// lines and what they say are kept together, or neither is and the next walk
-// reads them again. Read out after the lines committed, a refused write left the
-// lines kept and the walk past them: 559 typed prompts were nowhere (2026-12-05).
+// 「[Opus 5.5] With `derive`, what the lines say (the prompts typed while a turn ran and each」
+// 「[Opus 5.5] CLAUDE.md given partway through) is written in the same transaction: the」
+// 「[Opus 5.5] lines and what they say are kept together, or neither is and the next walk」
+// 「[Opus 5.5] reads them again. Read out after the lines committed, a refused write left the」
+// 「[Opus 5.5] lines kept and the walk past them: 559 typed prompts were nowhere (2026-12-05).」
 Kept keepLines(sqlite3* db, const(char)[] path, const(char)[] session,
                const(char)[] content, long base, const(char)[] cwd = null, bool derive = false) {
     Kept k;
@@ -260,9 +260,9 @@ Kept keepAgentTranscript(sqlite3* db, const(char)[] path, const(char)[] session,
     return keepTranscript(db, path, session, WALK_BYTES, cwd, derive);
 }
 
-// What the lines of `path` past byte `from` say: the prompts typed while a turn
-// ran (queued.d) and each CLAUDE.md given partway through (policy.d). Each is
-// written once, so asking again from an earlier byte adds only what is missing.
+// 「[Opus 5.5] What the lines of `path` past byte `from` say: the prompts typed while a turn」
+// 「[Opus 5.5] ran (queued.d) and each CLAUDE.md given partway through (policy.d). Each is」
+// 「[Opus 5.5] written once, so asking again from an earlier byte adds only what is missing.」
 Derived deriveFrom(sqlite3* db, const(char)[] path, long from, const(char)[] session,
                    const(char)[] cwd) {
     import queued : queuedFrom;
@@ -275,7 +275,7 @@ Derived deriveFrom(sqlite3* db, const(char)[] path, long from, const(char)[] ses
     return q;
 }
 
-// The lines kept, and what they say, together (keepLines).
+// 「[Opus 5.5] The lines kept, and what they say, together (keepLines).」
 Kept keepAndRead(sqlite3* db, const(char)[] path, const(char)[] session, const(char)[] cwd,
                  bool agent = false) {
     return agent ? keepAgentTranscript(db, path, session, cwd, true)
@@ -401,11 +401,11 @@ struct Rederived {
 }
 
 // "i dont want to come back, and find out i missed something"
-// What every kept line says, read from each file's start: what a refused write
-// left out before lines and what they say were kept together. Walked by the
-// paths the store holds lines for, not the disk: a transcript Claude Code has
-// removed is still kept, and 451 typed prompts were in 14 of those (2026-12-05).
-// Each is written once, so a second pass adds nothing. `ground keep` runs it.
+// 「[Opus 5.5] What every kept line says, read from each file's start: what a refused write」
+// 「[Opus 5.5] left out before lines and what they say were kept together. Walked by the」
+// 「[Opus 5.5] paths the store holds lines for, not the disk: a transcript Claude Code has」
+// 「[Opus 5.5] removed is still kept, and 451 typed prompts were in 14 of those (2026-12-05).」
+// 「[Opus 5.5] Each is written once, so a second pass adds nothing. `ground keep` runs it.」
 Rederived deriveAll(sqlite3* db) {
     import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
                 sqlite3_column_text, SQLITE_OK, SQLITE_ROW, SQLITE_DONE;
@@ -418,7 +418,7 @@ Rederived deriveAll(sqlite3* db) {
     enum pathsSql = "SELECT DISTINCT json_extract(attributes, '$.path') FROM attestations "
         ~ "WHERE json_extract(predicates, '$[0]') = 'transcript:line'\0";
 
-    // Every path first, NUL-separated: each is then written in its own transaction.
+    // 「[Opus 5.5] Every path first, NUL-separated: each is then written in its own transaction.」
     char* all = null;
     size_t used = 0, cap = 0;
     scope (exit) free(all);
