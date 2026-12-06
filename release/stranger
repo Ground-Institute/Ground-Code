@@ -1,0 +1,50 @@
+#!/bin/sh
+# "README's install path for a stranger is followed in that same container, as written, and works"
+# 「[Opus 5.5] In a clean container: Claude Code from npm, the README's two plugin commands, and the」
+# 「[Opus 5.5] installed plugin's SessionStart hook run as its hooks.json states it. It must fetch the」
+# 「[Opus 5.5] five binaries with no D toolchain, and ground_hook must answer the session's start.」
+# 「[Opus 5.5]   release/stranger <marketplace> <asset url>」
+# 「[Opus 5.5] The marketplace is the README's, or a tree's path before its plugin is on main; the」
+# 「[Opus 5.5] url is the release's asset, or the built one before it is released.」
+set -eu
+marketplace=${1:?release/stranger <marketplace> <asset url>}
+asset=${2:?release/stranger <marketplace> <asset url>}
+apt-get update -qq >/dev/null && apt-get install -y -qq curl ca-certificates nodejs npm >/dev/null
+npm install -g -s @anthropic-ai/claude-code >/dev/null
+export HOME=/tmp/stranger-home
+mkdir -p "$HOME" /tmp/stranger-work
+for tool in ldc2 dmd gdc dub nix; do
+  if command -v "$tool" >/dev/null; then echo "FAIL: $tool is here, so this is no stranger's machine" >&2; exit 1; fi
+done
+
+claude plugin marketplace add "$marketplace"
+claude plugin install ground@ground
+
+hooks=$(find "$HOME/.claude/plugins" -path '*/hooks/hooks.json' -exec grep -l 'bin/fetch' {} + | head -1)
+[ -n "$hooks" ] || { echo "FAIL: the installed ground plugin has no hooks.json" >&2; exit 1; }
+root=$(dirname "$(dirname "$hooks")")
+command=$(node -e 'const h=require(process.argv[1]).hooks.SessionStart[0].hooks[0]; process.stdout.write(h.command)' "$hooks")
+echo "== the installed plugin's SessionStart hook, at $root"
+echo "$command"
+
+cd /tmp/stranger-work
+printf '%s' '{"session_id":"stranger","hook_event_name":"SessionStart","source":"startup","cwd":"/tmp/stranger-work","transcript_path":"/tmp/stranger-home/none.jsonl"}' > /tmp/start
+status=0
+CLAUDE_PLUGIN_ROOT="$root" GROUND_RELEASE_URL="$asset" PATH=/usr/bin:/bin \
+  sh -c "$command" < /tmp/start > /tmp/answer 2> /tmp/said || status=$?
+echo "== what it said (status $status)"
+cat /tmp/said
+echo "== what it answered"
+cat /tmp/answer
+echo
+
+failed=0
+for b in ground ground_hook ground_sky ground_drive ground_code; do
+  [ -x "$HOME/.local/bin/$b" ] || { echo "FAIL: $b was not fetched" >&2; failed=1; }
+done
+if grep -q -F 'could not fetch' /tmp/answer; then echo "FAIL: the plugin could not fetch ground" >&2; failed=1; fi
+if ! node -e 'JSON.parse(require("fs").readFileSync("/tmp/answer","utf8"))' 2>/dev/null; then
+  echo "FAIL: what ground_hook answered is no JSON" >&2; failed=1
+fi
+[ "$status" = 0 ] || { echo "FAIL: the hook ended $status" >&2; failed=1; }
+exit "$failed"

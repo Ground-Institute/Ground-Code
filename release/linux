@@ -10,13 +10,17 @@ set -eu
 tag=${1:?release/linux <tag>}
 src=$(pwd)
 
-apk add --no-cache make gcc g++ musl-dev binutils pkgconf cmake patch curl git python3 cargo rust \
+apk add --no-cache make gcc g++ musl-dev binutils pkgconf cmake patch curl git python3 rustup \
   ldc ldc-static \
   curl-dev curl-static openssl-dev openssl-libs-static nghttp2-static nghttp3-static ngtcp2-static \
   zlib-static zstd-static brotli-static xz-static libpsl-static libidn2-static libunistring-static \
   libsodium-dev libsodium-static sqlite-dev sqlite-static \
   libgit2-dev libgit2-static libssh2-static pcre2-static llhttp-dev http-parser-dev \
   libphonenumber-dev libphonenumber-static icu-dev icu-static boost-dev >/dev/null
+
+# 「[Opus 5.5] libmcp's validator asks rustc 1.89; Alpine 3.22's is 1.87.」
+rustup-init -y -q --profile minimal --default-toolchain 1.89.0 >/dev/null
+export PATH="$HOME/.cargo/bin:$PATH"
 
 # 「[Opus 5.5] The versions Alpine 3.22's libphonenumber 9.0.5 was built against, and the json-c」
 # 「[Opus 5.5] libmcp's patch is written for.」
@@ -28,23 +32,28 @@ work=/tmp/release
 mkdir -p "$work" "$deps"
 cd "$work"
 
-curl -fsSL "https://github.com/abseil/abseil-cpp/archive/refs/tags/$ABSL.tar.gz" | tar xz
-cmake -S "abseil-cpp-$ABSL" -B absl -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
-  -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DABSL_PROPAGATE_CXX_STD=ON -DCMAKE_CXX_STANDARD=17 >/dev/null
-cmake --build absl -j"$(nproc)" --target install >/dev/null
+# 「[Opus 5.5] Built once for these versions: a cache restores /opt/static whole, with its stamp.」
+stamp="$ABSL $PROTOBUF $JSONC"
+if [ "$(cat "$deps/stamp" 2>/dev/null)" != "$stamp" ]; then
+  curl -fsSL "https://github.com/abseil/abseil-cpp/archive/refs/tags/$ABSL.tar.gz" | tar xz
+  cmake -S "abseil-cpp-$ABSL" -B absl -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DABSL_PROPAGATE_CXX_STD=ON -DCMAKE_CXX_STANDARD=17 >/dev/null
+  cmake --build absl -j"$(nproc)" --target install >/dev/null
 
-curl -fsSL "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOBUF/protobuf-$PROTOBUF.tar.gz" | tar xz
-cmake -S "protobuf-$PROTOBUF" -B pb -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
-  -DCMAKE_PREFIX_PATH="$deps" -DBUILD_SHARED_LIBS=OFF -Dprotobuf_BUILD_TESTS=OFF \
-  -Dprotobuf_ABSL_PROVIDER=package -Dprotobuf_BUILD_PROTOC_BINARIES=OFF -Dprotobuf_BUILD_LIBUPB=OFF \
-  -DCMAKE_CXX_STANDARD=17 >/dev/null
-cmake --build pb -j"$(nproc)" --target install >/dev/null
+  curl -fsSL "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOBUF/protobuf-$PROTOBUF.tar.gz" | tar xz
+  cmake -S "protobuf-$PROTOBUF" -B pb -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DCMAKE_PREFIX_PATH="$deps" -DBUILD_SHARED_LIBS=OFF -Dprotobuf_BUILD_TESTS=OFF \
+    -Dprotobuf_ABSL_PROVIDER=package -Dprotobuf_BUILD_PROTOC_BINARIES=OFF -Dprotobuf_BUILD_LIBUPB=OFF \
+    -DCMAKE_CXX_STANDARD=17 >/dev/null
+  cmake --build pb -j"$(nproc)" --target install >/dev/null
 
-curl -fsSL "https://s3.amazonaws.com/json-c_releases/releases/json-c-$JSONC.tar.gz" | tar xz
-(cd "json-c-$JSONC" && patch -p1 < "$src/libmcp/json-c-strict-utf8.patch")
-cmake -S "json-c-$JSONC" -B jc -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
-  -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DDISABLE_EXTRA_LIBS=ON >/dev/null
-cmake --build jc -j"$(nproc)" --target install >/dev/null
+  curl -fsSL "https://s3.amazonaws.com/json-c_releases/releases/json-c-$JSONC.tar.gz" | tar xz
+  (cd "json-c-$JSONC" && patch -p1 < "$src/libmcp/json-c-strict-utf8.patch")
+  cmake -S "json-c-$JSONC" -B jc -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DDISABLE_EXTRA_LIBS=ON >/dev/null
+  cmake --build jc -j"$(nproc)" --target install >/dev/null
+  echo "$stamp" > "$deps/stamp"
+fi
 
 export PKG_CONFIG_PATH="$deps/lib/pkgconfig:$deps/lib64/pkgconfig"
 

@@ -23,6 +23,10 @@ jobs:
         with:
           fetch-depth: 0
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/cache@v4
+        with:
+          path: /opt/static
+          key: static-deps-${{ hashFiles('release/linux', 'libmcp/json-c-strict-utf8.patch') }}
       - name: ground, static, in Alpine
         run: sh release/linux "${{ github.ref_type == 'tag' && github.ref_name || 'unreleased' }}"
       - uses: actions/upload-artifact@v7
@@ -55,6 +59,8 @@ jobs:
         run: |
           tar -xzf ground-x86_64-linux.tar.gz
           sh tree/release/proven "$PWD/ground-x86_64-linux"
+      - name: the README's plugin install, followed in ${{ matrix.image }}
+        run: sh tree/release/stranger "$PWD/tree" "file://$PWD/ground-x86_64-linux.tar.gz"
 
   darwin:
     if: github.ref_type == 'tag'
@@ -111,3 +117,5 @@ jobs:
           apt-get update -qq >/dev/null && apt-get install -y -qq curl ca-certificates >/dev/null
           curl -fsSL "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ground-x86_64-linux.tar.gz" | tar -xz
           sh tree/release/proven "$PWD/ground-x86_64-linux"
+      - name: the README's plugin install, followed in ${{ matrix.image }}
+        run: sh tree/release/stranger Ground-Institute/Ground-Code "https://github.com/${{ github.repository }}/releases/latest/download/ground-x86_64-linux.tar.gz"
