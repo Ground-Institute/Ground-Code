@@ -1180,7 +1180,7 @@ void attestEvent(
 // rather than read from the environment: the second they landed in, and which
 // process they were. Both are needed to reproduce the collision in a test, and
 // neither can be observed from inside a single test process.
-// True when the row is in the store: written now, or already there under its id.
+// 「[Opus 5.5] True when the row is in the store: written now, or already there under its id.」
 bool attestEventAt(
     sqlite3* db,
     const(char)[] eventName,
