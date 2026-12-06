@@ -1,0 +1,62 @@
+#!/bin/sh
+# "the release job itself proves it: it downloads its own asset into a clean container with no Nix"
+# 「[Opus 5.5] In a clean container, of the five binaries in the directory $1: none names one of our」
+# 「[Opus 5.5] machines, each starts, and with no node named, hook events and the courier open no」
+# 「[Opus 5.5] connection. Any of it otherwise fails the job, and what each said is printed.」
+set -eu
+dir=${1:?release/proven <directory of the five>}
+apt-get update -qq >/dev/null && apt-get install -y -qq strace >/dev/null
+export PATH="$dir:/usr/bin:/bin"
+failed=0
+fail() { echo "FAIL: $*" >&2; failed=1; }
+
+# 「[Opus 5.5] The names a release must not carry are the operator's, so this repository does not:」
+# 「[Opus 5.5] they come in NOT_NAMED, space-separated, from the repository's own variable.」
+[ -n "${NOT_NAMED:-}" ] || fail "NOT_NAMED is empty, so no machine's name was looked for"
+for b in ground ground_hook ground_sky ground_drive ground_code; do
+  [ -x "$dir/$b" ] || { fail "$b is not in $dir"; continue; }
+  for name in ${NOT_NAMED:-} /nix/store; do
+    if grep -a -i -q -F "$name" "$dir/$b"; then
+      fail "$b names $name:"
+      grep -a -i -o -F ".\{0,40\}$name.\{0,40\}" "$dir/$b" | head -3 >&2 || true
+    fi
+  done
+done
+
+mkdir -p /tmp/stranger/work
+cd /tmp/stranger/work
+# 「[Opus 5.5] Started, a binary says something and ends, or runs on until it is stopped; one that」
+# 「[Opus 5.5] could not start ends 126 or 127, and one that crashed by a signal past 128.」
+started() {
+  name=$1; shift
+  status=0
+  env -i HOME=/tmp/stranger PATH="$PATH" timeout 10 "$@" > /tmp/said 2>&1 < /tmp/in || status=$?
+  echo "== $name (status $status)"
+  cat /tmp/said
+  if [ "$status" -ge 125 ] && [ "$status" != 124 ]; then fail "$name did not start (status $status)"; fi
+}
+: > /tmp/in
+started ground "$dir/ground"
+started ground_drive "$dir/ground_drive"
+started "ground_code usage" "$dir/ground_code" --what
+started ground_sky "$dir/ground_sky"
+printf '%s' '{"session_id":"stranger","hook_event_name":"SessionStart","source":"startup","cwd":"/tmp/stranger/work","transcript_path":"/tmp/stranger/none.jsonl"}' > /tmp/in
+started "ground_hook SessionStart" "$dir/ground_hook"
+
+# 「[Opus 5.5] Asks nobody: every connection the hook and the courier open, in their children too.」
+for event in SessionStart UserPromptSubmit Stop; do
+  printf '{"session_id":"stranger","hook_event_name":"%s","prompt":"hello","cwd":"/tmp/stranger/work","transcript_path":"/tmp/stranger/none.jsonl"}' "$event" > /tmp/in
+  env -i HOME=/tmp/stranger PATH="$PATH" timeout 10 strace -f -qq -e trace=connect -o "/tmp/connects-$event" \
+    "$dir/ground_hook" < /tmp/in > /dev/null 2>&1 || true
+done
+: > /tmp/in
+env -i HOME=/tmp/stranger PATH="$PATH" timeout 10 strace -f -qq -e trace=connect -o /tmp/connects-sky \
+  "$dir/ground_sky" < /tmp/in > /dev/null 2>&1 || true
+if cat /tmp/connects-* | grep -q -e AF_INET -e AF_INET6; then
+  fail "unconfigured, ground opened a connection:"
+  cat /tmp/connects-* | grep -e AF_INET -e AF_INET6 >&2
+else
+  echo "unconfigured: hook events and the courier opened no connection"
+fi
+
+exit "$failed"
