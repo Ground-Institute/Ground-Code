@@ -1,0 +1,18 @@
+{
+  "name": "ground",
+  "owner": {
+    "name": "teranos"
+  },
+  "plugins": [
+    {
+      "name": "ground",
+      "source": "./plugin",
+      "description": "Ground Control for Claude Code: every hook event attested, and the controls it compiles"
+    },
+    {
+      "name": "ag",
+      "source": "./ag",
+      "description": "Above ground: what comes in for a session and what it said that goes out, as mycelia kept them"
+    }
+  ]
+}

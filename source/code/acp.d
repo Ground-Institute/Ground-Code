@@ -176,7 +176,7 @@ struct Sessions {
     size_t openLen;
     sqlite3* db;   // where sessions are kept; none, and they live in this process only
     bool settingsEffort; // a new session starts at the effort Claude Code's settings name
-    ParsedQntx node; // the node a prompt goes through: its gateway, its token file, its model
+    ParsedQntx node; // the node a prompt goes through: its gateway and its model
     long clock;      // the time, when one is given; otherwise the system's
     uint asked;      // the questions ground code has asked the client, for the next one's id
     bool clientReadsFiles; // initialize said the client answers fs/read_text_file
@@ -1066,11 +1066,11 @@ private const(char)* authMethods(ref const Sessions sessions) {
 // sign-in, the person is sent to its link by an elicitation "tied to a
 // specific JSON-RPC request outside of a session (e.g., during
 // auth/configuration phases before any session is started)", the node is
-// asked until they said yes, and the token it gives is kept where every
-// ground reads its token. The client can call it off while it waits.
+// asked until they said yes to the key ground signs with. The client can call
+// it off while it waits.
 private void signIn(ref Sessions sessions, const(char)[] id, ref Reply r) {
-    import code.login : SignIn, startSignIn, pollSignIn, keepToken, LABEL;
-    import token : qntxTokenFile;
+    import code.login : SignIn, startSignIn, pollSignIn, LABEL;
+    import signed : keyFile;
     import libacp : acp_elicitation_url_write, acp_elicitation_complete_write, acp_buffer, acp_buffer_free, acp_status;
     import core.stdc.string : strlen;
     import core.sys.posix.sys.time : gettimeofday, timeval;
@@ -1081,17 +1081,16 @@ private void signIn(ref Sessions sessions, const(char)[] id, ref Reply r) {
         r.add(`}}`);
     }
     if (sessions.input is null) return error(-32603, "ground code reads no input here, so it cannot ask the client");
-    // Auth is q's, the block's gateway, and its token is kept in ~/.qntx/token: the block's url and
-    // token file are k's, the hooks' node for attestations, and are left alone.
+    // Auth is q's, the block's gateway; the block's url is k's, the hooks' node for attestations.
     auto q = sessions.node.gateway.length > 0 ? sessions.node.gateway : sessions.node.url;
     if (q.length == 0) return error(-32603, "the qntx block names no node, so there is none to sign in to");
-    auto named = qntxTokenFile("");
-    if (named is null) return error(-32603, "the token is kept in a home, and HOME names none");
-    Reply file, why, token, pid, text, answered;
+    Reply keyAt, why, pid, text, answered;
     SignIn s;
-    scope(exit) { file.dispose(); why.dispose(); token.dispose(); pid.dispose(); text.dispose(); answered.dispose(); s.dispose(); }
-    file.add(named[0 .. strlen(named)]); file.add("\0");
-    if (startSignIn(q, s, why) != 1) return error(-32603, "the node did not start a sign-in", why.slice());
+    scope(exit) { keyAt.dispose(); why.dispose(); pid.dispose(); text.dispose(); answered.dispose(); s.dispose(); }
+    auto keyNamed = keyFile();
+    if (keyNamed is null) return error(-32603, "the key is kept in a home, and HOME names none");
+    keyAt.add(keyNamed[0 .. strlen(keyNamed)]); keyAt.add("\0");
+    if (startSignIn(q, keyAt.slice().ptr, s, why) != 1) return error(-32603, "the node did not start a sign-in", why.slice());
 
     sessions.asked++;
     pid.add(`"login-`); putNumber(pid, sessions.asked); pid.add(`"`);
@@ -1101,7 +1100,7 @@ private void signIn(ref Sessions sessions, const(char)[] id, ref Reply r) {
     auto linkAt = at(s.link.slice());
     auto messageAt = text.len; text.add("Sign in to QNTX as "); text.add(LABEL); text.add(". The code there is ");
     text.add(s.userCode.slice()); text.add(".\0");
-    if (text.full || file.full) return error(-32603, "could not allocate the sign-in");
+    if (text.full) return error(-32603, "could not allocate the sign-in");
     auto t = text.slice().ptr;
     acp_buffer asked;
     scope(exit) acp_buffer_free(&asked);
@@ -1137,7 +1136,7 @@ private void signIn(ref Sessions sessions, const(char)[] id, ref Reply r) {
     while (true) {
         if (cancelAsked(turn)) return error(-32800, "the client cancelled the sign-in");
         why.len = 0;
-        auto got = pollSignIn(q, s, token, why);
+        auto got = pollSignIn(q, s, why);
         if (got == 1) break;
         if (got < 0) return error(-32000, "the node did not sign ground code in", why.slice());
         // "the minimum amount of time in seconds that the client SHOULD wait between polling requests"
@@ -1152,8 +1151,6 @@ private void signIn(ref Sessions sessions, const(char)[] id, ref Reply r) {
     }
     // A cancel the client sent while the node was asked is a sign-in called off: nothing is kept.
     if (cancelAsked(turn)) return error(-32800, "the client cancelled the sign-in");
-    why.len = 0;
-    if (!keepToken(file.slice().ptr, token.slice(), why)) return error(-32603, "signed in, but the token could not be kept", why.slice());
     // "Notification sent by the agent when a URL-based elicitation is complete."
     acp_buffer done;
     scope(exit) acp_buffer_free(&done);
@@ -1781,26 +1778,19 @@ bool answer(const(char)[] line, ref Reply r, ref Sessions sessions) {
         return true;
     }
 
-    // "Terminates the current authenticated session": the token ground code
-    // was given is dropped. The node keeps it until the person revokes it there.
+    // "Terminates the current authenticated session": the key ground code
+    // signed in as is dropped.
     if (method == AGENT_METHODS.logout) {
         put(`{"jsonrpc":"2.0","id":`); put(id);
-        if (__ctfe) assert(0, "a token file is dropped at runtime");
+        if (__ctfe) assert(0, "a key file is dropped at runtime");
         else {
-            import token : qntxTokenFile;
-            import code.login : dropToken;
-            import core.stdc.stdlib : getenv;
-            // q's token, the one ground code signed in with, in ~/.qntx/token; k's is the hooks'.
-            if (getenv("QNTX_TOKEN\0".ptr) !is null) {
-                put(`,"error":{"code":-32603,"message":"QNTX_TOKEN in ground code's environment is read before the token file, and logout cannot drop it"}}`);
-                return true;
-            }
-            auto file = qntxTokenFile("");
-            if (file is null) { put(`,"error":{"code":-32603,"message":"the token is kept in a home, and HOME names none"}}`); return true; }
+            import code.login : dropKept;
             Reply why;
             scope(exit) why.dispose();
-            if (dropToken(file, why) < 0) {
-                put(`,"error":{"code":-32603,"message":"logout could not drop the token","data":`); put(why.slice()); put(`}}`);
+            import signed : keyFile;
+            auto key = keyFile();
+            if (key !is null && dropKept(key, why) < 0) {
+                put(`,"error":{"code":-32603,"message":"logout could not drop the key","data":`); put(why.slice()); put(`}}`);
                 return true;
             }
         }
@@ -2464,7 +2454,7 @@ bool answer(const(char)[] line, ref Reply r, ref Sessions sessions) {
             }
             from = at_ + 1;
         }
-        // The model is the qntx block's, the token the one every attestation carries.
+        // The model is the qntx block's, the signature the one every attestation carries.
         if (qntxNode.model.length == 0) {
             put(`,"error":{"code":-32603,"message":"the qntx block names no model, so ground code has none to prompt"}}`);
             return true;
@@ -2475,8 +2465,7 @@ bool answer(const(char)[] line, ref Reply r, ref Sessions sessions) {
         }
         if (__ctfe) assert(0, "the gateway is spoken to at runtime");
         else {
-            import token : qntxToken;
-            import http : httpPostInto;
+            import http : httpPostInto, ToNode;
             import core.stdc.stdlib : malloc;
             auto o = &sessions.open[cast(size_t) at];
             // A prompt is the session's activity, as it starts.
@@ -2646,8 +2635,6 @@ bool answer(const(char)[] line, ref Reply r, ref Sessions sessions) {
             if (sessions.clientRunsCommands) putRunTool(tools);
             putPlanTool(tools);
             url.add(qntxNode.gateway.length > 0 ? qntxNode.gateway : qntxNode.url); url.add(GATEWAY_PATH);
-            // One token: what ground code signed in to q with, ~/.qntx/token. The block's file is k's.
-            auto token = qntxToken("");
             auto dest = cast(char*) malloc(GATEWAY_BODY);
             if (dest is null) { put(`,"error":{"code":-32603,"message":"could not allocate the gateway's answer"}}`); return true; }
             scope(exit) free(dest);
@@ -2656,13 +2643,13 @@ bool answer(const(char)[] line, ref Reply r, ref Sessions sessions) {
             // once a process. A model it does not size is said before the
             // model is asked.
             if (sessions.contextSize == 0) {
-                import http : httpGet;
+                import http : httpGet, ToNode;
                 Reply models;
                 scope(exit) models.dispose();
                 models.add(qntxNode.gateway.length > 0 ? qntxNode.gateway : qntxNode.url); models.add(MODELS_PATH);
-                auto listed = httpGet(models.slice(), token, dest[0 .. GATEWAY_BODY], MODELS_SECONDS);
+                auto listed = httpGet(models.slice(), ToNode(), dest[0 .. GATEWAY_BODY], MODELS_SECONDS);
                 if (listed.code != 0 || listed.overran || listed.status != 200) {
-                    // "Authentication required": the node did not take the token, and a sign-in gives it one it does.
+                    // "Authentication required": the node holds no grant for the key, and a sign-in gives it one.
                     put(listed.status == 401 ? `,"error":{"code":-32000,"message":"the node did not accept ground code's sign-in","data":{"url":"`
                         : `,"error":{"code":-32603,"message":"the gateway's models list did not answer","data":{"url":"`);
                     putEscaped(r, models.slice());
@@ -2688,7 +2675,7 @@ bool answer(const(char)[] line, ref Reply r, ref Sessions sessions) {
                 requestBody(body_, qntxNode.model, o.history.slice(), tools.slice(), efforts[o.effort]);
                 if (o.history.full || body_.full) { put(`,"error":{"code":-32603,"message":"the session's history outgrew memory"}}`); return true; }
                 import http : Abort;
-                auto http = httpPostInto(url.slice(), body_.slice(), token, dest[0 .. GATEWAY_BODY], GATEWAY_SECONDS,
+                auto http = httpPostInto(url.slice(), body_.slice(), ToNode(), dest[0 .. GATEWAY_BODY], GATEWAY_SECONDS,
                     "application/json", Abort(&stopIfCancelled, &turn));
                 if (turn.cancelled) { stopCancelled(); return true; }
                 if (http.code != 0 || http.overran || http.status != 200) {
@@ -3020,32 +3007,25 @@ bool answer(const(char)[] line, ref Reply r, ref Sessions sessions) {
 int handleCode() {
     import core.stdc.time : time;
     import db : openDb, sqlite3_close;
-    import code.node : qntxNode;
+    import code.node : nodeOfCode;
     auto sessions = Sessions(cast(ulong) time(null), cast(uint) getpid());
     sessions.settingsEffort = true;
-    sessions.node = qntxNode;
     // "so give it a config per ground per node"
-    // An engine built from the floor names no node: nodes.pbt beside the store does.
-    if (sessions.node.url.length == 0) {
-        import nodeconfig : NodeConfig, loadNodes;
-        __gshared NodeConfig nodes;
-        loadNodes(nodes);
-        if (nodes.why().length > 0) {
-            fwrite(nodes.why().ptr, 1, nodes.why().length, stderr);
+    // 「[Fable 5.2] The node the sand held names, else nodes.pbt's (code/node.d).」
+    {
+        __gshared typeof(nodeOfCode()) found;
+        found = nodeOfCode();
+        if (found.note().length > 0) {
+            fputs("ground code: ", stderr);
+            fwrite(found.note().ptr, 1, found.note().length, stderr);
+            fputs("\n", stderr);
+        }
+        if (found.why().length > 0) {
+            fwrite(found.why().ptr, 1, found.why().length, stderr);
             fputs("\n", stderr);
             return 1;
         }
-        if (nodes.count > 1) {
-            fputs("ground code: nodes.pbt names more than one node, and which one ground code prompts through is not decided\n", stderr);
-            return 1;
-        }
-        if (nodes.count == 1) {
-            sessions.node.present = true;
-            sessions.node.url = cast(string) nodes.nodes[0].url;
-            sessions.node.token = cast(string) nodes.nodes[0].token;
-            sessions.node.model = cast(string) nodes.nodes[0].model;
-            sessions.node.gateway = cast(string) nodes.nodes[0].gateway;
-        }
+        sessions.node = found.node;
     }
     // Ground stops rather than degrades: a session no store keeps could not
     // be resumed, and a client told it could would find out too late.

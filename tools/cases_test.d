@@ -382,3 +382,5 @@ enum unnamed = extractCases("module m;\n\nenum f = `scope {\n}`;\nstatic assert(
 static assert(unnamed[0].book == "" && unnamed[0].line == 3);
 enum inTest = extractCases("module m;\n\nunittest {\n    // book: m-g\n    auto x = g();\n    assert(x);\n}\n");
 static assert(inTest[0].book == "m-g" && inTest[0].line == 4);
+enum quoted = extractCases("module m;\n\nunittest {\n    // 「[Opus 5.5] book: m-g」\n    auto x = g();\n    assert(x);\n}\n");
+static assert(quoted[0].book == "m-g" && quoted[0].line == 4);

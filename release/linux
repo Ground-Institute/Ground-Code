@@ -1,0 +1,122 @@
+#!/bin/sh
+# "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
+# "if they dont offer it, make them offer it, it's that simple."
+# 「[Opus 5.5] ground's five binaries for x86_64 Linux, each static, built in Alpine against musl:」
+# 「[Opus 5.5] none asks a dynamic loader or names /nix/store, so they start on any x86_64 Linux.」
+# 「[Opus 5.5] Alpine ships no static json-c, protobuf or abseil, so those three are built here, at」
+# 「[Opus 5.5] the versions Alpine built its static libphonenumber against; and libgit2, whose static」
+# 「[Opus 5.5] archive asks for an llhttp Alpine has no archive of. Run in alpine:3.22,」
+# 「[Opus 5.5] from the tree:  release/linux v0.21.0   writes ground-x86_64-linux.tar.gz」
+set -eu
+tag=${1:?release/linux <tag>}
+src=$(pwd)
+
+apk add --no-cache make gcc g++ musl-dev binutils pkgconf cmake patch curl git python3 rustup \
+  ldc ldc-static \
+  curl-dev curl-static openssl-dev openssl-libs-static nghttp2-static nghttp3-static ngtcp2-static \
+  zlib-static zstd-static brotli-static xz-static libpsl-static libidn2-static libunistring-static \
+  libsodium-dev libsodium-static sqlite-dev sqlite-static \
+  libgit2-dev libssh2-dev libssh2-static pcre2-static \
+  libphonenumber-dev libphonenumber-static icu-dev icu-static boost-dev >/dev/null
+
+# 「[Opus 5.5] libmcp's validator asks rustc 1.89; Alpine 3.22's is 1.87.」
+rustup-init -y -q --profile minimal --default-toolchain 1.89.0 >/dev/null
+export PATH="$HOME/.cargo/bin:$PATH"
+
+# 「[Opus 5.5] The versions Alpine 3.22's libphonenumber 9.0.5 was built against, and the json-c」
+# 「[Opus 5.5] libmcp's patch is written for.」
+ABSL=20240722.1
+PROTOBUF=29.4
+JSONC=0.18
+# 「[Opus 5.5] Alpine 3.22's own, with the HTTP parser it bundles in place of llhttp.」
+LIBGIT2=1.9.0
+deps=/opt/static
+work=/tmp/release
+mkdir -p "$work" "$deps"
+cd "$work"
+
+# 「[Opus 5.5] Built once for these versions: a cache restores /opt/static whole, with its stamp.」
+stamp="$ABSL $PROTOBUF $JSONC $LIBGIT2"
+if [ "$(cat "$deps/stamp" 2>/dev/null)" != "$stamp" ]; then
+  curl -fsSL "https://github.com/abseil/abseil-cpp/archive/refs/tags/$ABSL.tar.gz" | tar xz
+  cmake -S "abseil-cpp-$ABSL" -B absl -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DABSL_PROPAGATE_CXX_STD=ON -DCMAKE_CXX_STANDARD=17 >/dev/null
+  cmake --build absl -j"$(nproc)" --target install >/dev/null
+
+  curl -fsSL "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOBUF/protobuf-$PROTOBUF.tar.gz" | tar xz
+  cmake -S "protobuf-$PROTOBUF" -B pb -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DCMAKE_PREFIX_PATH="$deps" -DBUILD_SHARED_LIBS=OFF -Dprotobuf_BUILD_TESTS=OFF \
+    -Dprotobuf_ABSL_PROVIDER=package -Dprotobuf_BUILD_PROTOC_BINARIES=OFF -Dprotobuf_BUILD_LIBUPB=OFF \
+    -DCMAKE_CXX_STANDARD=17 >/dev/null
+  cmake --build pb -j"$(nproc)" --target install >/dev/null
+
+  curl -fsSL "https://s3.amazonaws.com/json-c_releases/releases/json-c-$JSONC.tar.gz" | tar xz
+  (cd "json-c-$JSONC" && patch -p1 < "$src/libmcp/json-c-strict-utf8.patch")
+  cmake -S "json-c-$JSONC" -B jc -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DDISABLE_EXTRA_LIBS=ON >/dev/null
+  cmake --build jc -j"$(nproc)" --target install >/dev/null
+
+  # 「[Opus 5.5] SSH and HTTPS stay: ground fetches with git_remote_fetch, by the agent's key.」
+  curl -fsSL "https://github.com/libgit2/libgit2/archive/refs/tags/v$LIBGIT2.tar.gz" | tar xz
+  cmake -S "libgit2-$LIBGIT2" -B lg -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DUSE_HTTP_PARSER=builtin \
+    -DUSE_SSH=libssh2 -DUSE_HTTPS=OpenSSL -DREGEX_BACKEND=builtin -DUSE_GSSAPI=OFF >/dev/null
+  cmake --build lg -j"$(nproc)" --target install >/dev/null
+  echo "$stamp" > "$deps/stamp"
+fi
+
+export PKG_CONFIG_PATH="$deps/lib/pkgconfig:$deps/lib64/pkgconfig"
+
+# 「[Opus 5.5] The archives alone: a shared library is no part of a static binary.」
+make -C "$src/libmcp" BUILD="$work/mcp" "$work/mcp/libmcp.a"
+make -C "$src/libacp" BUILD="$work/acp" "$work/acp/libacp.a"
+cp "$work/mcp/libmcp.a" "$work/acp/libacp.a" "$deps/lib/"
+cp "$src/libmcp/include/mcp.h" "$src/libacp/include/acp.h" "$work/acp/acp_methods.h" "$deps/include/"
+
+cd "$src"
+printf '%s\n' "$tag" > .version
+date -u +%Y-%m-%dT%H:%M:%SZ > .builddate
+ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d \
+  tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d -L-lgit2
+tools/wind
+# 「[Opus 5.5] wind writes what git describes; a release says the tag it is.」
+printf '%s\n' "$tag" > .version
+mkdir -p build
+c++ -std=c++20 -O2 -I"$deps/include" -c phone/phone.cc -o build/phone.o
+ar rcs build/libgroundc.a build/phone.o
+
+# 「[Opus 5.5] Only libraries and where they are go to the linker, which ldc hands them to as they」
+# 「[Opus 5.5] are; one group, so an archive may need one named before it.」
+links="-L-L$deps/lib -L-L$src/build -L--start-group -L-lgroundc -L-lmcp -L-lacp -L-lphonenumber"
+for f in $(pkg-config --static --libs protobuf icu-i18n icu-uc json-c libcurl libgit2 libsodium sqlite3); do
+  case "$f" in -l*|-L*) links="$links -L$f" ;; esac
+done
+links="$links -L-lstdc++ -L-lm -L--end-group"
+
+out=ground-x86_64-linux
+mkdir -p "$out"
+# 「[Opus 5.5] ldc writes each object file beside its binary unless told where; they go to $work.」
+obj="-od=$work/obj"
+# 「[Opus 5.5] ground as dub builds it in production: every module but the tests and parity's.」
+sources=$(find source -name '*.d' | grep -v -e '^source/[^/]*_test\.d$' -e '^source/parity\.d$' -e '^source/shipped\.d$' | sort)
+ldc2 -betterC --lowmem -O -release -boundscheck=off -d-version=Floor -J=. -I=source -static $obj \
+  -of="$out/ground" $sources $links
+for b in ground_hook ground_sky ground_drive; do
+  ldc2 -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -i -static $obj -of="$out/$b" "bin/$b.d" $links
+done
+ldc2 --lowmem -release -d-version=Floor -J=. -I=source -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
+
+# 「[Opus 5.5] A file in a release is not a release: one that asks a loader, or names the store, fails here.」
+for b in ground ground_hook ground_sky ground_drive ground_code; do
+  if readelf -l "$out/$b" | grep -q 'Requesting program interpreter'; then
+    echo "$b asks a dynamic loader:" >&2
+    readelf -l "$out/$b" | grep 'program interpreter' >&2
+    exit 1
+  fi
+  if grep -q -a '/nix/store/' "$out/$b"; then
+    echo "$b names /nix/store" >&2
+    exit 1
+  fi
+done
+tar -czf "$out.tar.gz" "$out"
+ls -l "$out"

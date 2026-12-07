@@ -80,7 +80,56 @@ private void toSentry(string origin, string message, int exitCode,
 
 private bool receipt(sqlite3* db, const(char)[] msgId, const(char)[] projectContext,
                      const(char)[] sessionId, const(char)[] mark) {
-    if (markImmediateDelivered(db, msgId, projectContext, sessionId, mark)) return true;
+    if (markImmediateDelivered(db, msgId, projectContext, sessionId, mark)) {
+        // "A SESSION THATS SENDING TO ANOTHER SESSION BY NAME IS TOLD ABOUT THE MESSAGE BEING RECEIVED OR NOT"
+        // News handed to a session is said to the node as received, by the
+        // session's own key: what was said to its name is a Task there, and
+        // this is what completes it.
+        import say : NEWS_ROW, toldTheNode;
+        if (sessionId.length > 0 && msgId.length > NEWS_ROW.length && msgId[0 .. NEWS_ROW.length] == NEWS_ROW) {
+            // Said apart from the hand-over, and again when the node does not
+            // answer: a node still answering the saying itself answered no
+            // receipt sent four seconds after it, and the Task of what the
+            // session had in hand ended as not received. The session is not
+            // kept waiting on the node for it.
+            import core.sys.posix.unistd : fork, _exit, sleep;
+            import core.sys.posix.signal : signal, SIGCHLD, SIG_IGN;
+            signal(SIGCHLD, SIG_IGN);
+            { import core.stdc.stdio : fflush; fflush(null); }
+            auto apart = fork();
+            if (apart == 0) {
+                const(char)[] why;
+                // News the node no longer holds was no Task waiting to be
+                // received, or one that ended: it is not asked for again.
+                bool gone = false;
+                foreach (attempt; 0 .. 6) {
+                    why = toldTheNode(sessionId, msgId[NEWS_ROW.length .. $]);
+                    import matcher : indexOf;
+                    gone = indexOf(why, " answered 404") >= 0;
+                    if (why.length == 0 || gone) break;
+                    sleep(10);
+                }
+                if (why.length > 0 && !gone)
+                    toSentry("sky.received", "what was handed to the session was not said to the node as received", 1, sessionId, why);
+                // Written down in ground's own store, said or not: k handed a
+                // session its words three times, no receipt reached the node,
+                // and nothing on k said whether one was ever sent.
+                {
+                    import db : openDb, sqlite3_close;
+                    auto own = openDb();
+                    if (own !is null) {
+                        markImmediateDelivered(own, msgId, projectContext, sessionId,
+                            why.length == 0 ? "receipt-said:" : "receipt-unsaid:");
+                        sqlite3_close(own);
+                    }
+                }
+                _exit(0);
+            }
+            if (apart < 0)
+                toSentry("sky.received", "the receipt could not be said apart from the hand-over, and was not said", 1, sessionId, msgId);
+        }
+        return true;
+    }
     toSentry("sky.receipt",
              "the delivery receipt did not land, so this message would be handed over without end",
              1, "", msgId);
@@ -397,6 +446,14 @@ int handleSky(int argc, const(char)** argv) {
     // session it was spawned for is then watched by the one holding the tree,
     // or by nobody, and the record is how that is told apart later.
     auto holder = claimTree(cwd, myPid, sessionId, stopEvent);
+    // "A SESSION THATS SENDING TO ANOTHER SESSION BY NAME IS TOLD ABOUT THE MESSAGE BEING RECEIVED OR NOT"
+    // The tree's courier hands its own session what is addressed to it, and
+    // no other: a second session in the tree was handed nothing, ever (Vision,
+    // 2026-11-19: the tree held by another session's courier since 13:23, and
+    // what was said to Vision by name never reached it). Refused the tree, a
+    // courier still carries its own session's messages, and nothing else.
+    if (holder != 0 && handsAlone(sessionId.length > 0))
+        return handSession(cwd, sessionId, tree, myPid, myPpid, stopEvent, holder);
     if (holder != 0) {
         if (!refusalSaid(stopEvent)) return 0;
         auto rdb = openDb();
@@ -504,29 +561,17 @@ int handleSky(int argc, const(char)** argv) {
 
     // "tomorrow i want to send the exact same data to both our local sqlite and also qntx at the same time"
     // "so give it a config per ground per node"
-    // The node and its token, read once: a token that changes is a sky that
-    // is respawned at the next hook anyway. No node named is no stream, and
-    // a node named with no token to read is said once and is no stream.
-    import attest : qntxToken;
+    // The node, read once. No node named is no stream. A node is spoken to
+    // signed with ground's key, and at an agent's door the node opened for it
+    // the signature is not asked for (QNTX server/agent_door.go).
+    //
+    // "A signature proves the key, and nothing reusable leaves the node."
     import nodeconfig : nodeHere;
     __gshared typeof(nodeHere()) node;
     node = nodeHere();
     if (node.why().length > 0) toSentry("sky.node", cast(string) node.why(), -1, sessionId, "");
-    // qntxToken answers into one buffer, so each token is kept in its own.
-    __gshared ZBuf streamTok;
-    streamTok.reset();
-    if (node.url.length > 0) streamTok.put(qntxToken(node.token));
-    const(char)[] streamToken = streamTok.slice();
-    if (node.url.length > 0 && streamToken.length == 0) {
-        toSentry("sky.stream", "the node named has no token in its token file; the stream waits",
-                 -1, sessionId, node.token);
-    }
     // "and q gies the sand"
-    // The sand is pulled from the node signed in to, with the token it was signed in with.
-    __gshared ZBuf sandTok;
-    sandTok.reset();
-    if (node.sandUrl.length > 0) sandTok.put(qntxToken(node.sandToken));
-    const(char)[] sandToken = sandTok.slice();
+    // The sand is pulled from the node signed in to.
     long streamBackoffUntil = 0;
     long streamed = 0;
     long cometBackoffUntil = 0;
@@ -536,14 +581,68 @@ int handleSky(int argc, const(char)** argv) {
     // "if Fable usage is 85%+ its effort needs to be set to lowest automatically"
     long effortLookedAt = 0;
 
+    // "i dont want to come back, and find out i missed something"
+    long sweptAt = 0;
+
+    // "detected and PR'ed"
+    long proposeBackoffUntil = 0;
+    // "q signs, data direct"
+    long directAt = 0;
+
+    // The binary this sky runs, as it was when it started.
+    import ritual.command : ownBinary;
+    __gshared char[4096] selfBuf = 0;
+    size_t selfLen = 0;
+    {
+        auto self = ownBinary();
+        selfLen = self.length < selfBuf.length ? self.length : selfBuf.length;
+        selfBuf[0 .. selfLen] = self[0 .. selfLen];
+    }
+    auto selfInode = inodeOf(selfBuf[0 .. selfLen]);
+    // Rows an older sky refused for its smaller buffer, sent again.
+    {
+        auto qdb = openDb();
+        if (qdb !is null) {
+            import stream : requeueOutgrown;
+            cast(void) requeueOutgrown(qdb);
+            sqlite3_close(qdb);
+        }
+    }
+
     import immediate : MESSAGE_CAP;
     __gshared char[4 * MESSAGE_CAP] batchBuf = "";
     size_t batchLen = 0;
 
     int nextSleep = PASS_SEC;
     long storeSaidAt = 0;
+    long memoryCarriedAt = 0;
 
     while (true) {
+        // "I OPEN MY OBSIDIAN, I SEE LIVE STATE OF AGENT MEMORY"
+        // The session's memory is brought in step with its Memory Store at the
+        // node (memory.d), apart from this pass: the node is asked over the
+        // network, and what waits for the session does not wait on it.
+        {
+            auto now = cast(long) time(null);
+            if (sessionId.length > 0 && now - memoryCarriedAt >= MEMORY_SEC) {
+                memoryCarriedAt = now;
+                import core.sys.posix.unistd : fork, _exit;
+                import core.sys.posix.signal : signal, SIGCHLD, SIG_IGN;
+                signal(SIGCHLD, SIG_IGN);
+                // Nothing printed and unflushed is copied into the child (forkguard.d).
+                { import core.stdc.stdio : fflush; fflush(null); }
+                auto apart = fork();
+                if (apart == 0) {
+                    import memory : carry;
+                    auto done = carry(sessionId);
+                    // A session with no name, or a node that keeps no memory,
+                    // carries nothing and is no failure of the carrying.
+                    if (!done.ok && !done.nothingToCarry)
+                        toSentry("sky.memory", "a memory was not brought in step with the node", 1, sessionId, done.why.slice());
+                    _exit(0);
+                }
+            }
+        }
         // A wrapper the kernel has no process for left its run unsaid. Said
         // first, so this pass hands the session the row it becomes.
         {
@@ -679,15 +778,45 @@ int handleSky(int argc, const(char)** argv) {
             }
             // The hook rows, to the node, as one list at the pace. A pass the
             // node did not take waits, longer each time, up to 5m.
-            if (streamToken.length > 0 && now >= streamBackoffUntil) {
+            // Held while stream.hold stands beside the store (stream.d).
+            import stream : streamHeld;
+            if (node.url.length > 0 && now >= streamBackoffUntil && !streamHeld()) {
                 import stream : streamPass, paceLanded, paceFailed;
-                auto pass = streamPass(db, node.url, streamToken, myPid, now, pace.take, streamed);
+                auto pass = streamPass(db, node.url, myPid, now, pace.take, streamed);
                 if (pass.ok) {
                     if (pass.sent) paceLanded(pace, pass.grow);
                 } else {
                     auto atMost = paceFailed(pace);
                     streamBackoffUntil = now + pace.wait;
                     if (atMost || pass.odd) streamFailed(sessionId, pass, pace.wait);
+                }
+            }
+            // "claude sessions should no longer be allowed to edit their own governance"
+            // A refused write to governance, kept by the hook, opened as a pull
+            // request here: the hook waits on no network (proposed.d).
+            if (now >= proposeBackoffUntil) {
+                import proposed : pendingInto, Pending, openPr, recordPr;
+                import git : githubToken;
+                __gshared Pending pending;
+                if (pendingInto(db, pending)) {
+                    auto opened = openPr("https://api.github.com", githubToken(), pending.repo(),
+                                         pending.path(), pending.text(), pending.session());
+                    if (opened.ok) recordPr(db, pending.id(), opened.url());
+                    else {
+                        proposeBackoffUntil = now + SHIP_BACKOFF_SEC;
+                        toSentry("sky.propose", "a session's proposal was not opened as a pull request",
+                                 -1, pending.session(), opened.why());
+                    }
+                }
+            }
+            // Every transcript's lines, once a minute: a line written after its
+            // session's last hook fired no hook, and is kept here (transcript.d).
+            {
+                import transcript : keepAll, transcriptRoots, SWEEP_EVERY;
+                if (now - sweptAt >= SWEEP_EVERY) {
+                    sweptAt = now;
+                    auto roots = transcriptRoots();
+                    if (roots.length > 0) cast(void) keepAll(db, roots);
                 }
             }
             {
@@ -711,11 +840,21 @@ int handleSky(int argc, const(char)** argv) {
             sqlite3_close(db);
             askDue(due, sessionId, now);
 
+            // The kept lines, to the node itself, with the store shut: the
+            // primary signs and carries none of it (direct.d).
+            {
+                import direct : directPass, DIRECT_EVERY;
+                if (now - directAt >= DIRECT_EVERY) {
+                    directAt = now;
+                    directPass(node.url, sessionId);
+                }
+            }
+
             // A comet is pulled: the node's comet of this repository, when it moved. A node that
             // answers its own machine without a token is asked without one (bearerLine).
             if (node.sandUrl.length > 0 && originLen > 0 && now >= cometBackoffUntil) {
                 import comet : land, Landed;
-                auto landing = land(node.sandUrl, sandToken, getHome(), originBuf[0 .. originLen]);
+                auto landing = land(node.sandUrl, getHome(), originBuf[0 .. originLen]);
                 if (landing.what == Landed.failed) {
                     cometBackoffUntil = now + SHIP_BACKOFF_SEC;
                     toSentry("sky.comet", cast(string) landing.why(), -1, sessionId, "");
@@ -730,15 +869,17 @@ int handleSky(int argc, const(char)** argv) {
             }
         }
 
+        // Installed over: the next hook starts a sky on the new binary.
         // The session that spawned this watcher is gone, and only that
         // session's Stop ever replaces it. Without this the loop runs until
         // the machine reboots.
-        if (orphaned(getppid())) {
-            auto odb = openDb();
-            if (odb !is null) {
-                ending(odb, record, sessionId, tree, myPid, "orphaned: the session is gone",
+        auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()));
+        if (leaving.length > 0) {
+            auto rdb = openDb();
+            if (rdb !is null) {
+                ending(rdb, record, sessionId, tree, myPid, leaving,
                        0, polls, startedAt, "info", streamed);
-                sqlite3_close(odb);
+                sqlite3_close(rdb);
             }
             releaseTree(cwd);
             return 0;
@@ -748,8 +889,187 @@ int handleSky(int argc, const(char)** argv) {
     }
 }
 
+// The inode at `path`, 0 when nothing there can be read.
+ulong inodeOf(const(char)[] path) {
+    import core.sys.posix.sys.stat : stat_t, stat;
+    char[4096] z = 0;
+    if (path.length == 0 || path.length + 1 >= z.length) return 0;
+    { import core.stdc.string : memcpy; memcpy(z.ptr, path.ptr, path.length); }
+    stat_t st;
+    if (stat(z.ptr, &st) != 0) return 0;
+    return cast(ulong) st.st_ino;
+}
+
+// "every line of every session goes from ground, through the sky, to k"
+// Install moves the new binary over the old, so the path names another file.
+// A sky still running the old one ran the old code for a day.
+bool replacedSince(const(char)[] path, ulong started) {
+    auto now = inodeOf(path);
+    return started != 0 && now != 0 && now != started;
+}
+
+// "isnt there a way for sky to know it's stale ? in terms of release."
+// 「[Fable 5.2] Why a courier with nothing to hand over leaves: it was installed over, or its」
+// 「[Fable 5.2] session is gone. Empty is a courier that stays. Both loops ask it: the tree's」
+// 「[Fable 5.2] courier always did, and a session's own courier never did, so one started on」
+// 「[Fable 5.2] l on 2026-11-26 ran that hour's engine for 9938 passes, the sand no longer its.」
+const(char)[] whyLeave(bool replaced, bool orphan) {
+    if (replaced) return "replaced: a newer ground was installed";
+    if (orphan) return "orphaned: the session is gone";
+    return "";
+}
+
+unittest {
+    assert(whyLeave(false, false) == "", "the same binary and a live session: the courier stays");
+    assert(whyLeave(true, false) == "replaced: a newer ground was installed");
+    assert(whyLeave(false, true) == "orphaned: the session is gone");
+    assert(whyLeave(true, true) == "replaced: a newer ground was installed", "installed over is said first");
+}
+
+// Whether a courier refused the tree carries its own session's messages: only
+// one that knows its session, since what is addressed to it is found by it.
+bool handsAlone(bool sessionKnown) {
+    return sessionKnown;
+}
+
+unittest {
+    assert(handsAlone(true), "refused the tree, a courier still hands its session what is addressed to it");
+    assert(!handsAlone(false), "a courier that knows no session has nobody to hand anything to");
+}
+
+enum SESSION_FILE = "sky-session-";
+
+// 0 when this process now carries its session's messages; the pid of the
+// live courier that already does otherwise. A Stop's courier replaces its
+// own session's, as claimTree does.
+int claimSessionCourier(const(char)[] sessionId, int myPid, bool stopEvent) {
+    __gshared char[512] pathBuf = 0;
+    if (buildGroundPath(pathBuf, SESSION_FILE, sessionId, ".pid") == 0) return 0;
+    auto rf = fopen(&pathBuf[0], "r");
+    if (rf !is null) {
+        char[16] pidBuf = 0;
+        auto n = fread(&pidBuf[0], 1, 15, rf);
+        fclose(rf);
+        auto held = parsePid(pidBuf[0 .. n]);
+        if (held > 0 && held != myPid && kill(held, 0) == 0) {
+            if (!stopEvent) return held;
+            kill(held, 15); // SIGTERM: a Stop's courier replaces its own session's
+        }
+    }
+    auto wf = fopen(&pathBuf[0], "w");
+    if (wf is null) return 0;
+    fprintf(wf, "%d\n", myPid);
+    fclose(wf);
+    return 0;
+}
+
+void releaseSessionCourier(const(char)[] sessionId) {
+    __gshared char[512] pathBuf = 0;
+    if (buildGroundPath(pathBuf, SESSION_FILE, sessionId, ".pid") == 0) return;
+    remove(&pathBuf[0]);
+}
+
+// A session's own courier, in a tree another session's courier holds: every
+// pass it hands the session what is addressed to it, as the tree's courier
+// hands its own (receipted first, then said, then exit 2, which wakes the
+// session). It ships, streams and carries nothing else: that is the tree's.
+int handSession(const(char)[] cwd, const(char)[] sessionId, const(char)[] tree,
+                int myPid, int myPpid, bool stopEvent, int treeHolder) {
+    import core.stdc.time : time;
+    import lifecycle : processStarted, processSeen;
+    import immediate : MESSAGE_CAP, spoken;
+    enum mark = "delivered:";
+
+    auto courier = claimSessionCourier(sessionId, myPid, stopEvent);
+    if (courier != 0) return 0;
+
+    long record = 0;
+    auto startedAt = cast(long) time(null);
+    {
+        auto rdb = openDb();
+        if (rdb !is null) {
+            record = processStarted(rdb, KIND, myPid, myPpid, sessionId, tree, startedAt);
+            __gshared ZBuf why;
+            why.reset();
+            why.put("carries its session's messages alone: the tree is watched by pid ");
+            why.putUint(cast(ulong) treeHolder);
+            lifecycleNote(rdb, sessionId, "info", why.slice(), tree, myPid, 0, 0, startedAt);
+            sqlite3_close(rdb);
+        }
+    }
+
+    // The binary this courier runs, as it was when it started.
+    import ritual.command : ownBinary;
+    __gshared char[4096] selfBuf = 0;
+    size_t selfLen = 0;
+    {
+        auto self = ownBinary();
+        selfLen = self.length < selfBuf.length ? self.length : selfBuf.length;
+        selfBuf[0 .. selfLen] = self[0 .. selfLen];
+    }
+    auto selfInode = inodeOf(selfBuf[0 .. selfLen]);
+
+    __gshared char[4 * MESSAGE_CAP] batchBuf = "";
+    long polls = 0;
+    while (true) {
+        auto db = openDb();
+        if (db !is null) {
+            polls++;
+            processSeen(db, record, cast(long) time(null));
+            size_t batchLen = 0;
+            bool stuck = false;
+            while (true) {
+                auto imm = readImmediateMessage(db, cwd, sessionId, mark);
+                if (imm.message is null) break;
+                if (!spoken(imm.name)) {
+                    if (!receipt(db, imm.msgId, imm.projectContext, sessionId, mark)) { stuck = true; break; }
+                    continue;
+                }
+                if (!batchFits(batchLen, batchBuf.length, imm.message.length)) break;
+                if (!receipt(db, imm.msgId, imm.projectContext, sessionId, mark)) { stuck = true; break; }
+                if (batchLen > 0) batchBuf[batchLen++] = '\n';
+                foreach (c; "ground: ") batchBuf[batchLen++] = c;
+                foreach (c; imm.message) batchBuf[batchLen++] = c;
+            }
+            if (batchLen > 0) {
+                long delivered = 1;
+                foreach (c; batchBuf[0 .. batchLen]) if (c == '\n') delivered++;
+                ending(db, record, sessionId, tree, myPid, "delivered its session's messages and exited 2",
+                       delivered, polls, startedAt, "info");
+                sqlite3_close(db);
+                releaseSessionCourier(sessionId);
+                fwrite(&batchBuf[0], 1, batchLen, stderr);
+                fputs("\n", stderr);
+                return 2;
+            }
+            if (stuck) {
+                ending(db, record, sessionId, tree, myPid, "stuck: a receipt would not land",
+                       0, polls, startedAt, "warn");
+                sqlite3_close(db);
+                releaseSessionCourier(sessionId);
+                return 1;
+            }
+            sqlite3_close(db);
+        }
+        // What waits for the session was handed over first; then, as the tree's courier does.
+        auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()));
+        if (leaving.length > 0) {
+            auto ldb = openDb();
+            if (ldb !is null) {
+                ending(ldb, record, sessionId, tree, myPid, leaving, 0, polls, startedAt, "info");
+                sqlite3_close(ldb);
+            }
+            releaseSessionCourier(sessionId);
+            return 0;
+        }
+        sleep(PASS_SEC);
+    }
+}
+
 // "the 2s can move to 5s and just collect everything in that 5s and send it always, like it still does but batch them"
 enum PASS_SEC = 5;
+// How often the session's memory is brought in step with the node.
+enum MEMORY_SEC = 30;
 
 // How long a pass that could not post waits before trying again. A refusal
 // every five seconds would be the same refusal, said twelve times a minute.

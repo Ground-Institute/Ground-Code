@@ -58,6 +58,20 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     auto prompt = extractPrompt(input);
     if (prompt is null) return 0;
 
+    // "can we make it somethng like a slahs command so its not spending a turn?"
+    // The prompt is already in the store, which is where gates are read from;
+    // blocking it erases it, so no model turn is spent on it.
+    {
+        import gates : isGatesOff, isGatesOn;
+        if (isGatesOff(prompt) || isGatesOn(prompt)) {
+            fputs(isGatesOff(prompt)
+                ? `{"decision":"block","reason":"gates off: no ground control gates this session until gates on"}`.ptr
+                : `{"decision":"block","reason":"gates on: ground's controls gate this session again"}`.ptr, stdout);
+            fputs("\n", stdout);
+            return 0;
+        }
+    }
+
     auto db = openDb();
 
     // "I dont know how to explain how serious this defect is"
@@ -68,15 +82,8 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     }
     tSweep = usecNow();
 
-    // A message typed mid-turn fires no hook, so the transcript is the only
-    // record of it. Without this the corpus holds what was submitted rather
-    // than what was said.
-    {
-        import parse : extractTranscriptPath;
-        import queued : ingestTranscript;
-        auto tp = extractTranscriptPath(input);
-        if (tp !is null) ingestTranscript(db, tp, sessionId, cwd);
-    }
+    // A message typed mid-turn fires no hook; its line was kept, and read,
+    // before this handler ran (transcript.d, from hookrun).
     tIngest = usecNow();
 
     __gshared ZBuf ctx;
@@ -152,7 +159,12 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
 
     if (db !is null) sqlite3_close(db);
 
-    if (!any) return 0;
+    // "but you would think, it should be Cumulus, no ?"
+    // A name taken at laye since the session started (`ground name`) is what
+    // Claude Code is to call it, when it calls it anything else.
+    const(char)[] title = layeTitle(sessionId);
+
+    if (!any && title is null) return 0;
 
     fputs(`{`, stdout);
     // The switch is said to the person who said the words, not only to the model.
@@ -163,9 +175,32 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
         fputs(`",`, stdout);
     }
     fputs(`"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"`, stdout);
-    fwrite(&ctx.data[0], 1, ctx.len, stdout);
+    if (ctx.len > 0) fwrite(&ctx.data[0], 1, ctx.len, stdout);
+    if (title !is null) {
+        import parse : writeJsonString;
+        fputs(`","sessionTitle":"`, stdout);
+        writeJsonString(title);
+    }
     fputs(`"}}`, stdout);
     fputs("\n", stdout);
 
     return 0;
+}
+
+// The name laye holds for the session, kept beside its key, when Claude Code
+// calls the session anything else; null when they agree or none is kept.
+const(char)[] layeTitle(const(char)[] sessionId) {
+    import naming : keptName, harnessName, sessionKeyFile;
+    import nodeconfig : nodeHere;
+    import sky : getppid;
+    if (sessionId.length == 0) return null;
+    auto here = nodeHere();
+    if (here.saidAt.length == 0) return null;
+    __gshared char[256] keptBuf;
+    auto kept = keptName(sessionKeyFile(sessionId), here.saidAt, keptBuf[], here.sandUrl);
+    if (kept is null || kept.length == 0) return null;
+    char[256] harnessBuf;
+    auto called = harnessName(getppid(), harnessBuf[]);
+    if (called !is null && called == kept) return null;
+    return kept;
 }

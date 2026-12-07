@@ -2,16 +2,8 @@ module probe_test;
 
 // CTFE tests — failure shows as a compile error.
 
-import probe : trimToken, split, Answer;
+import probe : split, Answer;
 import qntx : State, CURL_OK, CURL_DNS, CURL_TIMEOUT;
-
-// A file written by echo ends in a newline, and a newline inside a header
-// value is a malformed request rather than a bad token.
-static assert(trimToken("abc") == "abc");
-static assert(trimToken("abc\n") == "abc");
-static assert(trimToken("  abc\r\n") == "abc");
-static assert(trimToken("\n\n") == "");
-static assert(trimToken("") == "");
 
 // The status curl appends is taken off the end, and the body is what is left.
 enum ok = `{"plugins":[]}` ~ "\nHTTP 200";

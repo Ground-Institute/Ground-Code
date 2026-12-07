@@ -365,16 +365,31 @@ string liftProse(string[] block) {
 // it, so renaming a symbol or inserting a case moves no note.
 enum BOOK_MARK = "book:";
 
+// 「[Opus 5.5] A name is the same inside an agent's quotation, 「[who] name」, as outside one.」
+string unquoted(string s) {
+    enum OPENS = "「[";
+    enum CLOSES = "」";
+    if (!startsAt(s, 0, OPENS)) return s;
+    size_t i = OPENS.length;
+    while (i < s.length && s[i] != ']') i++;
+    if (i >= s.length) return s;
+    s = trimLeft(s[i + 1 .. $]);
+    size_t e = s.length;
+    while (e > 0 && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r')) e--;
+    if (e >= CLOSES.length && s[e - CLOSES.length .. e] == CLOSES) e -= CLOSES.length;
+    return s[0 .. e];
+}
+
 bool isBook(string line) {
     auto s = trimLeft(line);
     if (!startsAt(s, 0, "//")) return false;
-    return startsAt(trimLeft(s[2 .. $]), 0, BOOK_MARK);
+    return startsAt(unquoted(trimLeft(s[2 .. $])), 0, BOOK_MARK);
 }
 
 string liftBook(string[] block) {
     foreach (line; block) {
         if (!isBook(line)) continue;
-        auto s = trimLeft(trimLeft(trimLeft(line)[2 .. $])[BOOK_MARK.length .. $]);
+        auto s = trimLeft(unquoted(trimLeft(trimLeft(line)[2 .. $]))[BOOK_MARK.length .. $]);
         size_t e = s.length;
         while (e > 0 && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r')) e--;
         return s[0 .. e];

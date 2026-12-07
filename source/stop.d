@@ -127,6 +127,10 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
     auto db = openDb();
     if (db is null) return 0;
 
+    // 「[Opus 5.5] A CLAUDE.md given in a turn's last step is written to the transcript after」
+    // 「[Opus 5.5] that step's hooks ran: the Stop's own walk (transcript.d, from hookrun)」
+    // 「[Opus 5.5] keeps and reads it as the turn closes (2026-11-18, session 17116167).」
+
     auto t2 = usecNow();
 
     long branchUs;
@@ -240,7 +244,9 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
         import matcher : contains;
         import controls : stopScopes;
         import hooks : scopeMatches;
-        if (lastMsg !is null) {
+        // "i need to be able to say gates off"
+        import gates : gatesOff;
+        if (lastMsg !is null && !gatesOff(sessionId)) {
             foreach (ref sc; stopScopes) {
                 if (!scopeMatches(sc, cwd))
                     continue;
@@ -321,6 +327,13 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
             foreach (ref f; projectFiles) {
                 if (unreadCount >= unread.length) break;
                 if (!containsExact(lastMsg, f)) continue;
+                // "its none of its business"
+                // "even when mentioning the file"
+                // A session is not sent to open its governance (proposed.d).
+                {
+                    import proposed : isGovernedName;
+                    if (isGovernedName(f)) continue;
+                }
                 if (fileAttestationExists(db, f, sessionId)) continue;
 
                 __gshared ZBuf dedupKey;
@@ -361,7 +374,8 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
 
     // Deliver-based Stop controls — no trigger, main only, compaction-window dedup
     {
-        if (branch == "main" || branch == "master") {
+        import gates : gatesOff;
+        if ((branch == "main" || branch == "master") && !gatesOff(sessionId)) {
             import controls : stopScopes;
             import hooks : scopeMatches;
 

@@ -96,6 +96,9 @@ struct ParsedScope {
     // The scope stands only in a public repository. A fact ground asks GitHub
     // for, not a path anyone maintains.
     bool publicOnly;
+    // "FIX THE TYPED PATHS"
+    // 「[Fable 5.2] The repository the scope is for, as owner/repo. Empty is any.」
+    string origin;
     size_t controlStart, controlEnd;     // indices into ParseResult.ctrlPool
     size_t permStart, permEnd;           // indices into ParseResult.permPool
 
@@ -137,6 +140,25 @@ struct ParsedOrg {
     // Zero is none stated, and nothing is measured against it.
     long actionsMinutes;
     ParsedSentry sentry;
+    // "i am the administrator of laye ground institute"
+    // "why is the relationship defined on the person and not the org"
+    // 「[Fable 5.2] The person who administers the org, by name. Empty is none.」
+    string administrator;
+}
+
+// "but laye owns people not ground, ground will always get it from laye"
+// 「[Fable 5.2] A person, by name, and nothing else: something an org can name.」
+struct ParsedPerson {
+    string name;
+}
+
+// "that laye itself laye ground institue itself has its own pbt governing itself, and you can see it on github, and that is what verified means"
+// "Ground Institute would be governing laye.ground.institute"
+// 「[Fable 5.2] The network a pbt is about: where it is, and the org that governs it, by name.」
+struct ParsedLaye {
+    bool present;
+    string url;
+    string org;
 }
 
 // One path of a project's spec: the word a reply is matched on, and the text
@@ -324,14 +346,46 @@ struct ParseResult {
     ParsedQntx qntx;
     ParsedOrg[8] orgs;
     size_t orgCount;
+    ParsedPerson[8] people;
+    size_t personCount;
+    // 「[Fable 5.2] The one laye a pbt is about.」
+    ParsedLaye laye;
 }
 
 // A project that names an org names one that exists, and a name is one org.
+// 「[Fable 5.2] So does a laye; and an org that names its administrator names a person that」
+// 「[Fable 5.2] is there.」
 Wrong validateOrgs(PR)(const PR r) {
     foreach (i; 0 .. r.orgCount)
         foreach (j; i + 1 .. r.orgCount)
             if (r.orgs[i].name == r.orgs[j].name)
                 return wrong("org ", r.orgs[i].name, " is declared twice");
+
+    foreach (i; 0 .. r.orgCount) {
+        auto named = r.orgs[i].administrator;
+        if (named.length == 0) continue;
+        bool found = false;
+        foreach (k; 0 .. r.personCount) if (r.people[k].name == named) found = true;
+        if (!found) return wrong("org ", r.orgs[i].name, ": no person named ", named);
+    }
+
+    // 「[Opus 5.5] A project is one by its origin: its blocks say one path and one org.」
+    foreach (i; 0 .. r.projectCount)
+        foreach (j; i + 1 .. r.projectCount) {
+            auto a = &r.projects[i], b = &r.projects[j];
+            if (a.origin.length == 0 || a.origin != b.origin) continue;
+            // 「[Opus 5.5] A block that names no path holds its origin there.」
+            if (a.path != a.origin && b.path != b.origin && a.path != b.path)
+                return wrong("project ", a.origin, ": two blocks of one origin say different paths");
+            if (a.org.length > 0 && b.org.length > 0 && a.org != b.org)
+                return wrong("project ", a.origin, ": two blocks of one origin say different orgs");
+        }
+
+    if (r.laye.org.length > 0) {
+        bool found = false;
+        foreach (k; 0 .. r.orgCount) if (r.orgs[k].name == r.laye.org) found = true;
+        if (!found) return wrong("laye ", r.laye.url, ": no org named ", r.laye.org);
+    }
 
     foreach (i; 0 .. r.projectCount) {
         auto named = r.projects[i].org;
@@ -341,6 +395,22 @@ Wrong validateOrgs(PR)(const PR r) {
         if (!found) return wrong("project ", r.projects[i].path, ": no org named ", named);
     }
     return Wrong.init;
+}
+
+// 「[Opus 5.5] What the shared reader refuses in the whole of a pbt, which ground refuses too.」
+// 「[Fable 5.2] Found by reading the text the way every other program does.」
+Wrong validateOrigins(size_t room = 256)(string text) {
+    import pbt.common : gather, Project, Reader;
+    import pbt.read : Bad, lineOf;
+    Project[room] kept;
+    size_t n;
+    Bad bad;
+    auto r = Reader(text);
+    if (gather(r, kept[], n, bad)) return Wrong.init;
+    char[20] digits = 0;
+    size_t d = digits.length;
+    for (auto line = lineOf(text, bad.at); line > 0; line /= 10) digits[--d] = cast(char) ('0' + line % 10);
+    return wrong("pbt line ", digits[d .. $], ": ", bad.what);
 }
 
 // What is wrong with a ritual, in a buffer rather than a concatenation. `~`
@@ -813,6 +883,7 @@ ScopeSet buildScopes(alias holds = holdsNone)(const ParseResult parsed, string e
         s.decision = decision;
         s.mcpTool = ps.mcpTool;
         s.publicOnly = ps.publicOnly;
+        s.origin = ps.origin;
         s.controls = result.ctrlPool[ctrlStart .. poolLen];
         result.items[result.len] = s;
         result.len++;
@@ -954,6 +1025,21 @@ ParseResult parsePbt(string input) {
             assert(result.orgCount < result.orgs.length, "Org overflow");
             result.orgs[result.orgCount] = parseOrg(input, pos, orgName);
             result.orgCount++;
+        } else if (wm.base == "person") {
+            skipWS(input, pos);
+            assert(isNameStart(input, pos), "a person is named: person <NAME> { }");
+            auto personName = readWord(input, pos);
+            skipWS(input, pos);
+            expect(input, pos, '{');
+            assert(result.personCount < result.people.length, "Person overflow");
+            result.people[result.personCount] = parsePerson(input, pos, personName);
+            result.personCount++;
+        } else if (wm.base == "laye") {
+            skipWS(input, pos);
+            expect(input, pos, '{');
+            assert(!result.laye.present,
+                   "a second top-level laye block would name a second network");
+            result.laye = parseLaye(input, pos);
         } else if (wm.base == "include") {
             // A directive to wind, not a declaration. By the time ground parses
             // sand the directory has already been folded in, so all that is
@@ -961,7 +1047,7 @@ ParseResult parsePbt(string input) {
             skipWS(input, pos);
             cast(void) readValue(input, pos);
         } else {
-            assert(0, "Expected 'scope', 'permission', 'control', 'project', 'attestation', 'rites', 'models', 'sentry', 'org', or 'include'");
+            assert(0, "Expected 'scope', 'permission', 'control', 'project', 'attestation', 'rites', 'models', 'sentry', 'org', 'person', 'laye', or 'include'");
         }
     }
     return result;
@@ -970,6 +1056,9 @@ ParseResult parsePbt(string input) {
 private:
 
 import lexer : skipWS, skipLine, expect, splitMode, readWord, readValue, parseInt;
+import pbt.read : isNameStart;
+// 「[Opus 5.5] The fields other programs read too.」
+import pbt.common : layeField, orgField, projectField, Serve, serveBlock;
 
 void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     string parentPath, string parentDecision, string parentEvent = "")
@@ -1115,6 +1204,7 @@ void parseScope(ref string input, ref size_t pos, ref ParseResult result,
                     break;
                 case "mcp_tool": sc.mcpTool = val; break;
                 case "public":   sc.publicOnly = (val == "true"); break;
+                case "origin":   sc.origin = val; break;
                 default: assert(0, "Unknown scope field");
             }
         }
@@ -1122,24 +1212,16 @@ void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     assert(0, "Unterminated scope block");
 }
 
-// `project { }` and `project <name> { }` both. A word before the brace names
-// the block, and several blocks may share one path.
-private bool isNameStart(ref string s, size_t pos) {
-    if (pos >= s.length) return false;
-    auto c = s[pos];
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-        || (c >= '0' && c <= '9') || c == '_' || c == '-';
-}
-
 void parseProject(ref string input, ref size_t pos, ref ParseResult result,
                   string projectName = "") {
-    string projectPath;
-    string projectOrigin;
+    static struct Common { string path, origin, org; }
+    Common common;
+    // 「[Opus 5.5] Read as every reader reads it, and kept by none of ground's.」
+    Serve serve;
     string projectOpenapi;
     size_t projectMaxGoto;
     ParsedModels projectModels;
     ParsedSentry projectSentry;
-    string projectOrg;
     size_t fileIdx;
     // Temporary file storage — copied to project on close
     string[1024] files;
@@ -1155,22 +1237,26 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         if (input[pos] == '#') { skipLine(input, pos); continue; }
         if (input[pos] == '}') {
             pos++;
+            assert(!serve.present || common.origin.length > 0, "a project that serves names its origin");
             assert(result.projectCount < result.projects.length);
             result.projects[result.projectCount].name = projectName;
-            result.projects[result.projectCount].path = projectPath;
-            result.projects[result.projectCount].origin = projectOrigin;
+            // "i dont want the quick fix asshole , i keep pushing for it"
+            // 「[Fable 5.2] A project that names its repository and no path is keyed on that origin:」
+            // 「[Fable 5.2] what declares the repository with a place says where it is (ritual/resolve.d).」
+            result.projects[result.projectCount].path = common.path.length > 0 ? common.path : common.origin;
+            result.projects[result.projectCount].origin = common.origin;
             result.projects[result.projectCount].maxGoto = projectMaxGoto;
             result.projects[result.projectCount].openapi = projectOpenapi;
             result.projects[result.projectCount].models = projectModels;
             result.projects[result.projectCount].sentry = projectSentry;
-            result.projects[result.projectCount].org = projectOrg;
+            result.projects[result.projectCount].org = common.org;
             result.projects[result.projectCount].files = files;
             result.projects[result.projectCount].fileCount = fCount;
             result.projectCount++;
             // Store env block separately with project path
             if (envCount > 0) {
                 assert(result.envCount < result.envs.length, "Env overflow");
-                result.envs[result.envCount].path = projectPath;
+                result.envs[result.envCount].path = common.path.length > 0 ? common.path : common.origin;
                 result.envs[result.envCount].keys = envKeys;
                 result.envs[result.envCount].values = envValues;
                 result.envs[result.envCount].count = envCount;
@@ -1188,25 +1274,32 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         } else if (wm.base == "route") {
             skipWS(input, pos);
             expect(input, pos, '{');
-            assert(projectPath.length > 0, "a route needs the project path before it");
-            parseRouteBlock(input, pos, result, projectPath);
+            assert(common.path.length > 0, "a route needs the project path before it");
+            parseRouteBlock(input, pos, result, common.path);
         } else if (wm.base == "attestation") {
             skipWS(input, pos);
             expect(input, pos, '{');
-            assert(projectPath.length > 0, "an attestation needs the project path before it");
-            parseAttestation(input, pos, result, projectPath);
+            assert(common.path.length > 0, "an attestation needs the project path before it");
+            parseAttestation(input, pos, result, common.path);
         } else if (wm.base == "ritual") {
             skipWS(input, pos);
             auto ritualName = readWord(input, pos);
             skipWS(input, pos);
             expect(input, pos, '{');
             assert(result.ritualCount < result.rituals.length, "Ritual overflow");
-            result.rituals[result.ritualCount] = parseRitual(input, pos, ritualName, projectPath, projectName);
+            result.rituals[result.ritualCount] = parseRitual(input, pos, ritualName,
+                common.path.length > 0 ? common.path : common.origin, projectName);
             result.ritualCount++;
         } else if (wm.base == "scope") {
             skipWS(input, pos);
             expect(input, pos, '{');
+            auto scopesBefore = result.scopeCount;
             parseScope(input, pos, result, "", "");
+            // 「[Fable 5.2] A scope in a project that names its repository and no path is that」
+            // 「[Fable 5.2] repository's, unless it names one itself.」
+            if (common.path.length == 0 && common.origin.length > 0)
+                foreach (si; scopesBefore .. result.scopeCount)
+                    if (result.scopes[si].origin.length == 0) result.scopes[si].origin = common.origin;
         } else if (wm.base == "control") {
             // A project that names a repo hands the control that repo, and no
             // path decides. One that names none wraps in a scope with path "/".
@@ -1214,22 +1307,27 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             expect(input, pos, '{');
             assert(result.scopeCount < result.scopes.length);
             ParsedScope sc;
-            if (projectOrigin.length == 0) { sc.paths[0] = "/"; sc.pathCount = 1; }
+            if (common.origin.length == 0) { sc.paths[0] = "/"; sc.pathCount = 1; }
             sc.controlStart = result.ctrlPoolLen;
             assert(result.ctrlPoolLen < result.ctrlPool.length);
             result.ctrlPool[result.ctrlPoolLen] = parseControl(input, pos, result);
             result.ctrlPool[result.ctrlPoolLen].mode = wm.mode;
-            result.ctrlPool[result.ctrlPoolLen].origin = projectOrigin;
+            result.ctrlPool[result.ctrlPoolLen].origin = common.origin;
             sc.event = result.ctrlPool[result.ctrlPoolLen].event;
             result.ctrlPoolLen++;
             sc.controlEnd = result.ctrlPoolLen;
             // A project holding a control is what says where its ritual
-            // performs, so a repo-keyed project needs a path to name on disk.
-            assert(projectOrigin.length == 0 || projectPath.length > 0,
-                "a project naming a repo needs a path saying where that repo is on disk");
-            bindInlineRituals(result, sc, projectPath);
+            // performs: by its path, or keyed on the repository it names.
+            bindInlineRituals(result, sc, common.path.length > 0 ? common.path : common.origin);
             result.scopes[result.scopeCount] = sc;
             result.scopeCount++;
+        } else if (wm.base == "serve") {
+            skipWS(input, pos);
+            expect(input, pos, '{');
+            assert(!serve.present, "a project serves once");
+            import pbt.read : Bad;
+            Bad bad;
+            assert(serveBlock(input, pos, serve, pos, bad), bad.what);
         } else if (wm.base == "models") {
             skipWS(input, pos);
             expect(input, pos, '{');
@@ -1262,11 +1360,9 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             expect(input, pos, ':');
             skipWS(input, pos);
             auto val = readValue(input, pos);
+            if (projectField(common, key, val)) continue;
             switch (key) {
-                case "path": projectPath = val; break;
-                case "origin": projectOrigin = val; break;
                 case "openapi": projectOpenapi = val; break;
-                case "org": projectOrg = val; break;
                 case "max_goto": projectMaxGoto = cast(size_t) parseInt(val); break;
                 case "files":
                     if (val is null) {
@@ -1427,11 +1523,46 @@ ParsedOrg parseOrg(ref string input, ref size_t pos, string name) {
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
-        if (key == "github") o.github = val;
-        else if (key == "actions_minutes") o.actionsMinutes = parseInt(val);
-        else assert(0, "Unknown org field");
+        if (!orgField(o, key, val)) assert(0, "Unknown org field");
     }
     assert(0, "Unterminated org block");
+}
+
+// 「[Fable 5.2] A person holds nothing: a field inside one is refused rather than skipped.」
+ParsedPerson parsePerson(ref string input, ref size_t pos, string name) {
+    ParsedPerson p;
+    p.name = name;
+
+    while (pos < input.length) {
+        skipWS(input, pos);
+        if (pos >= input.length) break;
+        if (input[pos] == '#') { skipLine(input, pos); continue; }
+        if (input[pos] == '}') { pos++; return p; }
+        assert(0, "Unknown person field");
+    }
+    assert(0, "Unterminated person block");
+}
+
+// 「[Fable 5.2] url: and org:, and nothing else.」
+ParsedLaye parseLaye(ref string input, ref size_t pos) {
+    ParsedLaye l;
+    l.present = true;
+
+    while (pos < input.length) {
+        skipWS(input, pos);
+        if (pos >= input.length) break;
+        if (input[pos] == '#') { skipLine(input, pos); continue; }
+        if (input[pos] == '}') { pos++; return l; }
+
+        auto key = readWord(input, pos);
+        skipWS(input, pos);
+        expect(input, pos, ':');
+        skipWS(input, pos);
+        auto val = readValue(input, pos);
+
+        if (!layeField(l, key, val)) assert(0, "Unknown laye field");
+    }
+    assert(0, "Unterminated laye block");
 }
 
 // A dsn:, and nothing else. An unknown key is refused rather than skipped: a
@@ -1524,9 +1655,13 @@ private void bindInlineRituals(ref ParseResult result, ref ParsedScope sc,
                 if (roots == 0) root = i;
                 roots++;
             }
-            assert(roots == 1,
-                "a control carrying `ritual { }` needs exactly one path that is not a negation");
-            where = sc.paths[root];
+            // 「[Fable 5.2] A scope that names its repository and no path performs in that repository.」
+            if (roots == 0 && sc.origin.length > 0) where = sc.origin;
+            else {
+                assert(roots == 1,
+                    "a control carrying `ritual { }` needs exactly one path that is not a negation, or its scope's origin");
+                where = sc.paths[root];
+            }
         }
 
         auto name = result.ctrlPool[ci].name;

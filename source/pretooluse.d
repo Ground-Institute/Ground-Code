@@ -63,6 +63,8 @@ __gshared bool codexAsks;
 // What the file controls said of a file the Bash call writes, short of a
 // deny: carried on whatever the call is answered with.
 __gshared const(char)[] shellWriteSaid;
+// 「[Opus 5.5] Where a clone or worktree aimed at the scratchpad was put instead (scratchclone.d).」
+__gshared const(char)[] scratchCloneSaid;
 
 // While an apply_patch is answered a file at a time, each file's answer is
 // kept here, and the patch gets one answer for all of them.
@@ -313,10 +315,11 @@ void writeResponse(const(char)[] command, const(char)[] context, const(char)[] d
 {
     __gshared char[262144] out_ = "";
     __gshared Buf said;
-    if (shellWriteSaid.length > 0 || scrubSaid.length > 0) {
+    if (shellWriteSaid.length > 0 || scrubSaid.length > 0 || scratchCloneSaid.length > 0) {
         said = Buf.init;
         if (scrubSaid.length > 0) said.put(scrubSaid);
         if (shellWriteSaid.length > 0) { if (said.len > 0) said.put(" | "); said.put(shellWriteSaid); }
+        if (scratchCloneSaid.length > 0) { if (said.len > 0) said.put(" | "); said.put(scratchCloneSaid); }
         if (context.length > 0) { said.put(" | "); said.put(context); }
         context = said.slice();
     }
@@ -330,27 +333,6 @@ void writeResponse(const(char)[] command, const(char)[] context, const(char)[] d
 // beside description/timeout_ms/persistent, and the Bash answer dropped those.
 bool takesUpdatedInput(const(char)[] toolName) {
     return toolName == "Bash";
-}
-
-// The commands a gate stands in front of. Every other Bash call would pay for
-// a corpus nothing is about to read.
-// `git add` is here for the corpus, not for a gate of its own: the binary
-// refusal asks whether the operator went ahead, and a go-ahead typed while
-// the turn ran is not in the store until the transcript is walked.
-private static immutable string[7] GATED = [
-    "git commit", "git merge", "git checkout -b", "git switch -c", "gh pr", "kill",
-    "git add",
-];
-
-// Whether this call is one whose decision depends on what the user said.
-bool needsCorpus(const(char)[] toolName, const(char)[] command) {
-    if (toolName == "Write" || toolName == "Edit") return true;
-    if (command is null) return false;
-
-    foreach (g; GATED)
-        if (contains(command, g)) return true;
-
-    return false;
 }
 
 // The two fields whose text lands in a file. file_path is deliberately absent,
@@ -450,12 +432,14 @@ void subagentRewrite(const(char)[] input, const(char)[] cwd, const(char)[] sessi
     pendingWhy = why[0 .. wn];
 }
 
-// A message to a subagent resumes it on the model it was started on. Why a
-// SendMessage is refused, when it is to one started on its session's own;
-// empty for every other message.
+// A message to a subagent resumes it. Why a SendMessage is refused, when it is
+// to a subagent this session started, whatever model it was started on; empty
+// for every other message.
+// "no subagents ever anynore period"
+// "some people might like them, good for them"
 const(char)[] resumesOnItsSessions(const(char)[] input) {
     import parse : extractTranscriptPath, extractToolInputRegion;
-    import subagent : subagentsDir, namedNoModel, isAgent, sentTo;
+    import subagent : subagentsDir, isAgent, sentTo;
     import core.sys.posix.dirent : opendir, readdir, closedir;
     import core.sys.posix.fcntl : open, O_RDONLY;
     import core.sys.posix.unistd : read, close;
@@ -492,13 +476,13 @@ const(char)[] resumesOnItsSessions(const(char)[] input) {
         close(fd);
         if (got <= 0) continue;
         auto note = meta[0 .. cast(size_t) got];
-        if (!isAgent(name, note, to) || !namedNoModel(note)) continue;
+        if (!isAgent(name, note, to)) continue;
 
         __gshared char[1024] why = 0;
         size_t wn;
         void say(const(char)[] t) { foreach (c; t) if (wn < why.length) why[wn++] = c; }
         say(to);
-        say(" was started on its session's model, and a message resumes it there. A subagent runs on what the models block picks: start a new one and hand it what this one reported.");
+        say(" is a subagent, and a message resumes it. No subagents, ever: its transcript stays readable beside this session's; the work goes to a session of its own, named, that owns what carries its name.");
         return why[0 .. wn];
     }
     return "";
@@ -772,7 +756,13 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
     pendingWhy = null;
     pendingDeny = null;
     scrubSaid = null;
-    if (computeRewrite(input, toolName, cwd)) {
+    // "i did not stop wanting it"
+    // 「[Opus 5.5] A rewrite is a control's too: with gates off none is made, the fixtures」
+    // 「[Opus 5.5] included. On 2026-11-28 gates off was said and a login's own address was」
+    // 「[Opus 5.5] still made a fixture before it ran.」
+    import gates : gatesOff;
+    immutable rewritesLifted = gatesOff(sessionId);
+    if (!rewritesLifted && computeRewrite(input, toolName, cwd)) {
         import fired : noteFiredNow;
         noteFiredNow(sessionId, "PreToolUse", "rewrite", "rewrite", "rewrite", cwd);
     }
@@ -787,7 +777,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
     // A command's text leaves with it: a commit message, a PR body, a heredoc,
     // a request. What names a person in one is a fixture before it runs.
     bool commandScrubbed = false;
-    if (command !is null) {
+    if (command !is null && !rewritesLifted) {
         import git : repoRoot;
         import pii : scrub;
         import controls : parsedOnce;
@@ -821,23 +811,10 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
         g_input = input;
     }
 
-    // A gate reads the corpus, and a message typed mid-turn is not in it until
-    // the transcript is walked.
-    if (needsCorpus(toolName, command)) {
-        import parse : extractTranscriptPath;
-        import queued : ingestTranscript;
-        import db : openDb, sqlite3_close;
-
-        auto tp = extractTranscriptPath(input);
-        if (tp !is null) {
-            auto qdb = openDb();
-            if (qdb !is null) {
-                ingestTranscript(qdb, tp, sessionId, cwd);
-                sqlite3_close(qdb);
-            }
-        }
-        tCorpus = usecNow();
-    }
+    // A gate reads the corpus. A message typed mid-turn is in it: every hook
+    // keeps the transcript's new lines, and reads them, before this one runs
+    // (transcript.d, from hookrun).
+    tCorpus = usecNow();
 
     if (command !is null) {
 
@@ -929,6 +906,38 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
 
         tBinary = usecNow();
 
+        // "LISTEN TO ME, I WANT TO BAN GIT CLONES IN SCRATCHPADS"
+        // 「[Opus 5.5] Moved before anything else reads the command, so the controls meet it」
+        // 「[Opus 5.5] where it will run. scratchclone.d holds the why.」
+        scratchCloneSaid = null;
+        if (toolName == "Bash") {
+            import scratchclone : outOfScratch, toldOf, takenOnDisk, repoHome, Moved, claudeTmpRoot;
+            import matcher : shellHome;
+            import core.stdc.stdlib : getenv;
+            __gshared char[4096] rootBuf = 0;
+            __gshared char[262144] movedCmd = 0;
+            __gshared Moved mv;
+            __gshared char[4096] told = 0;
+            auto rn = claudeTmpRoot(rootBuf[]);
+            auto job = getenv("CLAUDE_JOB_DIR\0".ptr);
+            size_t jl = 0;
+            if (job !is null) while (job[jl] != 0) jl++;
+            // 「[Opus 5.5] Claude Code hands every hook CLAUDE_PROJECT_DIR, the session's own」
+            // 「[Opus 5.5] directory (the sky's env, 2026-11-18); cwd is where the shell stands.」
+            auto pd = getenv("CLAUDE_PROJECT_DIR\0".ptr);
+            size_t pl = 0;
+            if (pd !is null) while (pd[pl] != 0) pl++;
+            auto workDir = pl > 0 ? pd[0 .. pl] : cwd;
+            mv = outOfScratch!(takenOnDisk, repoHome)(command, cwd, workDir, shellHome(), rootBuf[0 .. rn],
+                job is null ? "" : job[0 .. jl], movedCmd[]);
+            if (mv.moved) {
+                command = movedCmd[0 .. mv.len];
+                scratchCloneSaid = told[0 .. toldOf(mv, told[])];
+                import fired : noteFiredNow;
+                noteFiredNow(sessionId, "PreToolUse", "rewrite", "clone-out-of-scratch", "rewrite", cwd);
+            }
+        }
+
         // "i will be able to trace back to the exact conversation, even years back"
         bool provenanced = false;
         {
@@ -991,9 +1000,14 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
                 }
             }
 
+            // "i need to be able to say gates off"
+            import gates : gatesOff;
+            auto lifted = gatesOff(sessionId);
+
             foreach (idx; 0 .. results.count) {
                 auto m = results.matches[idx];
                 auto c = m.control;
+                if (lifted) continue;
                 {
                     import control_handlers : sparedByModel, sparedByAgent;
                     if (sparedByModel(sessionModel, *c)) continue;
@@ -1247,7 +1261,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
             return 0;
         }
         // The commit with its sessions is the command, whoever else spoke.
-        if (provenanced || shellWriteSaid.length > 0 || commandScrubbed) writeResponse(command, "", "");
+        if (provenanced || shellWriteSaid.length > 0 || commandScrubbed || scratchCloneSaid.length > 0) writeResponse(command, "", "");
         return 0;
     }
 
@@ -1271,6 +1285,20 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
                 }
             }
             exitLabel = "file-perm-deny";
+            // "we catch what the model wanted to put in there"
+            // "detected and PR'ed"
+            // A refused write to governance is kept for its pull request, and
+            // the refusal says so (proposed.d).
+            import proposed : isGoverned, keepProposal;
+            if (isGoverned(filePath)) {
+                import parse : extractWrittenText;
+                __gshared Buf refusal;
+                refusal = Buf.init;
+                refusal.put(permResult.msg);
+                refusal.put(keepProposal(filePath, extractWrittenText(input), sessionId, cwd));
+                writeDenyResponse(refusal.slice());
+                return 0;
+            }
             writeDenyResponse(permResult.msg);
             return 0;
         }
@@ -1327,7 +1355,8 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
     }
 
     // "Subagents Alwys Opus, never Fable, Fable is for what is worth human attention span"
-    // A message to a subagent started on its session's model would run it there again.
+    // "no subagents ever anynore period"
+    // A message to a subagent would run it again.
     if (toolName == "SendMessage") {
         auto resumed = resumesOnItsSessions(input);
         if (resumed.length > 0) {
@@ -1407,11 +1436,36 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
         const(char)[] toolInput;
         bool toolInputExtracted = false;
 
+        // "i need to be able to say gates off"
+        import gates : gatesOff;
+        auto lifted = gatesOff(sessionId);
+
+        // The session's model, for a control unless_model spares: file
+        // controls were never asked it, so `unless_model: "fable"` on a quote
+        // gate held Fable all the same.
+        const(char)[] fileModel;
+        {
+            import db : modelOf;
+            __gshared char[128] fileModelBuf = 0;
+            if (db !is null) {
+                auto held = modelOf(db, sessionId).model();
+                auto n = held.length < fileModelBuf.length ? held.length : fileModelBuf.length;
+                fileModelBuf[0 .. n] = held[0 .. n];
+                fileModel = fileModelBuf[0 .. n];
+            }
+        }
+
         foreach (ref sc; allScopes) {
+            if (lifted) break;
             if (!scopeMatches(sc, cwd)) continue;
             if (sc.cmdCount > 0) continue; // scope-level cmd scopes only apply to Bash commands
             foreach (ref c; sc.controls) {
                 if (c.cmd.len > 0) continue; // command controls handled above
+                {
+                    import control_handlers : sparedByModel, sparedByAgent;
+                    if (sparedByModel(fileModel, c)) continue;
+                    if (sparedByAgent(codexAsks ? "codex" : "claude", c)) continue;
+                }
 
                 // Set when a check could not evaluate its condition; replaces the
                 // authored msg so the user reads what was measured, not a guess.

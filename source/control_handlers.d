@@ -3,6 +3,7 @@ module control_handlers;
 import matcher : contains;
 import hooks : CheckResult, fires, passes, Control;
 import db : sqlite3, ZBuf;
+import queued : PROMPTS_OF, SAID_ORDER;
 
 // Verdict for the approval-gated handlers (commit / merge / kill).
 //
@@ -108,27 +109,36 @@ CheckResult commitNotRequested(const(char)[] cwd, const(char)[] input) {
 
     // Find the most recent successful git commit — GroundedPostToolUse fires only after
     // the commit actually ran (denied PreToolUse never reaches PostToolUse).
-    enum lastCommitSql = "SELECT rowid FROM attestations WHERE json_extract(predicates, '$[0]') = 'GroundedPostToolUse' AND json_extract(contexts, '$[0]') = ?1 AND json_extract(attributes, '$.control') = 'commit-push-reminder' ORDER BY rowid DESC LIMIT 1\0";
+    enum lastCommitSql = "SELECT timestamp FROM attestations WHERE json_extract(predicates, '$[0]') = 'GroundedPostToolUse' AND json_extract(contexts, '$[0]') = ?1 AND json_extract(attributes, '$.control') = 'commit-push-reminder' ORDER BY timestamp DESC, rowid DESC LIMIT 1\0";
 
     sqlite3_stmt* commitStmt;
-    long lastCommitRowid = 0;
+    // 「[Opus 5.5] When the last commit ran; before any, the start of time.」
+    __gshared char[40] lastCommitAt = 0;
+    size_t lastCommitLen = 0;
     if (sqlite3_prepare_v2(db, lastCommitSql.ptr, -1, &commitStmt, null) == SQLITE_OK) {
         sqlite3_bind_text(commitStmt, 1, ctx.ptr(), cast(int) ctx.len, SQLITE_TRANSIENT);
         if (sqlite3_step(commitStmt) == SQLITE_ROW)
-            lastCommitRowid = sqlite3_column_int64(commitStmt, 0);
+        {
+            import db : sqlite3_column_text;
+            auto at = sqlite3_column_text(commitStmt, 0);
+            while (at !is null && at[lastCommitLen] != 0 && lastCommitLen < lastCommitAt.length) {
+                lastCommitAt[lastCommitLen] = at[lastCommitLen];
+                lastCommitLen++;
+            }
+        }
         sqlite3_finalize(commitStmt);
     }
 
     // Check last 3 user messages after the last commit — any approval counts.
     // Window: 3 past messages. After denial, user says "ok"/"y", next attempt sees it.
-    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 AND rowid > ?2 ORDER BY rowid DESC LIMIT 3\0";
+    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " AND timestamp > ?2 ORDER BY " ~ SAID_ORDER ~ " LIMIT 3\0";
 
     import db : sqlite3_column_text;
     sqlite3_stmt* userStmt;
     bool userSaid = false;
     if (sqlite3_prepare_v2(db, last3Sql.ptr, -1, &userStmt, null) == SQLITE_OK) {
         sqlite3_bind_text(userStmt, 1, ctx.ptr(), cast(int) ctx.len, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(userStmt, 2, lastCommitRowid);
+        sqlite3_bind_text(userStmt, 2, lastCommitAt.ptr, cast(int) lastCommitLen, SQLITE_TRANSIENT);
         int msgIdx = 0;
         while (sqlite3_step(userStmt) == SQLITE_ROW) {
             auto text = sqlite3_column_text(userStmt, 0);
@@ -146,12 +156,12 @@ CheckResult commitNotRequested(const(char)[] cwd, const(char)[] input) {
         sqlite3_finalize(userStmt);
     }
 
-    // Standing approval. Deliberately ignores lastCommitRowid: the whole point
+    // 「[Opus 5.5] Standing approval. Deliberately ignores the last commit: the whole point」
     // is that a bare "commit" is not spent by the first commit it authorises.
     // Only the single newest prompt counts — the moment the user says anything
     // else, the standing approval is over and the window rules apply again.
     if (!userSaid) {
-        enum newestSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 1\0";
+        enum newestSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 1\0";
         sqlite3_stmt* newestStmt;
         if (sqlite3_prepare_v2(db, newestSql.ptr, -1, &newestStmt, null) == SQLITE_OK) {
             sqlite3_bind_text(newestStmt, 1, ctx.ptr(), cast(int) ctx.len, SQLITE_TRANSIENT);
@@ -200,7 +210,7 @@ CheckResult mergeNotRequested(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum last5Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 5\0";
+    enum last5Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 5\0";
 
 
     sqlite3_stmt* stmt;
@@ -446,7 +456,7 @@ bool operatorWentAhead(int limit) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 8\0";
+    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 8\0";
 
     sqlite3_stmt* stmt;
     bool went = false;
@@ -578,7 +588,7 @@ CheckResult killNotRequested(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 3\0";
+    enum last3Sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 3\0";
 
     sqlite3_stmt* stmt;
     bool userSaid = false;
@@ -648,7 +658,7 @@ private bool userRecentlySaid(const(char)[] word, int limit) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 8\0";
+    enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 8\0";
 
     sqlite3_stmt* stmt;
     bool said = false;
@@ -773,7 +783,7 @@ CheckResult branchNotRequested(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum lastSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND json_extract(contexts, '$[0]') = ?1 ORDER BY rowid DESC LIMIT 5\0";
+    enum lastSql = "SELECT json_extract(attributes, '$.prompt') FROM attestations WHERE " ~ PROMPTS_OF ~ " ORDER BY " ~ SAID_ORDER ~ " LIMIT 5\0";
 
     sqlite3_stmt* stmt;
     bool userSaid = false;
@@ -825,7 +835,8 @@ CheckResult quoteChronology(const(char)[] cwd, const(char)[] input) {
     ctx.put("session:");
     ctx.put(g_sessionId);
 
-    enum saidSql = "SELECT MIN(rowid) FROM attestations WHERE json_extract(contexts, '$[0]') = ?1 AND json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') AND instr(json_extract(attributes, '$.prompt'), ?2) > 0\0";
+    enum saidSql = // When it was first said, in milliseconds: by rowid, a prompt stored late read as said late.
+    "SELECT CAST(round((julianday(MIN(timestamp)) - 2440587.5) * 86400000) AS INTEGER) FROM attestations WHERE " ~ PROMPTS_OF ~ " AND instr(json_extract(attributes, '$.prompt'), ?2) > 0\0";
 
     enum MAX_SPANS = 64;
     long[MAX_SPANS] said;
@@ -1032,6 +1043,148 @@ CheckResult quoteProvenance(const(char)[] cwd, const(char)[] input) {
     attestEvent(db, QUOTE_CLAIMED, cwd, g_sessionId, body_.slice(), "quote");
     sqlite3_close(db);
     return passes();
+}
+
+// 「[Opus 5.5] Whether a span is written in capitals: it holds a letter, and none of its」
+// 「[Opus 5.5] letters is lowercase.」
+bool inCapitals(const(char)[] span) {
+    bool upper = false;
+    foreach (c; span) {
+        if (c >= 'a' && c <= 'z') return false;
+        if (c >= 'A' && c <= 'Z') upper = true;
+    }
+    return upper;
+}
+
+unittest {
+    assert(inCapitals("I WANT ? FOR WHEN A MODEL ENDS A TURN"));
+    assert(inCapitals("CAPITAL S"));
+    assert(!inCapitals("say a session is a line"));
+    assert(!inCapitals("I WANT it"), "one lowercase letter is not capitals");
+    assert(!inCapitals("? 3 --"), "no letter is no capitals");
+    assert(!inCapitals(""));
+}
+
+// 「[Opus 5.5] The commands that write a commit message or what a pull request or an issue」
+// 「[Opus 5.5] says. What they carry is prose, wherever it stands in the command.」
+private static immutable string[4] WRITES_PROSE = ["git commit", "gh pr ", "gh issue ", "gh release "];
+
+// 「[Opus 5.5] The first stretch between two quotation marks of a command that is more」
+// 「[Opus 5.5] than one word and in capitals, or null. A command quotes its message in」
+// 「[Opus 5.5] the shell's own marks and the user's words inside those with escaped ones,」
+// 「[Opus 5.5] so every stretch between two marks is read, the escapes taken away first.」
+const(char)[] capitalsInCommand(const(char)[] command) {
+    bool writes = false;
+    foreach (w; WRITES_PROSE) if (contains(command, w)) writes = true;
+    if (!writes) return null;
+
+    __gshared char[8192] plain = 0;
+    size_t n;
+    foreach (i, c; command) {
+        if (c == '\\' && i + 1 < command.length && command[i + 1] == '"') continue;
+        if (n < plain.length) plain[n++] = c;
+    }
+    auto text = plain[0 .. n];
+
+    size_t open = 0;
+    while (open < text.length && text[open] != '"') open++;
+    while (open < text.length) {
+        size_t close = open + 1;
+        while (close < text.length && text[close] != '"') close++;
+        if (close >= text.length) break;
+        auto inside = trimWS(text[open + 1 .. close]);
+        bool words = false;
+        foreach (c; inside) if (c == ' ' || c == '\t' || c == '\n') words = true;
+        if (words && inCapitals(inside)) return inside;
+        open = close;
+    }
+    return null;
+}
+
+unittest {
+    // 「[Opus 5.5] A heredoc carries the user's marks as they are.」
+    assert(capitalsInCommand("git commit -F - <<'EOF'\nA line\n\n\"I WANT ? FOR WHEN A MODEL ENDS A TURN\"\nEOF") !is null);
+    // 「[Opus 5.5] Inside -m they are escaped, and the message's own marks are around them.」
+    assert(capitalsInCommand(`git commit -m "they said \"CAPITAL S\" today"`) == "CAPITAL S");
+    assert(capitalsInCommand(`gh pr create --title "x" --body "the owner: \"LIKE WITH ESC\""`) !is null);
+    assert(capitalsInCommand(`gh issue comment 3 --body "\"NOT SAID THIS WAY\""`) !is null);
+
+    // 「[Opus 5.5] Words in lowercase pass, and so does a single word in capitals.」
+    assert(capitalsInCommand(`git commit -m "they said \"say a session is a line\""`) is null);
+    assert(capitalsInCommand(`git commit -m "README: \"PR\" fixed"`) is null);
+    // 「[Opus 5.5] A command that writes no prose is not read.」
+    assert(capitalsInCommand(`echo "I WANT ? FOR WHEN"`) is null);
+}
+
+// 「[Opus 5.5] The user's text in capitals is not quoted, whatever it said. In a file」
+// 「[Opus 5.5] written by Edit or Write, the spans are the ones the write claims the user」
+// 「[Opus 5.5] said (quoteClaims), so one already standing in the file is not asked again.」
+// 「[Opus 5.5] In a command, it is the prose a commit message, a pull request, an issue or」
+// 「[Opus 5.5] a release carries.」
+CheckResult quoteInCapitals(const(char)[] cwd, const(char)[] input) {
+    import parse : extractWrittenText, extractFilePath, extractToolName, extractCommand;
+    import zbuf : ZBuf;
+
+    // 「[Opus 5.5] A Bash control is handed the segment of the command it matched, not」
+    // 「[Opus 5.5] the hook's input (matcher.d); the whole of it is in g_input.」
+    auto src = extractToolName(input) is null ? g_input : input;
+    __gshared ZBuf observed;
+    CheckResult refused(const(char)[] text) {
+        observed.reset();
+        observed.put("this quoted span is in capitals: \"");
+        observed.put(text.length > 200 ? text[0 .. 200] : text);
+        observed.put("\"");
+        return CheckResult(true, cast(string) observed.slice());
+    }
+
+    if (extractToolName(src) == "Bash") {
+        auto command = extractCommand(src);
+        if (command is null) return passes();
+        auto shouted = capitalsInCommand(command);
+        return shouted is null ? passes() : refused(shouted);
+    }
+
+    auto written = extractWrittenText(src);
+    if (written is null) return passes();
+    auto path = extractFilePath(src);
+
+    auto claims = quoteClaims(written, path, (const(char)[] span) => spanStandsInFile(src, span));
+    foreach (i; 0 .. claims.count) {
+        auto text = claims.span(written, i);
+        if (inCapitals(text)) return refused(text);
+    }
+    return passes();
+}
+
+unittest {
+    enum shouted = `{"tool_name":"Write","tool_input":{"file_path":"/nonexistent/notes.md","content":"he said\n\"I WANT ? FOR WHEN A MODEL ENDS A TURN\"\n"}}`;
+    assert(quoteInCapitals("", shouted).fired);
+
+    enum said = `{"tool_name":"Write","tool_input":{"file_path":"/nonexistent/notes.md","content":"he said\n\"say a session is a line\"\n"}}`;
+    assert(!quoteInCapitals("", said).fired);
+
+    // 「[Opus 5.5] A string in code is not a quote, in capitals or not.」
+    enum code = `{"tool_name":"Edit","tool_input":{"file_path":"/nonexistent/a.go","new_string":"x := \"NOT A QUOTE\"\n"}}`;
+    assert(!quoteInCapitals("", code).fired);
+
+    // 「[Opus 5.5] In a comment it is.」
+    enum comment = `{"tool_name":"Edit","tool_input":{"file_path":"/nonexistent/a.go","new_string":"// \"CAPITAL S\"\n"}}`;
+    assert(quoteInCapitals("", comment).fired);
+
+    // 「[Opus 5.5] A commit message, as the hook carries it: JSON around the command.」
+    enum commit = `{"tool_name":"Bash","tool_input":{"command":"git commit -m \"they said \\\"CAPITAL S\\\" today\""}}`;
+    assert(quoteInCapitals("", commit).fired);
+
+    enum quiet = `{"tool_name":"Bash","tool_input":{"command":"git commit -m \"they said \\\"capital s\\\" today\""}}`;
+    assert(!quoteInCapitals("", quiet).fired);
+
+    // 「[Opus 5.5] As a Bash control calls it: the segment, with the hook's input in g_input.」
+    auto was = g_input;
+    g_input = commit;
+    assert(quoteInCapitals("", `git commit -m "they said \"CAPITAL S\" today"`).fired);
+    g_input = quiet;
+    assert(!quoteInCapitals("", `git commit -m "they said \"capital s\" today"`).fired);
+    g_input = was;
 }
 
 CheckResult strikethroughCheck(const(char)[] cwd, const(char)[] input) {

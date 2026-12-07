@@ -2,7 +2,7 @@
 module machine;
 
 /// Whether pbt names the node at the top level: a qntx block starting its line, as `ground fmt`
-/// lays every pbt out and code/node.d reads it. Only a machine's controls name the node.
+/// lays every pbt out. Only a machine's controls name the node.
 bool namesNode(string pbt) {
     size_t line = 0;
     while (line < pbt.length) {
@@ -14,6 +14,23 @@ bool namesNode(string pbt) {
             if (p < end && pbt[p] == '{') return true;
         }
         line = end + 1;
+    }
+    return false;
+}
+
+// "and i want to get rid of the symlink"
+/// 「[Fable 5.2] Whether origin is ground's own repository: by the name it has and the name it had.」
+/// 「[Fable 5.2] GitHub tells neither from the other by case.」
+bool isGround(string origin) {
+    static immutable string[] own = ["ground-institute/ground-code", "teranos/ground"];
+    foreach (name; own) {
+        if (origin.length != name.length) continue;
+        bool same = true;
+        foreach (i, c; origin) {
+            char lower = (c >= 'A' && c <= 'Z') ? cast(char)(c + 32) : c;
+            if (lower != name[i]) { same = false; break; }
+        }
+        if (same) return true;
     }
     return false;
 }

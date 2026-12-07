@@ -66,11 +66,11 @@ Agent corrects itself and checks the transcripts.
 ## Install as a plugin for Claude Code. 
 
 ```
-claude /plugin marketplace add teranos/ground
-claude /plugin install ground@teranos-ground
+claude plugin marketplace add Ground-Institute/Ground-Code
+claude plugin install ground@ground
 ```
 
-On first session, ground detects the binary isn't installed and tells Claude how to set it up — prebuilt binaries are available from [GitHub Releases](https://github.com/teranos/ground/releases).
+On x86_64 Linux, the first session with no `ground_hook` fetches the five binaries from the latest [release](https://github.com/Ground-Institute/Ground-Code/releases) into `~/.local/bin`. They are static: nothing else is installed, and nothing is compiled.
 
 To build from source instead (requires [Nix](https://nixos.org/download/); `flake.lock` pins LDC, dub, libsqlite3, libcurl and libgit2):
 
@@ -86,7 +86,7 @@ If you are developing ground, `make install-parity` also installs `ground_parity
 
 ## How it works
 
-`ground_hook` runs as a Claude Code hook across all events. The contract it answers is the pinned agent binaries' own: `ground_parity` shows how much of each version's ground covers. Every event is attested with its full payload, and goes to QNTX without its tool payloads. Actions for command controls:
+`ground_hook` runs as a Claude Code hook across all events. The contract it answers is the pinned agent binaries' own: `ground_parity` shows how much of each version's ground covers. Every event is attested with its full payload, and goes to QNTX without its tool payloads. Every line of the session's transcript, and of each subagent's, is kept as written, whatever its type: what no hook carries, a slash command or a mode change, is in the store too. Actions for command controls:
 
 - **arg** — insert missing arguments after the matched command
 - **omit** — strip unwanted flags from the command

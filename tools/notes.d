@@ -7,7 +7,7 @@ module notes;
 // the pbt fixtures and the operator's quotes stay in source, where they are
 // proved and recorded; press joins the two and stops on anything it cannot join.
 
-import cases : splitLines;
+import cases : splitLines, unquoted;
 
 // One case's note: its name, the chapter whose file it is in, where its `## `
 // heading stands, and the lines under it.
@@ -47,7 +47,7 @@ NoteFile readNote(string file, string chapter, string text) {
         auto line = trimRight(raw);
         auto t = trimLeft(line);
         if (t == "##" || startsWith(t, NAME_MARK)) {
-            auto name = t.length > 2 ? trimLeft(t[2 .. $]) : "";
+            auto name = t.length > 2 ? unquoted(trimLeft(t[2 .. $])) : "";
             if (name.length == 0) {
                 f.refused ~= at(file, n) ~ "`##` names no case. "
                     ~ "Write after it the name a case carries on its `// book:` line in source.";

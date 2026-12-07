@@ -270,7 +270,7 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
             __gshared typeof(holdLanded("", "")) held;
             held = holdLanded(home[0 .. hl], originOf(cwd));
             if (held.what == SandHeld.refused) {
-                import errors : GroundError, deliverError;
+                import errors : GroundError, deliverError, formatResult;
                 import core.stdc.time : time;
                 GroundError err;
                 err.origin    = "sandload";
@@ -278,7 +278,19 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
                 err.exitCode  = -1;
                 err.sessionId = cast(string) sessionId;
                 err.timestamp = cast(long) time(null);
-                cast(void) deliverError(err);
+                // "ALSO, IT SPAMS, ONCE IS FINE"
+                // The same refusal on every hook of the session is said to it once.
+                bool said = false;
+                {
+                    import db : openDb, sqlite3_close;
+                    import immediate : saidToSession;
+                    auto sdb = openDb();
+                    if (sdb !is null) {
+                        said = saidToSession(sdb, sessionId, err.controlName, formatResult(err));
+                        sqlite3_close(sdb);
+                    }
+                }
+                if (!said) cast(void) deliverError(err);
             }
         }
     }
@@ -296,6 +308,12 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
         outer.store.openUs = tWrite - tOpen;
         if (db !is null) {
             attestEvent(db, eventName, cwd, sessionId, input);
+            // "where the principle is we get all of it."
+            // What no hook carries is in the transcript: every line of it is kept.
+            {
+                import transcript : keepFromHook;
+                keepFromHook(db, input, sessionId, cwd);
+            }
             // codex runs no statusline for ug to read its model from.
             {
                 import parse : codexModel;
@@ -379,11 +397,13 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
     // SessionStart — emit arch context on startup/clear
     if (event == HookEvent.SessionStart) {
         auto source = extractSource(input);
+        import parse : extractTranscriptPath;
         import sessionstart : handleSessionStart;
         import parse : extractPermissionMode;
         // Claude's SessionStart carries permission_mode; Codex's does not.
         // turn_id identifies Codex tool events, but is absent at session start.
-        return handleSessionStart(source, cwd, sessionId, extractPermissionMode(input) !is null);
+        return handleSessionStart(source, cwd, sessionId, extractTranscriptPath(input),
+                                  extractPermissionMode(input) !is null);
     }
 
     // The only event that reaches the person and costs nothing: exit 2 shows

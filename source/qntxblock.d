@@ -5,18 +5,34 @@ module qntxblock;
 
 import lexer : skipWS, skipLine, expect, readWord, readValue;
 
-// 「[Opus 5.5] The qntx { } block. At the top level it names the nodes: url, where ground writes its」
-// 「[Opus 5.5] namespace, and token, the path of the file holding what url is spoken to with — empty」
-// 「[Opus 5.5] means QNTX_TOKEN, then ~/.qntx/token. gateway is the node signed in to with ~/.qntx/token.」
+// The qntx { } block. At the top level it names the node: url, where ground
+// writes its namespace, signed with ~/.qntx/key; gateway, the node signed in to.
+//
+// "A signature proves the key, and nothing reusable leaves the node."
 struct ParsedQntx {
     bool present;
     string url;
-    string token;
     string model;   // what ground code prompts through the gateway
     string gateway; // the node signed in to: it answers prompts and gives the sand; url when empty
 }
 
-// 「[Opus 5.5] url:, token:, model: and gateway:, and nothing else.」
+// 「[Fable 5.2] A sand hands ground code its node as this struct (bin/sand.d, code/node.d). Its」
+// 「[Fable 5.2] layout, folded to one number: a sand built for another layout is not read.」
+enum ulong NODE_ABI = () {
+    import std.conv : to;
+    string s = "ParsedQntx:" ~ to!string(ParsedQntx.sizeof) ~ "{";
+    static foreach (i, field; ParsedQntx.tupleof)
+        s ~= __traits(identifier, field) ~ "@" ~ to!string(ParsedQntx.tupleof[i].offsetof) ~ ":"
+            ~ typeof(field).stringof ~ ";";
+    ulong h = 0xcbf29ce484222325;
+    foreach (c; s) {
+        h ^= cast(ubyte) c;
+        h *= 0x100000001b3;
+    }
+    return h;
+}();
+
+// url:, model: and gateway:, and nothing else.
 ParsedQntx parseQntxBlock(ref string input, ref size_t pos) {
     ParsedQntx q;
     q.present = true;
@@ -33,7 +49,7 @@ ParsedQntx parseQntxBlock(ref string input, ref size_t pos) {
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
-        if (key == "token") q.token = val;
+        if (key == "token") assert(0, "a qntx block names no token: ground signs with ~/.qntx/key");
         else if (key == "url") q.url = val;
         else if (key == "model") q.model = val;
         else if (key == "gateway") q.gateway = val;

@@ -13,6 +13,54 @@ ground shovel session ses90l3m
 # post the pbt's attestations to their backends (make install does):
 ground attest
 
+# the sessions that branched from the one this ground runs in, by their id:
+ground forks
+# the same, as the data ag draws:
+ground forks json
+# this session's key and name go to one of them, and its key comes here:
+ground forks give fa8a1589-576c-4ecb-84c8-f7d0f357b448
+
+# the session this ground runs in takes a name at its node, by its own key;
+# a name another agent holds is refused, and so is what the node holds to be no name:
+ground name Alder
+
+# the Authorization line for one request to a node, signed by ~/.qntx/key,
+# for curl -H "$(ground sign <url>)" <url>:
+ground sign https://api.q.sbvh.nl/n/l/api/plugins
+
+# who this ground's pbt says administers the laye it names, and whether that laye says so too:
+ground laye
+# what this ground's pbt says of its laye, as the data that laye reads:
+ground laye json
+
+# say something to the session that holds a name, as this session, by its own key:
+ground say Slate "the build on k is red"
+
+# whether what was said was received, by the Task the saying answered with:
+ground heard Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
+
+# say by hand that this session received what a Task said to its name; sky
+# says so itself as it hands the words over:
+ground received 01a1d0c3-0922-759f-a495-a1e92e3a6851
+
+# bring this session's memory in step with its Memory Store at its node, both ways:
+ground memory
+
+# what waits for this session, and what it said that waits for another, as mycelia kept them:
+ground collected
+# the same, as the data ag draws above the prompt:
+ground collected json
+# what a person does with what waits for an agent, made by mycelia in the person's session:
+ground collected release Mycelia
+ground collected hold Mycelia 18:00
+ground collected cancel Mycelia 6f1c2a9d3b4e5f60
+
+# where a rule in Claude Code's settings JSON says other than ground says:
+ground disagreements
+
+# take those rules out of the JSON, so only ground's stand:
+ground agree
+
 # timing table:
 ground profile
 # one event, its phases and its worst runs:
@@ -51,6 +99,11 @@ ground mcp tools/call '{"name":"echo","arguments":{"text":"hello"}}' -- /path/to
 
 # a text with fixtures in place of what names a person, what was found on stderr:
 ground scrub < text
+
+# every transcript's lines kept, and each file checked against what was kept:
+ground keep
+# what is kept sent to a node reached directly, the primary signing and carrying none of it:
+ground keep send http://k.tail.sbvh.nl:8770
 
 # strip the bulk out of the db (make install does):
 ground decay

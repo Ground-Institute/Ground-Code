@@ -17,6 +17,13 @@ enum EDIT_INDEX = "CREATE INDEX IF NOT EXISTS idx_attestations_edit_path ON atte
 // 「[Opus 5.5] and of "claimed" (< 0) is never fooled by it.」
 enum BEFORE_STREAM = 1;
 
+// "Q should never be used for backfill type ops"
+// "we dont really need to put all the PostTool to k, unless we can reach k directly"
+// 「[Fable 5.2] A row that goes to a node only directly: never claimed by the stream, which goes」
+// 「[Fable 5.2] through q. Every transcript line is one (it carries tool output), and so is a row」
+// 「[Fable 5.2] sent again long after it was written. Like BEFORE_STREAM, no post lands at it.」
+enum DIRECT_ONLY = 2;
+
 // 「[Opus 5.5] The rows a 4xx keeps out of the stream, in SQL: every 4xx but a 429.」
 enum REFUSED_SQL = "(qntx_status >= 400 AND qntx_status < 500 AND qntx_status != 429)";
 
@@ -134,7 +141,9 @@ extern (C) {
     int sqlite3_bind_text(sqlite3_stmt* stmt, int idx, const(char)* text, int n, void function(void*) destructor);
     int sqlite3_step(sqlite3_stmt* stmt);
     int sqlite3_finalize(sqlite3_stmt* stmt);
+    int sqlite3_reset(sqlite3_stmt* stmt);
     const(char)* sqlite3_column_text(sqlite3_stmt* stmt, int col);
+    int sqlite3_column_bytes(sqlite3_stmt* stmt, int col);
     long sqlite3_column_int64(sqlite3_stmt* stmt, int col);
     int sqlite3_bind_int64(sqlite3_stmt* stmt, int idx, long value);
     int sqlite3_changes(sqlite3* db);
@@ -651,6 +660,18 @@ bool applySchema(sqlite3* db) {
     enum idxSessionModel = "CREATE INDEX IF NOT EXISTS idx_session_model ON session_model(session, id)\0";
     sqlite3_exec(db, idxSessionModel.ptr, null, null, null);
 
+    // "Which policy a session ran under." "this is something i want"
+    // 「[Opus 5.5] Each CLAUDE.md a session was given, by the hash of its text, a row each」
+    // 「[Opus 5.5] time that changes for the session; and each text once (policy.d).」
+    enum sessionPolicySchema = "CREATE TABLE IF NOT EXISTS session_policy (id INTEGER PRIMARY KEY, "
+        ~ "session TEXT NOT NULL, path TEXT NOT NULL, hash TEXT NOT NULL, since INTEGER NOT NULL)\0";
+    sqlite3_exec(db, sessionPolicySchema.ptr, null, null, null);
+    enum idxSessionPolicy = "CREATE INDEX IF NOT EXISTS idx_session_policy ON session_policy(session, path, id)\0";
+    sqlite3_exec(db, idxSessionPolicy.ptr, null, null, null);
+    enum policyTextSchema = "CREATE TABLE IF NOT EXISTS policy_text (hash TEXT PRIMARY KEY, "
+        ~ "text TEXT NOT NULL, first_at INTEGER NOT NULL, first_path TEXT NOT NULL)\0";
+    sqlite3_exec(db, policyTextSchema.ptr, null, null, null);
+
     // "if Fable usage is 85%+ its effort needs to be set to lowest automatically"
     // The pin the sky holds on effortLevel: what the setting was before, the
     // reading that pinned it, and when it was let go, with the reading then.
@@ -665,6 +686,9 @@ bool applySchema(sqlite3* db) {
     ensureColumn(db, "effort_pin", "model", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "effort_pin", "wrote", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "effort_pin", "released_by", "TEXT NOT NULL DEFAULT ''");
+    // 「[Opus 5.5] A key a person set stands for the rest of the window: when the window」
+    // 「[Opus 5.5] fell, the pin it ended says so, and ground may take the key again.」
+    ensureColumn(db, "effort_pin", "hand_ended_at", "INTEGER NOT NULL DEFAULT 0");
 
     // "needs to be instrumented"
     // One row per long-lived ground process, watcher or driver: when it started,
@@ -758,6 +782,17 @@ bool applySchema(sqlite3* db) {
     // 「[Opus 5.5] transcript's tail on every prompt (queued.d).」
     enum idxQueuedPrompt = "CREATE INDEX IF NOT EXISTS idx_attestations_queued_prompt ON attestations(json_extract(contexts, '$[0]'), json_extract(attributes, '$.prompt')) WHERE json_extract(predicates, '$[0]') = 'QueuedPromptSubmit'\0";
     sqlite3_exec(db, idxQueuedPrompt.ptr, null, null, null);
+
+    // "where the principle is we get all of it."
+    // Every line of a transcript is an attestation, transcript:line (transcript.d).
+    // The walk resumes where a file's kept lines end, read through this index.
+    enum idxTranscript = "CREATE INDEX IF NOT EXISTS idx_attestations_transcript ON attestations("
+        ~ "json_extract(attributes, '$.path'), json_extract(attributes, '$.end')) "
+        ~ "WHERE json_extract(predicates, '$[0]') = 'transcript:line'\0";
+    sqlite3_exec(db, idxTranscript.ptr, null, null, null);
+    // Where the lines were kept for a day before they were attestations. Its
+    // files are read again from their start, into the stream.
+    sqlite3_exec(db, "DROP TABLE IF EXISTS transcript_line\0".ptr, null, null, null);
 
     return true;
 }
@@ -1145,7 +1180,8 @@ void attestEvent(
 // rather than read from the environment: the second they landed in, and which
 // process they were. Both are needed to reproduce the collision in a test, and
 // neither can be observed from inside a single test process.
-void attestEventAt(
+// 「[Opus 5.5] True when the row is in the store: written now, or already there under its id.」
+bool attestEventAt(
     sqlite3* db,
     const(char)[] eventName,
     const(char)[] cwd,
@@ -1224,6 +1260,11 @@ void attestEventAt(
     contexts.put(sessionId);
     if (origin !is null) { contexts.put(`","origin:`); contexts.put(origin); }
     if (place !is null) { contexts.put(`","project:`); contexts.put(place); }
+    // Then each file the tool touches, by its own repository (teranos/ground#275).
+    {
+        import touch : putTouched;
+        putTouched(contexts, eventName, cwd, payload);
+    }
     contexts.put(`"]`);
 
     jsonArray1(actors, "ground");
@@ -1255,18 +1296,25 @@ void attestEventAt(
         idBuf.put(idTag);
     }
 
+    // A file the tool had whole in hand leaves its fingerprint on the row (fingerprint.d).
+    {
+        import fingerprint : withFingerprint;
+        __gshared ZBuf fingerprinted;
+        payload = withFingerprint(eventName, payload, fingerprinted);
+    }
+
     // Validate payload is valid JSON — truncated payloads (>64KB) break json_extract indexes
     if (payload.length > 0 && !jsonValid(db, payload)) {
         import core.stdc.stdio : stderr, fputs;
         fputs("ground: dropped attestation — payload is not valid JSON (truncated?)\n\0".ptr, stderr);
-        return;
+        return false;
     }
 
     enum sql = "INSERT OR IGNORE INTO attestations (id, subjects, predicates, contexts, actors, timestamp, source, attributes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)\0";
 
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK)
-        return;
+        return false;
     sqlite3_bind_text(stmt, 1, idBuf.ptr(), cast(int) idBuf.len, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, subjects.ptr(), cast(int) subjects.len, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 3, predicates.ptr(), cast(int) predicates.len, SQLITE_TRANSIENT);
@@ -1281,9 +1329,10 @@ void attestEventAt(
     // openDb reads can be intact while the table and its indexes are not, so
     // a corrupt store opens cleanly and only fails once real data moves.
     // Discarding this return is what let that stay invisible.
-    if (sqlite3_step(stmt) != SQLITE_DONE)
-        noteDbFailure(sqlite3_errcode(db));
+    bool landed = sqlite3_step(stmt) == SQLITE_DONE;
+    if (!landed) noteDbFailure(sqlite3_errcode(db));
     sqlite3_finalize(stmt);
+    return landed;
 }
 
 unittest {

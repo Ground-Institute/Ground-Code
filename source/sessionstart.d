@@ -106,13 +106,10 @@ void attestTypes() {
 // TODO: extract and attest `model` field — track which model worked on what
 // TODO: extract `agent_type` field — adjust controls for agent vs interactive sessions
 // TODO: use `source` field — "startup", "resume", "clear", "compact" — fire different controls per source
-// TODO (CC .152): set hookSpecificOutput.sessionTitle so terminal chrome shows
-//   e.g. "teranos/ground [main]" instead of the default. cwdTail + branch already
-//   available here — one extra JSON emit on startup/resume.
 // TODO (CC .152): reloadSkills: true on SessionStart when a control has just
 //   installed skills into the skills dir — makes them usable in the same session.
 int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] sessionId,
-                       bool claudePlan) {
+                       const(char)[] transcriptPath = null, bool claudePlan = true) {
     import hookrun : usecNow;
     auto t0 = usecNow();
 
@@ -159,6 +156,22 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 sqlite3_step(stmt);
                 sqlite3_finalize(stmt);
             }
+            // "Which policy a session ran under." "this is something i want"
+            {
+                import policy : keepPoliciesAt;
+                import core.stdc.stdlib : getenv;
+                import core.stdc.time : time;
+                auto home = getenv("HOME\0".ptr);
+                size_t hl = 0;
+                if (home !is null) while (home[hl] != 0) hl++;
+                // 「[Opus 5.5] Where the session itself works, as Claude Code tells every hook;」
+                // 「[Opus 5.5] cwd when it does not.」
+                auto pd = getenv("CLAUDE_PROJECT_DIR\0".ptr);
+                size_t pl = 0;
+                if (pd !is null) while (pd[pl] != 0) pl++;
+                keepPoliciesAt(db, sessionId, home is null ? "" : home[0 .. hl],
+                               pl > 0 ? pd[0 .. pl] : cwd, cast(long) time(null));
+            }
             sqlite3_close(db);
         }
     }
@@ -183,6 +196,10 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
     __gshared ZBuf ctx;
     ctx.reset();
     bool any = false;
+    // "but you would think, it should be Cumulus, no ?"
+    // The name laye holds for this session, as Claude Code is to call it.
+    __gshared ZBuf title;
+    title.reset();
 
     if (isStartup) {
         ctx.put("arch: " ~ ARCH);
@@ -390,12 +407,168 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         }
     }
 
+    // The session's own key, admitted by ground's, and its name at the node it
+    // is signed in to: what Claude Code calls it, or the next name free (naming.d).
+    if (sessionId !is null) {
+        // "maybe i want that session to inherit the name and not you"
+        // A fork that goes on as its parent takes the parent's key and name
+        // before anything makes it a key of its own (lineage.d).
+        if (source !is null && contains(source, "fork")) {
+            import lineage : forkStart;
+            __gshared ZBuf forked;
+            forkStart(sessionId, transcriptPath, forked);
+            if (forked.len > 0) {
+                if (any) ctx.put(" | ");
+                ctx.put(forked.slice());
+                any = true;
+            }
+        }
+        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named;
+        import nodeconfig : nodeHere;
+        import sky : getppid;
+        auto here = nodeHere();
+        if (here.saidAt.length > 0) {
+            char[256] nameBuf;
+            // "why would ground ask for a rename, its the same session"
+            // The name it holds is asked for again; the harness's only the first time.
+            auto keyAt = sessionKeyFile(sessionId);
+            auto kept = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
+            // What is written into ctx stands inside a JSON string: a quote, a
+            // backslash and every control character of a name, a node's address
+            // or a node's answer is escaped.
+            void inJson(const(char)[] s) {
+                enum hex = "0123456789abcdef";
+                foreach (c; s) {
+                    if (c == '"' || c == '\\') { char[2] e = ['\\', c]; ctx.put(e[]); }
+                    else if (c == '\n') ctx.put("\\n");
+                    else if (c < 0x20) { char[6] u = ['\\', 'u', '0', '0', hex[c >> 4], hex[c & 0xf]]; ctx.put(u[]); }
+                    else { char[1] one = [c]; ctx.put(one[]); }
+                }
+            }
+            if (any) ctx.put(" | ");
+            // A compact or a clear is the same session going on: the name it
+            // keeps is said, and the node is not asked, so a node that is slow
+            // or away holds up no session that is already named.
+            bool goesOn = source !is null && (contains(source, "compact") || contains(source, "clear"));
+            // Who gave the name it keeps, read before the name is asked for again.
+            char[512] giverBuf;
+            __gshared char[16] giverKept;
+            size_t giverLen = 0;
+            foreach (c; keptGiver(keyAt, giverBuf[])) if (giverLen < giverKept.length) giverKept[giverLen++] = c;
+            const(char)[] giver = giverKept[0 .. giverLen];
+            if (kept !is null && goesOn) {
+                title.put(kept);
+                ctx.put("You are ");
+                inJson(kept);
+                if (givenAs(giver).length > 0) { ctx.put(", "); ctx.put(givenAs(giver)); }
+                ctx.put(" at ");
+                inJson(here.saidAt);
+                ctx.put(". `ground name <Name>` takes another.");
+            } else {
+                auto wanted = kept;
+                if (wanted is null) {
+                    wanted = harnessName(getppid(), nameBuf[]);
+                    giver = Giver.harness;
+                }
+                __gshared Named named;
+                int got = -1;
+                if (wanted is null || wanted.length == 0) {
+                    named.why.reset();
+                    named.why.put("Claude Code gave it none");
+                } else got = nameSession(here.saidAt, keyAt, wanted, giver, named);
+                if (got == 1) {
+                    title.put(named.name.slice());
+                    ctx.put("You are ");
+                    inJson(named.name.slice());
+                    if (givenAs(giver).length > 0) { ctx.put(", "); ctx.put(givenAs(giver)); }
+                    ctx.put(" ("); 
+                    inJson(named.did.slice());
+                    ctx.put(") at ");
+                    inJson(here.saidAt);
+                    ctx.put(". `ground name <Name>` takes another.");
+                    if (named.why.len > 0) {
+                        ctx.put(" ");
+                        inJson(named.why.slice());
+                    }
+                } else {
+                    ctx.put("This session is not named: ");
+                    inJson(named.why.slice());
+                    ctx.put(". `ground name <Name>` takes one.");
+                }
+            }
+            any = true;
+        }
+    }
+
+    // "ON THE SAME ABSTRACTION LEVEL AS REPO, AND/OR KNOW ABOUT BINDINGS"
+    // What the node says is bound between vaults and repositories is asked
+    // where a session starts, and kept for the rows of the files it touches.
+    if (isStartup) {
+        import touch : keepBindings;
+        import nodeconfig : nodeHere;
+        auto here = nodeHere();
+        if (here.sandUrl.length > 0) {
+            auto why = keepBindings(here.sandUrl);
+            if (why.length > 0) {
+                if (any) ctx.put(" | ");
+                ctx.put(why);
+                any = true;
+            }
+        }
+    }
+
+    // "show the disagreement"
+    // A rule in Claude Code's JSON that says other than ground is said where
+    // the session starts, with the two words that show it and take it out.
+    if (cwd !is null) {
+        import disagree : countDisagreements, startingMode;
+        char[32] modeBuf = 0;
+        auto count = countDisagreements(cwd, startingMode(modeBuf[]));
+        if (count > 0) {
+            if (any) ctx.put(" | ");
+            ctx.putUint(count);
+            ctx.put(count == 1 ? " rule in Claude Code's settings JSON says" : " rules in Claude Code's settings JSON say");
+            ctx.put(" other than ground. `ground disagreements` shows which; `ground agree` takes them out of the JSON.");
+            any = true;
+        }
+    }
+
+    // "and make it clear that that ground is active for that worktree"
+    // 「[Opus 5.5] The session is told which ground runs for it, and the person sees it when that is a worktree's.」
+    {
+        import standing : sayWhichGround, worktreeOfSelf;
+        import db : ZBuf;
+        __gshared ZBuf which;
+        which.reset();
+        sayWhichGround(which);
+        {
+            import standing : keepTold;
+            keepTold(sessionId, which.slice());
+        }
+        if (any) ctx.put(" | ");
+        {
+            import provenance : jsonEscapeInto;
+            __gshared char[8192] esc = 0;
+            auto n = jsonEscapeInto(which.slice(), esc[]);
+            if (n > 0) ctx.put(esc[0 .. cast(size_t) n]);
+        }
+        any = true;
+        if (worktreeOfSelf().length > 0) {
+            startLine.put(" | ");
+            startLine.put(which.slice());
+        }
+    }
+
     if (any) {
         import parse : writeJsonString;
         fputs(`{"systemMessage":"`, stdout);
         writeJsonString(startLine.slice());
         fputs(`","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"`, stdout);
         fwrite(&ctx.data[0], 1, ctx.len, stdout);
+        if (title.len > 0) {
+            fputs(`","sessionTitle":"`, stdout);
+            writeJsonString(title.slice());
+        }
         fputs(`"}}` ~ "\n", stdout);
         emitSessionProfile();
         return 0;

@@ -2,6 +2,7 @@ module http;
 
 // The buffer, from where it is defined rather than through the store: nothing
 // about making a request needs the schema, the controls, or what a hook wrote.
+import sacred_error : SacredError;
 import zbuf : ZBuf;
 
 // Everything over HTTP goes through libcurl, in this process. It was the curl
@@ -102,11 +103,35 @@ private extern (C) size_t intoSink(char* ptr, size_t size, size_t nmemb, void* u
     return n;
 }
 
+// A request to a QNTX node: ground's key signs it. Every other far end (GitHub,
+// Sentry, Jev) is handed its own token or nothing, never ground's DID.
+//
+// "A signature proves the key, and nothing reusable leaves the node."
+struct ToNode {
+    // The key that signs: ~/.qntx/key when null, a session's own when it names one (naming.d).
+    const(char)* key;
+}
+
+// 「[Opus 5.5] The Error in the request's own words for why.」
+private void sayError(ref Http r, ref const SacredError e) {
+    import signed : putError;
+    static struct Into {
+        Http* r;
+        void put(const(char)[] s) {
+            foreach (c; s) if (r.whyLen < r.whyBuf.length) r.whyBuf[r.whyLen++] = c;
+        }
+    }
+    r.whyLen = 0;
+    auto into = Into(&r);
+    putError(into, e);
+}
+
 // One request. `body_` null is a GET. `protocols` is what the url may speak:
 // a caller that did not ask for files cannot be handed one by a url.
 private Http perform(const(char)[] url, const(char)[] body_, bool isPost,
-                     const(char)[] token, const(char)[] contentType,
-                     char[] dest, int timeoutSec, const(char)[] protocols, Abort abort = Abort.init) {
+                     const(char)[] token, bool signs, const(char)[] contentType,
+                     char[] dest, int timeoutSec, const(char)[] protocols, Abort abort = Abort.init,
+                     const(char)* key = null, const(char)[] authorization = null) {
     Http r;
 
     void say(const(char)[] s) {
@@ -137,13 +162,35 @@ private Http perform(const(char)[] url, const(char)[] body_, bool isPost,
     void* headers = null;
     scope (exit) if (headers !is null) curl_slist_free_all(headers);
 
-    bearerLine(authZ, token);
+    import signed : authLine;
+    if (authorization.length > 0) {
+        // The caller was handed what to present (direct.d): it goes as it is.
+        authZ.reset();
+        authZ.put("Authorization: ");
+        authZ.put(authorization);
+    } else {
+        // 「[Opus 5.5] A request that could not be signed goes without a signature, and says why.」
+        SacredError unsigned;
+        scope (exit) unsigned.release();
+        if (!authLine(authZ, url, token, signs, unsigned, key)) sayError(r, unsigned);
+    }
     if (authZ.len > 0) headers = curl_slist_append(headers, authZ.ptr());
     if (isPost && contentType.length > 0) {
         typeZ.reset();
         typeZ.put("Content-Type: ");
         typeZ.put(contentType);
         headers = curl_slist_append(headers, typeZ.ptr());
+    }
+    // A node's A2A is asked in the version ground speaks: one that names none
+    // is taken for 0.3 and refused.
+    {
+        // Searched here: ug is built with this module and with no matcher.
+        enum a2a = "/a2a/";
+        bool asksA2A = false;
+        foreach (i; 0 .. url.length) {
+            if (i + a2a.length <= url.length && url[i .. i + a2a.length] == a2a) { asksA2A = true; break; }
+        }
+        if (asksA2A) headers = curl_slist_append(headers, "A2A-Version: 1.0\0".ptr);
     }
 
     Sink sink;
@@ -207,13 +254,18 @@ private enum WEB = "https,http";
 
 // GET a url, the body into dest.
 Http httpGet(const(char)[] url, const(char)[] token, char[] dest, int timeoutSec = 10) {
-    return perform(url, null, false, token, null, dest, timeoutSec, WEB);
+    return perform(url, null, false, token, false, null, dest, timeoutSec, WEB);
+}
+
+// The same, to a node.
+Http httpGet(const(char)[] url, ToNode node, char[] dest, int timeoutSec = 10) {
+    return perform(url, null, false, null, true, null, dest, timeoutSec, WEB, Abort.init, node.key);
 }
 
 // The same, for a caller that names what the url may speak.
 Http httpFetch(const(char)[] url, const(char)[] token, char[] dest, int timeoutSec,
                const(char)[] protocols) {
-    return perform(url, null, false, token, null, dest, timeoutSec, protocols);
+    return perform(url, null, false, token, false, null, dest, timeoutSec, protocols);
 }
 
 // libcurl's pieces, written to a file as they come: a comet is tens of megabytes,
@@ -227,6 +279,17 @@ private extern (C) size_t intoFile(char* ptr, size_t size, size_t nmemb, void* u
 // leaves whatever the far end said in the file; the caller reads the status first.
 Http httpGetToFile(const(char)[] url, const(char)[] token, const(char)* path, int timeoutSec,
                    const(char)[] protocols = WEB) {
+    return getToFile(url, token, false, path, timeoutSec, protocols);
+}
+
+// The same, to a node.
+Http httpGetToFile(const(char)[] url, ToNode node, const(char)* path, int timeoutSec,
+                   const(char)[] protocols = WEB) {
+    return getToFile(url, null, true, path, timeoutSec, protocols);
+}
+
+private Http getToFile(const(char)[] url, const(char)[] token, bool signs, const(char)* path, int timeoutSec,
+                       const(char)[] protocols) {
     import core.stdc.stdio : fopen, fclose;
     Http r;
     auto f = fopen(path, "wb");
@@ -252,7 +315,10 @@ Http httpGetToFile(const(char)[] url, const(char)[] token, const(char)* path, in
     scope (exit) curl_easy_cleanup(h);
     void* headers = null;
     scope (exit) if (headers !is null) curl_slist_free_all(headers);
-    bearerLine(authZ, token);
+    import signed : authLine;
+    SacredError unsigned;
+    scope (exit) unsigned.release();
+    if (!authLine(authZ, url, token, signs, unsigned)) sayError(r, unsigned);
     if (authZ.len > 0) headers = curl_slist_append(headers, authZ.ptr());
 
     char[CURL_ERROR_SIZE] errBuf = 0;
@@ -281,7 +347,13 @@ Http httpGetToFile(const(char)[] url, const(char)[] token, const(char)* path, in
 // POST a body to a url. The reply's body is not kept.
 Http httpPost(const(char)[] url, const(char)[] body_, const(char)[] token,
               int timeoutSec = 10, const(char)[] contentType = "application/json") {
-    return perform(url, body_, true, token, contentType, null, timeoutSec, WEB);
+    return perform(url, body_, true, token, false, contentType, null, timeoutSec, WEB);
+}
+
+// The same, to a node.
+Http httpPost(const(char)[] url, const(char)[] body_, ToNode node,
+              int timeoutSec = 10, const(char)[] contentType = "application/json") {
+    return perform(url, body_, true, null, true, contentType, null, timeoutSec, WEB, Abort.init, node.key);
 }
 
 // The same, keeping the reply in dest. For a caller that owes somebody the
@@ -290,7 +362,20 @@ Http httpPost(const(char)[] url, const(char)[] body_, const(char)[] token,
 // abort, when given, can stop it before it ends.
 Http httpPostInto(const(char)[] url, const(char)[] body_, const(char)[] token, char[] dest,
                   int timeoutSec = 10, const(char)[] contentType = "application/json", Abort abort = Abort.init) {
-    return perform(url, body_, true, token, contentType, dest, timeoutSec, WEB, abort);
+    return perform(url, body_, true, token, false, contentType, dest, timeoutSec, WEB, abort);
+}
+
+// The same, to a node.
+Http httpPostInto(const(char)[] url, const(char)[] body_, ToNode node, char[] dest,
+                  int timeoutSec = 10, const(char)[] contentType = "application/json", Abort abort = Abort.init) {
+    return perform(url, body_, true, null, true, contentType, dest, timeoutSec, WEB, abort, node.key);
+}
+
+// A POST under an Authorization the caller was handed whole, a node's own
+// signature for it among them (direct.d). Nothing of ground's is added to it.
+Http httpPostAs(const(char)[] url, const(char)[] body_, const(char)[] authorization, char[] dest,
+                int timeoutSec = 10, const(char)[] contentType = "application/json") {
+    return perform(url, body_, true, null, false, contentType, dest, timeoutSec, WEB, Abort.init, null, authorization);
 }
 
 // The HTTP status, or 0 when there was none. For a caller that reads only the
@@ -298,6 +383,12 @@ Http httpPostInto(const(char)[] url, const(char)[] body_, const(char)[] token, c
 int curlPost(const(char)[] url, const(char)[] body_, const(char)[] token,
              int timeoutSec = 10, const(char)[] contentType = "application/json") {
     return httpPost(url, body_, token, timeoutSec, contentType).status;
+}
+
+// The same, to a node.
+int curlPost(const(char)[] url, const(char)[] body_, ToNode node,
+             int timeoutSec = 10, const(char)[] contentType = "application/json") {
+    return httpPost(url, body_, node, timeoutSec, contentType).status;
 }
 
 // The length written, or 0 when nothing arrived or it did not fit: a body cut

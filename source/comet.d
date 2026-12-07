@@ -116,9 +116,9 @@ struct Landing {
 
 // Asks the node for the digest of origin's comet on this platform. When it is not the one
 // landed here, the comet is downloaded beside it, checked against that digest, and renamed over it.
-Landing land(const(char)[] node, const(char)[] token, const(char)[] home, const(char)[] origin) {
+Landing land(const(char)[] node, const(char)[] home, const(char)[] origin) {
     import core.stdc.stdio : fopen, fread, fwrite, fclose, rename;
-    import http : httpGet, httpGetToFile;
+    import http : httpGet, httpGetToFile, ToNode;
     import errors : mkdir, unlink;
     import exec : chmod;
     import sha256 : Sha256;
@@ -134,7 +134,7 @@ Landing land(const(char)[] node, const(char)[] token, const(char)[] home, const(
     cometAskInto(url, node, origin, VERSION, REV);
 
     __gshared char[ANSWER_BYTES] answer = 0;
-    auto asked = httpGet(url.slice(), token, answer[]);
+    auto asked = httpGet(url.slice(), ToNode(), answer[]);
     if (asked.status == 404) {
         import core.sys.posix.unistd : access, F_OK;
         notKept(r, origin, access(pathBuf.ptr, F_OK) == 0, answer[0 .. asked.len], asked.overran,
@@ -191,7 +191,7 @@ Landing land(const(char)[] node, const(char)[] token, const(char)[] home, const(
     staged.reset();
     staged.put(path);
     staged.put(".new");
-    auto got = httpGetToFile(url.data[0 .. bare], token, staged.ptr(), 600);
+    auto got = httpGetToFile(url.data[0 .. bare], ToNode(), staged.ptr(), 600);
     if (got.code != 0 || got.status != 200) {
         cast(void) unlink(staged.ptr());
         r.what = Landed.failed;
@@ -350,6 +350,8 @@ private int runQuiet(const(char)*[] args, const(char)* last) {
     foreach (i, a; args) argv[i] = a;
     argv[args.length] = last;
     argv[args.length + 1] = null;
+    // Nothing printed and unflushed is copied into the child (forkguard.d).
+    { import core.stdc.stdio : fflush; fflush(null); }
     auto pid = fork();
     if (pid < 0) return 127;
     if (pid == 0) {
@@ -360,6 +362,19 @@ private int runQuiet(const(char)*[] args, const(char)* last) {
     waitpid(pid, &status, 0);
     if ((status & 0x7f) != 0) return 128 + (status & 0x7f);
     return (status >> 8) & 0xff;
+}
+
+// 「[Fable 5.2] Named here, beside the sand's own places: ground code reads it too, and compiles」
+// 「[Fable 5.2] none of what loads a whole sand (sand/load.d, which says why a turn names one).」
+enum SAND_VAR = "GROUND_SAND";
+
+const(char)[] namedSand() {
+    import core.stdc.stdlib : getenv;
+    auto v = getenv(SAND_VAR);
+    if (v is null) return null;
+    size_t n = 0;
+    while (v[n] != 0) n++;
+    return v[0 .. n];
 }
 
 /// Where this machine's own sand is installed by make install: ~/.local/share/ground/sand/SAND_FILE.

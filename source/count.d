@@ -59,12 +59,12 @@ PbtCounts countPbt(string input) {
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
-        } else if (wm.base == "models" || wm.base == "sentry" || wm.base == "qntx") {
+        } else if (wm.base == "models" || wm.base == "sentry" || wm.base == "qntx" || wm.base == "laye") {
             // Sized by its own fixed array; consumed so its braces are not read.
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
-        } else if (wm.base == "rites" || wm.base == "org") {
+        } else if (wm.base == "rites" || wm.base == "org" || wm.base == "person") {
             // Named block. Rites are sized by their own fixed arrays, so
             // nothing is counted — but it must be consumed, or the next
             // readWord lands on a brace.
@@ -195,7 +195,7 @@ void countProject(ref string input, ref size_t pos, ref PbtCounts r) {
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
-        } else if (wm.base == "models" || wm.base == "sentry" || wm.base == "qntx") {
+        } else if (wm.base == "models" || wm.base == "sentry" || wm.base == "qntx" || wm.base == "serve") {
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
@@ -226,15 +226,9 @@ void countProject(ref string input, ref size_t pos, ref PbtCounts r) {
     }
 }
 
-// Skip to matching } — handles quoted strings
+// 「[Opus 5.5] Past the block's }. One that is not closed is the parser's to say.」
 void skipBlock(ref string input, ref size_t pos) {
-    int depth = 1;
-    while (pos < input.length && depth > 0) {
-        auto c = input[pos];
-        if (c == '"') { pos++; while (pos < input.length && input[pos] != '"') pos++; if (pos < input.length) pos++; }
-        else if (c == '`') { pos++; while (pos < input.length && input[pos] != '`') pos++; if (pos < input.length) pos++; }
-        else if (c == '{') { depth++; pos++; }
-        else if (c == '}') { depth--; if (depth == 0) { pos++; return; } pos++; }
-        else pos++;
-    }
+    import pbt.read : Bad, skip;
+    Bad bad;
+    if (!skip(input, pos, bad)) pos = input.length;
 }

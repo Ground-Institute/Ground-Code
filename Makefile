@@ -23,8 +23,8 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 endif
 else
 
-wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/libgit2.d
-	ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/libgit2.d -L-lgit2
+wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d
+	ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d -L-lgit2
 
 # "ground_hook as the hooks binary"
 # Each binary of its own is bin/<name>.d and what it imports: -i compiles the
@@ -36,7 +36,7 @@ BIN_FLAGS = -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -i
 ground_code: BIN_FLAGS = --lowmem -release -d-version=Floor -J=. -I=source -i
 # The C++ shim is an archive, so a binary takes it only where it calls it.
 BIN_LIBS = -L-Lbuild -L-lgroundc -L-lphonenumber \
-	-L-lsqlite3 -L-lcurl -L-lgit2 -L-lmcp -L-lacp -L-ljson-c -L-lm -L-lpthread -L-ldl \
+	-L-lsqlite3 -L-lcurl -L-lgit2 -L-lmcp -L-lacp -L-ljson-c -L-lsodium -L-lm -L-lpthread -L-ldl \
 	$(if $(filter Darwin,$(shell uname -s)),-L-lc++,-L-lstdc++)
 
 # What make install puts beside ground; ground_parity is for whoever develops ground.
@@ -108,14 +108,23 @@ build: wind
 UG_SOURCES = ug/main.d ug/input.d ug/head.d ug/report.d \
              ug/clock.d ug/row.d ug/json.d ug/git.d ug/status.d \
              ug/sql.d ug/perf.d ug/qntx.d ug/probe.d ug/path.d ug/statusline.d \
-             ug/tmux.d ug/usage.d ug/fable.d source/sessionmodel.d source/libgit2.d source/costgate.d \
-             source/http.d source/zbuf.d source/token.d
+             ug/tmux.d ug/kept.d ug/named.d ug/usage.d ug/fable.d source/sessionmodel.d source/libgit2.d source/costgate.d \
+             source/http.d source/zbuf.d source/token.d source/signed.d source/dq/sign.d source/sacred_error.d
 
 # ground owns the schema and every row ug reads. ug writes one thing: the usage
 # reading from its input, which no hook is handed, every four hours and once
 # per new session. libgit2 reads the tree's status in its own process.
+UG_LIBS = -L-lsqlite3 -L-lgit2 -L-lcurl -L-lsodium
 ug: $(UG_SOURCES)
-	ldc2 -betterC -of=ug/ug -I=ug -I=source $(UG_SOURCES) -L-lsqlite3 -L-lgit2 -L-lcurl
+	ldc2 -betterC -of=ug/ug -I=ug -I=source $(UG_SOURCES) $(UG_LIBS)
+
+# "so, why would the part that asks the node, not be able to be its own tiny binary"
+# mycelia asks the node, from its own repository (Ground-Institute/mycelia);
+# ground_tmux draws what it kept (ug/kept.d). ground_tmux is ug/bin/ground_tmux.d
+# and the modules ug is built from, without ug's own main.
+UG_MODULES = $(filter-out ug/main.d,$(UG_SOURCES))
+ug/ground_tmux: $(UG_MODULES) ug/bin/ground_tmux.d
+	ldc2 -betterC -of=$@ -I=ug -I=source ug/bin/ground_tmux.d $(UG_MODULES) $(UG_LIBS)
 
 # "make test should be the fast version"
 # "and ci does slower shit"
@@ -194,11 +203,15 @@ test-ug:
 	ldc2 -c -betterC -od=/tmp -I=ug ug/qntx.d ug/json.d ug/qntx_test.d
 	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/probe.d ug/qntx.d ug/json.d source/http.d source/zbuf.d ug/probe_test.d
 	ldc2 -c -betterC -od=/tmp -I=ug ug/path.d ug/path_test.d
-	ldc2 -c -betterC -od=/tmp -I=ug ug/tmux.d ug/statusline.d ug/json.d ug/tmux_test.d
+	ldc2 -c -betterC -od=/tmp -I=ug ug/row.d ug/clock.d ug/path.d ug/status.d ug/row_test.d
+	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/tmux.d ug/statusline.d ug/json.d ug/tmux_test.d
+	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/kept.d ug/tmux.d ug/statusline.d ug/json.d ug/kept_test.d
 	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/usage.d source/sessionmodel.d ug/usage_test.d
 	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/fable.d ug/json.d ug/statusline.d ug/probe.d ug/qntx.d source/http.d source/zbuf.d ug/fable_test.d
 	ldc2 -betterC -of=/tmp/ug-close-test -I=ug ug/sql.d ug/close_test.d -L-lsqlite3
 	/tmp/ug-close-test
+	ldc2 -betterC -of=/tmp/ug-named-test -I=ug ug/named.d ug/named_test.d
+	/tmp/ug-named-test
 
 # ug the way Claude Code runs it: frames cancelled mid-run, against a QNTX that
 # never answers. Not part of make test, because it waits on curl's timeout.
@@ -213,10 +226,9 @@ test-ug-live: build ug
 # onto an existing file keeps its inode. On 2026-09-14, arm64 macOS: the ground
 # cp wrote over the running one was SIGKILLed on every launch, codesign said
 # valid, and the same bytes copied to a new inode ran.
-install-ug: ug
+install-ug: ug ug/ground_tmux
 	mkdir -p $(PREFIX)/bin
-	cp ug/ug $(PREFIX)/bin/ug.new
-	mv -f $(PREFIX)/bin/ug.new $(PREFIX)/bin/ug
+	for b in ug ground_tmux; do cp ug/$$b $(PREFIX)/bin/$$b.new && mv -f $(PREFIX)/bin/$$b.new $(PREFIX)/bin/$$b; done
 
 # "make ground aget fix it"
 # 「[Opus 5.5] A tree without controls/local folds no project, and its sand in place of the machine's is the floor:」
@@ -228,10 +240,36 @@ tools/keepsand: tools/keepsand.d tools/keep.d
 keep-sand: sand tools/keepsand
 	tools/keepsand .ctfe/sand.projects $(INSTALLED_SAND)
 
+# "more elegant would be"
+# "to just take into account the worktree"
+# "and make it clear that that ground is active for that worktree"
+# 「[Opus 5.5] A tree whose .git is a file is a worktree. Its install is its own: the programs and a」
+# 「[Opus 5.5] sand go to .ground in it, and what the machine runs is not touched (source/standing.d).」
+# 「[Opus 5.5] Its sand folds the controls the machine's sand was folded from, kept beside that sand.」
+WORKTREE := $(shell [ -f .git ] && pwd)
+MACHINE_LOCAL = $(HOME)/.local/share/ground/sand/local
+
+ifneq ($(WORKTREE),)
+install:
+	@if ls $(MACHINE_LOCAL)/*.pbt >/dev/null 2>&1; then \
+		mkdir -p controls/local && rm -f controls/local/*.pbt && cp $(MACHINE_LOCAL)/*.pbt controls/local/; \
+	elif ! ls controls/local/*.pbt >/dev/null 2>&1; then \
+		echo "install: $(MACHINE_LOCAL) holds no controls, so this worktree's sand would be the floor"; exit 1; \
+	fi
+	$(MAKE) build $(BINS) keep-sand
+	mkdir -p .ground/bin .ground/sand
+	for b in ground $(BINS); do cp $$b .ground/bin/$$b.new && mv -f .ground/bin/$$b.new .ground/bin/$$b; done
+	cp $(SAND_LIB) .ground/sand/$(notdir $(SAND_LIB)).new && mv -f .ground/sand/$(notdir $(SAND_LIB)).new .ground/sand/$(notdir $(SAND_LIB))
+	cp .ctfe/sand.projects .ground/sand/$(notdir $(SAND_LIB)).projects
+	@echo "install: ground $$(cat .version) is this worktree's, in $(WORKTREE)/.ground. It runs for sessions standing in $(WORKTREE); the machine's ground is untouched."
+else
 # 「[Opus 5.5] ug is installed by the recipe, after keep-sand has passed: as a prerequisite beside it, make -j」
 # 「[Opus 5.5] could copy ug before the check refused.」
 install: build $(BINS) keep-sand
 	$(MAKE) install-ug
+	mkdir -p $(MACHINE_LOCAL)
+	rm -f $(MACHINE_LOCAL)/*.pbt
+	-cp controls/local/*.pbt $(MACHINE_LOCAL)/ 2>/dev/null
 	mkdir -p $(PREFIX)/bin
 	for b in ground $(BINS); do cp $$b $(PREFIX)/bin/$$b.new && mv -f $(PREFIX)/bin/$$b.new $(PREFIX)/bin/$$b; done
 # "i want FLOOR+LOCALSAND+COMET"
@@ -254,6 +292,7 @@ install: build $(BINS) keep-sand
 # has a point per ground built. Nobody else needs it, and install does not build it.
 	@if [ -x ground_parity ]; then ./ground_parity; else echo "install: ground_parity not built, no point added to the series (make ground_parity)"; fi
 	./ground decay
+endif
 
 # dub keys its cache by version and every commit is a version: 129 builds, 18G.
 DUB_CACHE := $(HOME)/.dub/cache/ground

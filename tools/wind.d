@@ -59,7 +59,12 @@ string[] trackedUnder(string path, out string why) {
     auto buf = new char[](1 << 24);
     auto names = g.tracked(buf);
     if (names is null) { why = g.why().idup; return null; }
-    auto here = buildNormalizedPath(absolutePath(path));
+    // "is for those paths to also be homed no ?"
+    // 「[Fable 5.2] The place as the filesystem spells it. A place named as GitHub names its owner,」
+    // 「[Fable 5.2] ~/geology/Ground-Institute/laye, is on a disk that folds case the directory」
+    // 「[Fable 5.2] ground-institute/laye: libgit2 says the root in the disk's spelling, and under」
+    // 「[Fable 5.2] the other no tracked file was beneath the place, so none was listed.」
+    auto here = realDir(path);
     import std.path : asRelativePath;
     import std.conv : to;
     auto prefix = here == root ? "" : asRelativePath(here, root).to!string ~ "/";
@@ -102,8 +107,19 @@ void main() {
     // controls in behind you.
     // A project whose controls name the node at the top level is a machine's repository: its
     // controls go only into its own machine's sand, which takes them as its controls/local.
-    import machine : namesNode;
+    import machine : namesNode, isGround;
     foreach (ref proj; extractProjectPaths(sand)) {
+        // "and i want to get rid of the symlink"
+        // 「[Fable 5.2] ground's own repository, declared as a project, holds the controls wind read」
+        // 「[Fable 5.2] first. In a tree built apart from its checkout the two are not one directory,」
+        // 「[Fable 5.2] so it is told by its origin, or every control of ground's lands in sand twice.」
+        {
+            auto named = findProjectWithKey(sand, proj.path, "origin");
+            if (named >= 0 && isGround(findKeyInBlock(sand, cast(size_t) named, "origin"))) {
+                stderr.writefln("wind: skip %s/controls (ground's own, read already)", proj.path);
+                continue;
+            }
+        }
         // This machine's own repository was read already, as controls/local.
         auto own = buildNormalizedPath(absolutePath(proj.path ~ "/controls"));
         if (exists(own) && isDir(own) && !(realDir(own) in seenDirs) && namesNode(readPbtDir(own))) {
@@ -299,26 +315,10 @@ long findProjectWithKey(string input, string path, string key) {
 
 /// The index of the } that closes the block whose body starts at `bodyStart`.
 size_t blockClose(string input, size_t bodyStart) {
+    import pbt.read : Bad, skip;
     auto pos = bodyStart;
-    int depth = 1;
-    while (pos < input.length) {
-        if (input[pos] == '"') {
-            pos++;
-            while (pos < input.length && input[pos] != '"') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '`') {
-            pos++;
-            while (pos < input.length && input[pos] != '`') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '{') { depth++; pos++; }
-        else if (input[pos] == '}') {
-            depth--;
-            if (depth == 0) return pos;
-            pos++;
-        }
-        else pos++;
-    }
-    return input.length;
+    Bad bad;
+    return skip(input, pos, bad) ? pos - 1 : input.length;
 }
 
 /// Find `path: "..."` inside a block (without consuming past the block).
@@ -465,18 +465,7 @@ bool isBinary(string path) {
 
 /// Skip to matching }.
 void skipBlock(ref string input, ref size_t pos) {
-    int depth = 1;
-    while (pos < input.length && depth > 0) {
-        if (input[pos] == '"') {
-            pos++;
-            while (pos < input.length && input[pos] != '"') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '`') {
-            pos++;
-            while (pos < input.length && input[pos] != '`') pos++;
-            if (pos < input.length) pos++;
-        } else if (input[pos] == '{') { depth++; pos++; }
-        else if (input[pos] == '}') { depth--; pos++; }
-        else pos++;
-    }
+    import pbt.read : Bad, skip;
+    Bad bad;
+    if (!skip(input, pos, bad)) pos = input.length;
 }

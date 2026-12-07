@@ -4,6 +4,10 @@ import core.stdc.stdio : stderr, fputs;
 import hookrun : argLen, printVersion;
 
 extern (C) int main(int argc, const(char)** argv) {
+    {
+        import standing : standWhereStarted;
+        standWhereStarted("ground", argv);
+    }
     // CLI subcommand dispatch — ground shovel <event> <pattern>
     if (argc >= 2) {
         import shovel : handleShovel;
@@ -13,6 +17,58 @@ extern (C) int main(int argc, const(char)** argv) {
         if (cmd == "attest") {
             import attest : handleAttest;
             return handleAttest();
+        }
+        if (cmd == "forks") {
+            import lineage : handleForks;
+            return handleForks(argc, argv);
+        }
+        if (cmd == "name") {
+            import naming : handleName;
+            return handleName(argc, argv);
+        }
+        if (cmd == "sign") {
+            import naming : handleSign;
+            return handleSign(argc, argv);
+        }
+        if (cmd == "laye") {
+            import administers : handleLaye;
+            return handleLaye(argc, argv);
+        }
+        if (cmd == "node") {
+            import nodename : handleNode;
+            return handleNode(argc, argv);
+        }
+        if (cmd == "say") {
+            import say : handleSay;
+            return handleSay(argc, argv);
+        }
+        if (cmd == "memory") {
+            import memory : handleMemory;
+            return handleMemory(argc, argv);
+        }
+        if (cmd == "received") {
+            import say : handleReceived;
+            return handleReceived(argc, argv);
+        }
+        if (cmd == "errored") {
+            import errored : handleErrored;
+            return handleErrored(argc, argv);
+        }
+        if (cmd == "heard") {
+            import say : handleHeard;
+            return handleHeard(argc, argv);
+        }
+        if (cmd == "collected") {
+            import collected : handleCollected;
+            return handleCollected(argc, argv);
+        }
+        if (cmd == "disagreements") {
+            import disagree : handleDisagreements;
+            return handleDisagreements();
+        }
+        if (cmd == "agree") {
+            import disagree : handleAgree;
+            return handleAgree();
         }
         if (cmd == "profile") {
             import profile : handleProfile;
@@ -53,6 +109,16 @@ extern (C) int main(int argc, const(char)** argv) {
         if (cmd == "scrub") {
             import scrubcmd : handleScrub;
             return handleScrub();
+        }
+        if (cmd == "keep") {
+            import keepcmd : handleKeep, handleKeepSend;
+            if (argc >= 4) {
+                size_t al = 0, nl = 0;
+                while (argv[2][al] != 0) al++;
+                while (argv[3][nl] != 0) nl++;
+                if (argv[2][0 .. al] == "send") return handleKeepSend(argv[3][0 .. nl]);
+            }
+            return handleKeep();
         }
         if (cmd == "decay") {
             import decay : decayDb;
