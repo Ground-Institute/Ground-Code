@@ -1,6 +1,6 @@
 module ritual.command;
 
-import ritual.position : Position, RitualState, start, performanceId;
+import ritual.position : Position, RitualState, start, performanceId, printWhere;
 import ritual.resolve : Flattened, RiteNames, ModelInputs, chooseRitual, flatten, repoRoot, riteNames, riteGates, entryOf;
 import ritual.run : briefing, spawnScript;
 import ritual.store : writePosition;
@@ -649,7 +649,6 @@ int handleRitual(int argc, const(char)** argv) {
     spawnDriver(p, root);
 
     printLine(p, flat);
-    fwrite(p.worktree.ptr, 1, p.worktree.length, stdout);
-    fputs("\n", stdout);
+    printWhere(stdout, p);
     return 0;
 }
