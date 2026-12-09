@@ -39,7 +39,7 @@ static assert(!calls(skySource, "advance("),
 private enum postToolUseSource = import("source/posttooluse.d");
 private enum commandSource = import("source/ritual/command.d");
 static assert(calls(postToolUseSource, "ritualOff("), "a control asks before it performs");
-static assert(calls(commandSource, "offBecause("), "ground ritual asks before it performs");
+static assert(calls(commandSource, "offSaidBecause("), "ground ritual asks before it performs");
 
 // "it should be easy for me to switch, simply by saying the words"
 private enum userPromptSource = import("source/userprompt.d");
