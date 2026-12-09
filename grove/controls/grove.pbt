@@ -29,7 +29,7 @@ rites orchard {
 }
 
 project {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   ritual willow {
     tree: "checkout"
