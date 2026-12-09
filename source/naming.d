@@ -194,11 +194,11 @@ private void keepName(const(char)* keyAt, const(char)[] name, const(char)[] node
 // "I agree that the Name should resolve to it's corresponding last known session id"
 // "1 is approved, but it goes for all that ground operates on. Including this chat"
 //
-// A session the node named says so in a row of its own, Named, under the
-// session: the name, the DID it is held by, who gave it and at which node. The
-// stream takes it to the node with every other row, so the node that holds a
-// session's record finds the session a name was last given to. True when the
-// row is in the store.
+// 「[Opus 5.5] A session the node named says so in a row of its own, Named, under the」
+// 「[Opus 5.5] session: the name, the DID it is held by, who gave it and at which node. The」
+// 「[Opus 5.5] stream takes it to the node with every other row, so the node that holds a」
+// 「[Opus 5.5] session's record finds the session a name was last given to. True when the」
+// 「[Opus 5.5] row is in the store.」
 bool attestNamed(T)(T* db, const(char)[] sessionId, const(char)[] cwd, const(char)[] name, const(char)[] did,
         const(char)[] giver, const(char)[] node, const(char)[] ts, int pid) {
     import db : attestEventAt;
@@ -218,7 +218,7 @@ bool attestNamed(T)(T* db, const(char)[] sessionId, const(char)[] cwd, const(cha
     return attestEventAt(db, "Named", cwd, sessionId, payload.slice(), ts, pid);
 }
 
-// The same, written now into ground's store; what went wrong is put in why.
+// 「[Opus 5.5] The same, written now into ground's store; what went wrong is put in why.」
 void attestNamedNow(const(char)[] sessionId, const(char)[] cwd, ref Named named, const(char)[] giver, const(char)[] node) {
     import db : openDb, sqlite3_close, formatTimestamp;
     import core.sys.posix.unistd : getpid;
