@@ -48,7 +48,7 @@ echo '{"subscriptionType":"max"}'
     seed("release", "v0.0.0")
     seed("plan", "max")
     for source in ("startup", "resume", "compact", "clear"):
-        # Codex SessionStart has no turn_id; tools' detection cannot be used here.
+        # 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Codex SessionStart has no turn_id; tools' detection cannot be used here.」
         output = hook(source, scratchpad_dir=str(home / "scratch"), model="gpt-5")
         assert "plan" not in output["systemMessage"], output
         assert output["systemMessage"].startswith("up "), output
