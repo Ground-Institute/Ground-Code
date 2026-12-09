@@ -590,9 +590,9 @@ int handleRitual(int argc, const(char)** argv) {
 
     // "rituals off should mean totally off"
     {
-        import ritual.onoff : offBecause;
+        import ritual.onoff : offSaidBecause;
         auto odb = openDb();
-        auto off = offBecause(odb, projectPath);
+        auto off = offSaidBecause(odb, projectPath);
         if (off !is null) {
             if (odb !is null) sqlite3_close(odb);
             fputs("ground ritual: ", stderr);

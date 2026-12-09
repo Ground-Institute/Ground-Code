@@ -71,6 +71,33 @@ bool ritualsOn(DB)(DB db, const(char)[] project) {
     return on;
 }
 
+// "there cannot be an instance where a ritual fires while i said rituals off"
+// 「[Opus 5.5] Whether rituals are off because a session said rituals off: a row that says off.」
+// 「[Opus 5.5] Nobody having said anything is not that. A store that does not answer is.」
+bool saidOff(DB)(DB db, const(char)[] project) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_bind_text, sqlite3_step,
+                sqlite3_column_int64, sqlite3_finalize, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
+    import exec : emitError;
+    if (project.length == 0) return false;
+    if (db is null) {
+        emitError("ritual.switch.read", "the store would not open, so whether rituals were said off is unknown and they are off",
+                  0, 1, "", cast(string) project, "", "", "");
+        return true;
+    }
+
+    enum sql = "SELECT enabled FROM ritual_switch WHERE project = ?1\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) {
+        emitError("ritual.switch.read", "the store would not say whether rituals were said off, so they are off",
+                  0, 1, "", cast(string) project, "", "", "");
+        return true;
+    }
+    sqlite3_bind_text(stmt, 1, project.ptr, cast(int) project.length, SQLITE_TRANSIENT);
+    bool off = sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int64(stmt, 0) == 0;
+    sqlite3_finalize(stmt);
+    return off;
+}
+
 bool setRituals(DB)(DB db, const(char)[] project, bool on, const(char)[] sessionId, long now) {
     import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_bind_text, sqlite3_bind_int64,
                 sqlite3_step, sqlite3_finalize, SQLITE_OK, SQLITE_DONE, SQLITE_TRANSIENT;
@@ -104,6 +131,19 @@ const(char)[] offBecause(DB)(DB db, const(char)[] project) {
     why.put("rituals are off for ");
     why.put(project);
     why.put("; a session there says rituals on to let them fire");
+    return why.text();
+}
+
+// "NOT TRUE, OTHERWISE ITS A BUG FOR HEADLESS RUN OF A RITUAL"
+// 「[Opus 5.5] Why ground ritual does not start a performance, or null when it may: only when a」
+// 「[Opus 5.5] session said rituals off. A control fires only where one said rituals on (offBecause).」
+const(char)[] offSaidBecause(DB)(DB db, const(char)[] project) {
+    if (!saidOff(db, project)) return null;
+    __gshared Line why;
+    why.len = 0;
+    why.put("rituals are off for ");
+    why.put(project);
+    why.put("; a session there said rituals off, and says rituals on to let them fire");
     return why.text();
 }
 
