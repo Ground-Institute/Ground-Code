@@ -48,7 +48,7 @@ bool keyOf(const(char)[] did, ref ubyte[32] key) nothrow @nogc {
         }
         if (carry != 0) return false;
     }
-    // 34 bytes: 0xed 0x01, then the key.
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] 34 bytes: 0xed 0x01, then the key.」
     foreach (b; bytes[0 .. 6]) if (b != 0) return false;
     if (bytes[6] != 0xed || bytes[7] != 0x01) return false;
     foreach (i; 0 .. 32) key[i] = bytes[8 + i];
