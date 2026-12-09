@@ -79,7 +79,7 @@ private long sizeOf(const(char)[] at) {
 // 「[Fable 5.2] is at the host it was named at, as QNTX's Node Agent's is (server/claude_git.go).」
 // 「[Fable 5.2] Author and committer both: the person made neither.」
 unittest {
-    // book: author-1
+    // 「[Fable 5.2, Opus 5.5] book: author-1」
     char[256] nameAt, envAt;
     ZBuf did, why;
     auto keyAt = testSession("ses-author", nameAt, did);
