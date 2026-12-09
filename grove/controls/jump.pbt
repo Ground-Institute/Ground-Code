@@ -17,7 +17,7 @@ rites rites2 {
 }
 
 project {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   ritual jump {
     tree: "checkout"
