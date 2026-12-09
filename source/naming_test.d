@@ -196,3 +196,37 @@ unittest {
     assert(!userSaidIn(db, "ses-b", "Wren"), "ses-b's prompts do not say it");
     assert(!userSaidIn(db, "ses-a", "Alder"), "ses-a's prompts do not say Alder");
 }
+
+// "I agree that the Name should resolve to it's corresponding last known session id"
+// "1 is approved, but it goes for all that ground operates on. Including this chat"
+// 「[Opus 5.5] A session the node named says so in a row of its own, which the stream takes」
+// 「[Opus 5.5] to the node as it takes every row: the name, the DID it is held by, who gave」
+// 「[Opus 5.5] it and at which node, under the session.」
+unittest {
+    // 「[Opus 5.5] book: naming-streams-the-name」
+    import db : sqlite3, sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
+    import stream : claimStream, nextClaimed, Claimed;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    scope (exit) sqlite3_close(db);
+    assert(applySchema(db));
+
+    assert(attestNamed(db, "ses-n", "/tmp", "Maria", "did:key:z6MkMaria", Giver.user, "https://api.k.sbvh.nl",
+        "2026-12-09T10:00:00Z", 41));
+    assert(claimStream(db, 7, 10) == 1, "the name goes to the node like every row");
+    __gshared Claimed c;
+    assert(nextClaimed(db, 7, 0, c));
+    auto body_ = c.body_.slice();
+    assert(indexOf(body_, `"predicates":["Named"]`) >= 0, body_);
+    assert(indexOf(body_, `"contexts":["session:ses-n"`) >= 0, body_);
+    assert(indexOf(body_, `"name":"Maria"`) >= 0, body_);
+    assert(indexOf(body_, `"did":"did:key:z6MkMaria"`) >= 0, body_);
+    assert(indexOf(body_, `"given":"user"`) >= 0, body_);
+    assert(indexOf(body_, `"node":"https://api.k.sbvh.nl"`) >= 0, body_);
+
+    // 「[Opus 5.5] A name is what the node said it is: a quote in it stays inside its string.」
+    assert(attestNamed(db, "ses-q", "/tmp", `Ma"ria`, "did:key:z6MkQ", Giver.itself, "https://n", "2026-12-09T10:00:01Z", 42));
+    assert(claimStream(db, 7, 10) == 1);
+    assert(nextClaimed(db, 7, c.rowid, c));
+    assert(indexOf(c.body_.slice(), `"name":"Ma\"ria"`) >= 0, c.body_.slice());
+}

@@ -191,6 +191,47 @@ private void keepName(const(char)* keyAt, const(char)[] name, const(char)[] node
     why.put(said[0 .. n]);
 }
 
+// "I agree that the Name should resolve to it's corresponding last known session id"
+// "1 is approved, but it goes for all that ground operates on. Including this chat"
+//
+// 「[Opus 5.5] A session the node named says so in a row of its own, Named, under the」
+// 「[Opus 5.5] session: the name, the DID it is held by, who gave it and at which node. The」
+// 「[Opus 5.5] stream takes it to the node with every other row, so the node that holds a」
+// 「[Opus 5.5] session's record finds the session a name was last given to. True when the」
+// 「[Opus 5.5] row is in the store.」
+bool attestNamed(T)(T* db, const(char)[] sessionId, const(char)[] cwd, const(char)[] name, const(char)[] did,
+        const(char)[] giver, const(char)[] node, const(char)[] ts, int pid) {
+    import db : attestEventAt;
+    Reply payload;
+    scope (exit) payload.dispose();
+    payload.add(`{"session_id":"`);
+    putEscaped(payload, sessionId);
+    payload.add(`","name":"`);
+    putEscaped(payload, name);
+    payload.add(`","did":"`);
+    putEscaped(payload, did);
+    payload.add(`","given":"`);
+    putEscaped(payload, giver);
+    payload.add(`","node":"`);
+    putEscaped(payload, node);
+    payload.add(`"}`);
+    return attestEventAt(db, "Named", cwd, sessionId, payload.slice(), ts, pid);
+}
+
+// 「[Opus 5.5] The same, written now into ground's store; what went wrong is put in why.」
+void attestNamedNow(const(char)[] sessionId, const(char)[] cwd, ref Named named, const(char)[] giver, const(char)[] node) {
+    import db : openDb, sqlite3_close, formatTimestamp;
+    import core.sys.posix.unistd : getpid;
+    auto db = openDb();
+    if (db is null) {
+        named.why.put("the name was not written down for the node: ground's store did not open");
+        return;
+    }
+    scope (exit) sqlite3_close(db);
+    if (!attestNamed(db, sessionId, cwd, named.name.slice(), named.did.slice(), giver, node, formatTimestamp(), getpid()))
+        named.why.put("the name was not written down for the node: ground's store refused the row");
+}
+
 // application/x-www-form-urlencoded, as code/login.d writes a form.
 private void putForm(ref Reply r, const(char)[] s) {
     enum hex = "0123456789ABCDEF";
@@ -377,6 +418,14 @@ int handleName(int argc, const(char)** argv) {
         fputs(named.why.ptr(), stderr);
         fputs("\n", stderr);
         return 1;
+    }
+    {
+        import core.sys.posix.unistd : getcwd;
+        char[4096] cwdBuf;
+        auto at = getcwd(cwdBuf.ptr, cwdBuf.length);
+        size_t c = 0;
+        if (at !is null) while (cwdBuf[c] != 0) c++;
+        attestNamedNow(sid[0 .. n], cwdBuf[0 .. c], named, giver, here.saidAt);
     }
     if (named.why.len > 0) {
         fputs("ground name: ", stderr);
