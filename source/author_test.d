@@ -87,12 +87,15 @@ unittest {
     keepAuthor(keyAt, "https://laye.example:8443/x", env, why);
     assert(why.len == 0, why.slice());
 
-    ZBuf wanted;
-    wanted.put("Alder <");
-    wanted.put(did.slice()["did:key:".length .. $]);
-    wanted.put("@laye.example>");
-    auto one = wanted.slice().idup;
-    assert(byWhom(env) == one ~ "|" ~ one, byWhom(env));
+    ZBuf one;
+    one.put("Alder <");
+    one.put(did.slice()["did:key:".length .. $]);
+    one.put("@laye.example>");
+    ZBuf both;
+    both.put(one.slice());
+    both.put("|");
+    both.put(one.slice());
+    assert(byWhom(env) == both.slice(), byWhom(env));
 
     // "why would ground ask for a rename, its the same session"
     // 「[Fable 5.2] A session that takes another name commits by that one from then on.」
