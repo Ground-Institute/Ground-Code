@@ -51,3 +51,6 @@ A session has a key of its own, admitted by the key the person said yes to, and 
 
 ## 「[Opus 5.5] naming-2」
 「[Opus 5.5] A name the node gave is kept for the session and asked for at that node alone. Asked at laye's own address, where names are kept now, the name the node gave before still stands; a name another node gave does not.」
+
+## 「[Fable 5.2, Opus 5.5] author-1」
+"so each agent session should get it's own key an identity? so they also stop comitting as me?"
