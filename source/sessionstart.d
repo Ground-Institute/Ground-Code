@@ -423,7 +423,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 any = true;
             }
         }
-        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named;
+        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named, attestNamedNow;
         import nodeconfig : nodeHere;
         import sky : getppid;
         auto here = nodeHere();
@@ -476,6 +476,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                     named.why.reset();
                     named.why.put("Claude Code gave it none");
                 } else got = nameSession(here.saidAt, keyAt, wanted, giver, named);
+                if (got == 1) attestNamedNow(sessionId, cwd, named, giver, here.saidAt);
                 if (got == 1) {
                     title.put(named.name.slice());
                     ctx.put("You are ");
