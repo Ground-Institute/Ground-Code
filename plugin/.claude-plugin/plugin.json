@@ -6,7 +6,7 @@
     "name": "teranos",
     "url": "https://github.com/teranos"
   },
-  "repository": "https://github.com/teranos/ground",
+  "repository": "https://github.com/Ground-Institute/Ground-Code",
   "license": "MIT",
   "keywords": ["git", "commit", "ci", "semver", "workflow", "policy", "guardrails", "approval", "verification", "automate", "streamline", "ritual", "context", "nudge", "remember"]
 }

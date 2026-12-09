@@ -2,7 +2,7 @@
 # checkout, which has a flake.nix, so every rite should print a /nix/store ldc2.
 
 scope {
-  path:  "/teranos/ground"
+  origin:  "Ground-Institute/Ground-Code"
   event: "PostToolUse"
   cmd:   "echo held-shell"
 

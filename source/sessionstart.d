@@ -423,7 +423,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 any = true;
             }
         }
-        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named;
+        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named, attestNamedNow;
         import nodeconfig : nodeHere;
         import sky : getppid;
         auto here = nodeHere();
@@ -476,6 +476,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                     named.why.reset();
                     named.why.put("Claude Code gave it none");
                 } else got = nameSession(here.saidAt, keyAt, wanted, giver, named);
+                if (got == 1) attestNamedNow(sessionId, cwd, named, giver, here.saidAt);
                 if (got == 1) {
                     title.put(named.name.slice());
                     ctx.put("You are ");
@@ -494,6 +495,23 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                     ctx.put("This session is not named: ");
                     inJson(named.why.slice());
                     ctx.put(". `ground name <Name>` takes one.");
+                }
+            }
+            // "so each agent session should get it's own key an identity? so they also stop comitting as me?"
+            // 「[Fable 5.2] Who the session's commits are by, written where Claude Code has every」
+            // 「[Fable 5.2] Bash command of the session read it (author.d). Not written is said.」
+            {
+                import author : keepAuthor;
+                import core.stdc.stdlib : getenv;
+                auto envAt = getenv("CLAUDE_ENV_FILE\0".ptr);
+                size_t el = 0;
+                if (envAt !is null) while (envAt[el] != 0) el++;
+                __gshared ZBuf unwritten;
+                unwritten.reset();
+                keepAuthor(keyAt, here.saidAt, el > 0 ? envAt[0 .. el] : null, unwritten);
+                if (unwritten.len > 0) {
+                    ctx.put(" | ");
+                    inJson(unwritten.slice());
                 }
             }
             any = true;

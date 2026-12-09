@@ -39,7 +39,7 @@ rites page {
 }
 
 project {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   ritual chapter {
     tree: "checkout"

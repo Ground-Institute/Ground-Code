@@ -82,7 +82,7 @@ rites daylight {
 }
 
 project 2gotogrove {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   # "define a CLAUDE.md inline in a ritual" — appended to what the agent
   # already is, so this says what this performer additionally knows.
