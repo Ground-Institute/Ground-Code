@@ -109,7 +109,7 @@ void attestTypes() {
 // TODO (CC .152): reloadSkills: true on SessionStart when a control has just
 //   installed skills into the skills dir — makes them usable in the same session.
 int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] sessionId,
-                       const(char)[] transcriptPath = null) {
+                       const(char)[] transcriptPath = null, bool claudePlan = true) {
     import hookrun : usecNow;
     auto t0 = usecNow();
 
@@ -269,8 +269,8 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
 
     auto tControls = usecNow();
 
-    // The uptime on every start. The plan and the latest release are checked
-    // when their last check is a day old, and the start waits for those.
+    // Uptime belongs to every harness; the subscription belongs to Claude.
+    // Only Claude reads or refreshes its plan. Release checks remain shared.
     __gshared ZBuf startLine;
     {
         import checks : bootTime, shouldCheck, lastCheck, askPlan, fetchRelease, sendDetached,
@@ -287,9 +287,12 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         if (sdb !is null) {
             __gshared Check plan;
             __gshared Check release;
-            plan = lastCheck(sdb, "plan");
-            bool asked = shouldCheck(plan.found ? plan.at : 0, now, EVERY);
-            if (asked) plan = askPlan(sdb, now);
+            bool asked = false;
+            if (claudePlan) {
+                plan = lastCheck(sdb, "plan");
+                asked = shouldCheck(plan.found ? plan.at : 0, now, EVERY);
+                if (asked) plan = askPlan(sdb, now);
+            }
             release = lastCheck(sdb, "release");
             bool fetched = shouldCheck(release.found ? release.at : 0, now, EVERY);
             if (fetched) release = fetchRelease(sdb, now);
@@ -298,12 +301,13 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
             if (asked || fetched)
                 sendDetached(asked ? "plan" : "", fetched ? "release" : "", now);
 
-            putStart(startLine, up, plan.value, plan.exit, plan.found);
+            if (claudePlan) putStart(startLine, up, plan.value, plan.exit, plan.found);
+            else putUptime(startLine, up);
             if (isStartup && release.value.length > 0 && isNewerVersion(release.value, localTag()))
                 newerTag = release.value;
         } else {
             putUptime(startLine, up);
-            startLine.put(" | plan unknown: ground could not open its database");
+            if (claudePlan) startLine.put(" | plan unknown: ground could not open its database");
         }
     }
 
@@ -423,12 +427,12 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         import nodeconfig : nodeHere;
         import sky : getppid;
         auto here = nodeHere();
-        if (here.sandUrl.length > 0) {
+        if (here.saidAt.length > 0) {
             char[256] nameBuf;
             // "why would ground ask for a rename, its the same session"
             // The name it holds is asked for again; the harness's only the first time.
             auto keyAt = sessionKeyFile(sessionId);
-            auto kept = keptName(keyAt, here.sandUrl, nameBuf[]);
+            auto kept = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
             // What is written into ctx stands inside a JSON string: a quote, a
             // backslash and every control character of a name, a node's address
             // or a node's answer is escaped.
@@ -458,7 +462,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 inJson(kept);
                 if (givenAs(giver).length > 0) { ctx.put(", "); ctx.put(givenAs(giver)); }
                 ctx.put(" at ");
-                inJson(here.sandUrl);
+                inJson(here.saidAt);
                 ctx.put(". `ground name <Name>` takes another.");
             } else {
                 auto wanted = kept;
@@ -471,7 +475,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 if (wanted is null || wanted.length == 0) {
                     named.why.reset();
                     named.why.put("Claude Code gave it none");
-                } else got = nameSession(here.sandUrl, keyAt, wanted, giver, named);
+                } else got = nameSession(here.saidAt, keyAt, wanted, giver, named);
                 if (got == 1) {
                     title.put(named.name.slice());
                     ctx.put("You are ");
@@ -480,7 +484,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                     ctx.put(" ("); 
                     inJson(named.did.slice());
                     ctx.put(") at ");
-                    inJson(here.sandUrl);
+                    inJson(here.saidAt);
                     ctx.put(". `ground name <Name>` takes another.");
                     if (named.why.len > 0) {
                         ctx.put(" ");

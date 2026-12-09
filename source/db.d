@@ -1180,7 +1180,8 @@ void attestEvent(
 // rather than read from the environment: the second they landed in, and which
 // process they were. Both are needed to reproduce the collision in a test, and
 // neither can be observed from inside a single test process.
-void attestEventAt(
+// 「[Opus 5.5] True when the row is in the store: written now, or already there under its id.」
+bool attestEventAt(
     sqlite3* db,
     const(char)[] eventName,
     const(char)[] cwd,
@@ -1306,14 +1307,14 @@ void attestEventAt(
     if (payload.length > 0 && !jsonValid(db, payload)) {
         import core.stdc.stdio : stderr, fputs;
         fputs("ground: dropped attestation — payload is not valid JSON (truncated?)\n\0".ptr, stderr);
-        return;
+        return false;
     }
 
     enum sql = "INSERT OR IGNORE INTO attestations (id, subjects, predicates, contexts, actors, timestamp, source, attributes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)\0";
 
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK)
-        return;
+        return false;
     sqlite3_bind_text(stmt, 1, idBuf.ptr(), cast(int) idBuf.len, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, subjects.ptr(), cast(int) subjects.len, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 3, predicates.ptr(), cast(int) predicates.len, SQLITE_TRANSIENT);
@@ -1328,9 +1329,10 @@ void attestEventAt(
     // openDb reads can be intact while the table and its indexes are not, so
     // a corrupt store opens cleanly and only fails once real data moves.
     // Discarding this return is what let that stay invisible.
-    if (sqlite3_step(stmt) != SQLITE_DONE)
-        noteDbFailure(sqlite3_errcode(db));
+    bool landed = sqlite3_step(stmt) == SQLITE_DONE;
+    if (!landed) noteDbFailure(sqlite3_errcode(db));
     sqlite3_finalize(stmt);
+    return landed;
 }
 
 unittest {

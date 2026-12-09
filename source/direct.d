@@ -12,6 +12,9 @@ module direct;
 // 「[Fable 5.2] under the ids the store holds them by, and how far each file was sent is kept」
 // 「[Fable 5.2] beside the store. The store's write lock is never taken here.」
 
+// 「[Opus 5.5] Declared here, as minutes.d and immediate.d do: druntime's musl unistd has no usleep.」
+extern (C) private uint usleep(uint);
+
 import zbuf : ZBuf;
 import db : sqlite3;
 import stream : SKELETON_SQL;
@@ -511,7 +514,6 @@ private void sendFile(const(char)[] primary, const(char)[] node, const(char)[] p
         auto took = usecNow() - asked;
         scope (exit) {
             // The node's own pace: it rests twice as long as the batch took it.
-            import core.sys.posix.unistd : usleep;
             if (upTo != -1) usleep(cast(uint) waitAfter(took));
         }
         if (upTo == -2) {
@@ -538,7 +540,6 @@ private void sendRows(const(char)[] primary, const(char)[] node, sqlite3* db,
                       const(char)[] sentLines, const(char)[] stuckLines, long deadline, ref Sent s) {
     import core.stdc.time : time;
     import hookrun : usecNow;
-    import core.sys.posix.unistd : usleep;
     auto from = sentUpTo(sentLines, STORE_KEY);
     {
         auto since = stuckAt(stuckLines, STORE_KEY, from);

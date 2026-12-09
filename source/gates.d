@@ -4,7 +4,7 @@ module gates;
 // "i need to be able to say gates off"
 // "and just have a model cruise"
 // A person who says `gates off` in a session lifts every control's gate there:
-// no PreToolUse control denies or asks, and no Stop control holds the turn.
+// 「[Opus 5.5] no PreToolUse control denies, asks or rewrites, and no Stop control holds the turn.」
 // `gates on` puts them back. The latest one said decides, and gates are on
 // until one is. Read from the prompts only: an assistant cannot put a row
 // where this looks.
@@ -59,12 +59,13 @@ bool gatesOff(const(char)[] sessionId) {
     ctx.put("session:");
     ctx.put(sessionId);
 
-    // Only prompts that are the words alone can decide, so only those are read.
+    // 「[Opus 5.5] Only prompts that are the words alone can decide, so only those are read,」
+    // 「[Opus 5.5] the latest said first (queued.d).」
+    import queued : PROMPTS_OF, SAID_ORDER;
     enum sql = "SELECT json_extract(attributes, '$.prompt') FROM attestations "
-        ~ "WHERE json_extract(predicates, '$[0]') IN ('UserPromptSubmit','QueuedPromptSubmit') "
-        ~ "AND json_extract(contexts, '$[0]') = ?1 "
+        ~ "WHERE " ~ PROMPTS_OF ~ " "
         ~ "AND lower(trim(json_extract(attributes, '$.prompt'), ' ' || char(10) || char(13) || char(9))) IN ('gates off','gates on','/gates off','/gates on') "
-        ~ "ORDER BY rowid DESC LIMIT 1\0";
+        ~ "ORDER BY " ~ SAID_ORDER ~ " LIMIT 1\0";
 
     bool off = false;
     sqlite3_stmt* stmt;

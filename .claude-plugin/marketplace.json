@@ -1,7 +1,14 @@
 {
   "name": "ground",
-  "owner": { "name": "teranos" },
+  "owner": {
+    "name": "teranos"
+  },
   "plugins": [
+    {
+      "name": "ground",
+      "source": "./plugin",
+      "description": "Ground Control for Claude Code: every hook event attested, and the controls it compiles"
+    },
     {
       "name": "ag",
       "source": "./ag",

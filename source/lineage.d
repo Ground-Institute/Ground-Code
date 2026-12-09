@@ -183,7 +183,9 @@ private long mtimeOf(const(char)* path) {
     if (stat(path, &st) != 0) return -1;
     // The field itself: on Linux st_mtime is a druntime function, which a
     // -betterC binary has nothing to link against.
+    // 「[Opus 5.5] druntime's musl stat_t has st_mtime as that field.」
     version (OSX) return cast(long) st.st_mtimespec.tv_sec;
+    else version (CRuntime_Musl) return cast(long) st.st_mtime;
     else return cast(long) st.st_mtim.tv_sec;
 }
 

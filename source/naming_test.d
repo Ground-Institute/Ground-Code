@@ -17,11 +17,13 @@ private void testHome(ref char[256] home, ref char[256] key) {
     import core.stdc.stdio : snprintf;
     import core.sys.posix.stdlib : setenv;
     import core.sys.posix.unistd : getpid;
+    import sacred_error : SacredError;
     import signed : keepKey;
     snprintf(home.ptr, home.length, "/tmp/ground-names-%d", getpid());
     snprintf(key.ptr, key.length, "/tmp/ground-names-%d/.qntx/key", getpid());
     setenv("HOME", home.ptr, 1);
-    assert(keepKey(key.ptr).held, "ground's key was not kept");
+    SacredError why;
+    assert(keepKey(key.ptr, why).held, "ground's key was not kept");
 }
 
 // The session's key is admitted by ground's, signed; the name wanted is asked
@@ -70,6 +72,7 @@ unittest {
 // The name the node gave is kept beside the session's key, so the session
 // asks for that one again and for no other.
 unittest {
+    // 「[Opus 5.5] book: naming-2」
     char[256] home, key;
     testHome(home, key);
     auto n = node(ADMITTED, NAMED);
@@ -83,6 +86,11 @@ unittest {
     assert(keptName(sessionKeyFile("ses-kept"), n.url, buf[]) == "Alder", keptName(sessionKeyFile("ses-kept"), n.url, buf[]));
     // A name is one node's to give: at another node this session keeps none.
     assert(keptName(sessionKeyFile("ses-kept"), "https://another.node", buf[]) is null, "a name one node gave was asked for at another");
+    // "so comms stay online, even when working on a QNTX heavily"
+    // 「[Opus 5.5] Names kept at the node before are laye's now: asked at laye's address,」
+    // 「[Opus 5.5] the name the node gave still stands, and another node's still does not.」
+    assert(keptName(sessionKeyFile("ses-kept"), "https://laye.ground.institute", buf[], n.url) == "Alder", "a name the node gave was lost when names moved to laye");
+    assert(keptName(sessionKeyFile("ses-kept"), "https://laye.ground.institute", buf[], "https://another.node") is null, "a name was taken from a node that never gave it");
 }
 
 // A node that will not admit the key says so, and no name is asked for.
@@ -125,8 +133,8 @@ unittest {
     assert(keptName(sessionKeyFile("ses-cut"), n.url, buf[]) is null, "half a name was kept");
 }
 
-// Claude Code keeps a session's record under $CLAUDE_CONFIG_DIR when it is set,
-// and under ~/.claude when it is not: the name it gave is read where it is kept.
+// 「[Opus 5.5] Claude Code keeps a session's record under $CLAUDE_CONFIG_DIR when it is set,」
+// 「[Opus 5.5] and under ~/.claude when it is not: the name it gave is read where it is kept.」
 unittest {
     import core.stdc.stdio : snprintf, fopen, fputs, fclose;
     import core.sys.posix.stdlib : setenv, unsetenv;
@@ -150,4 +158,41 @@ unittest {
     assert(harnessName(4242, buf[]) == "Birch", "the name under CLAUDE_CONFIG_DIR was not read");
     unsetenv("CLAUDE_CONFIG_DIR");
     assert(harnessName(4242, buf[]) is null, "with CLAUDE_CONFIG_DIR unset, ~/.claude is read, and holds none");
+}
+
+// "a session needs a name"
+// 「[Opus 5.5] Whether the person said the name was asked by reading every row ground」
+// 「[Opus 5.5] holds: on k, ground.db is 915 MB on a spinning disk, and `ground name Wren`」
+// 「[Opus 5.5] stood over nine minutes in disk sleep (2026-11-28 20:45). A prompt's first」
+// 「[Opus 5.5] context is its session, and the predicate with it is one index.」
+unittest {
+    import db : sqlite3, sqlite3_open, sqlite3_close, applySchema, sqlite3_exec, sqlite3_prepare_v2,
+        sqlite3_step, sqlite3_finalize, sqlite3_stmt, sqlite3_column_text, SQLITE_OK, SQLITE_ROW;
+    import matcher : contains;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    scope (exit) sqlite3_close(db);
+    assert(applySchema(db));
+
+    enum plan = "EXPLAIN QUERY PLAN " ~ USER_SAID_SQL;
+    sqlite3_stmt* s;
+    assert(sqlite3_prepare_v2(db, plan.ptr, -1, &s, null) == SQLITE_OK);
+    bool bySession;
+    while (sqlite3_step(s) == SQLITE_ROW) {
+        auto d = sqlite3_column_text(s, 3);
+        size_t n = 0;
+        while (d[n] != 0) n++;
+        if (contains(d[0 .. n], "idx_attestations_pred_session")) bySession = true;
+    }
+    sqlite3_finalize(s);
+    assert(bySession, "whether the person said a name is found in the session's prompts by index, not by reading every row");
+
+    // 「[Opus 5.5] The prompts are as ground writes them: the session first among the contexts.」
+    enum rows = "INSERT INTO attestations (id, subjects, predicates, contexts, actors, timestamp, attributes) VALUES "
+        ~ "('p1', '[\"ses-a\"]', '[\"UserPromptSubmit\"]', '[\"session:ses-a\",\"origin:o\"]', '[\"u\"]', '2026-11-28', '{\"session_id\":\"ses-a\",\"prompt\":\"your name is wren\"}'), "
+        ~ "('p2', '[\"ses-b\"]', '[\"UserPromptSubmit\"]', '[\"session:ses-b\",\"origin:o\"]', '[\"u\"]', '2026-11-28', '{\"session_id\":\"ses-b\",\"prompt\":\"hello\"}')\0";
+    assert(sqlite3_exec(db, rows.ptr, null, null, null) == SQLITE_OK);
+    assert(userSaidIn(db, "ses-a", "Wren"), "the name stands in ses-a's prompt");
+    assert(!userSaidIn(db, "ses-b", "Wren"), "ses-b's prompts do not say it");
+    assert(!userSaidIn(db, "ses-a", "Alder"), "ses-a's prompts do not say Alder");
 }

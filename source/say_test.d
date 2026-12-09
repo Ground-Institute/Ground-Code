@@ -47,6 +47,26 @@ unittest {
     assert(body_.slice() == `{"message":{"messageId":"ground-say-1-2","role":"ROLE_USER","parts":[{"text":"the build on k is red"}]},"configuration":{"returnImmediately":true}}`, body_.slice());
 }
 
+// "can my quotes share a line with agent interp?"
+// "unless its a legit thing i actually said, only when i use the word"
+// 「[Fable 5.2] The lines one session sent on 2026-12-03, and what they would have had to be.」
+unittest {
+    bool starts(const(char)[] text, const(char)[] head) { return text.length >= head.length && text[0 .. head.length] == head; }
+
+    // 「[Fable 5.2] The person's words alone on a line, the agent's on lines of their own.」
+    assert(notToBeSaid("From Fuck.\n\"Tell Keeper to get it to k and own getting the readings back to us\"\nIt is yours.") == "");
+    // 「[Fable 5.2] The agent's claim beside the quote, on its line.」
+    assert(starts(notToBeSaid("the user said \"Tell Keeper to get it to k and own getting the readings back to us\"; ask them how"),
+        "this quoted span shares its line with other words"));
+    // 「[Fable 5.2] The word, as the agent's own.」
+    assert(starts(notToBeSaid("Settled by the user: mycelia stays betterC; no tokens"), `the word "settled"`));
+    assert(starts(notToBeSaid("Not SETTLED: the names inside serve"), `the word "settled"`));
+    // 「[Fable 5.2] The word, in a quote standing alone: whether the person said it is the node's to ask.」
+    assert(notToBeSaid("From Fuck.\n\"that part is settled for me\"") == "");
+    // 「[Fable 5.2] One word in quotes is a name and claims nothing; another word is another word.」
+    assert(notToBeSaid("the build named \"k\" is red, and the dust settles") == "");
+}
+
 // A surface is said beside the words, as A2UI over A2A says it: a data part of
 // application/a2ui+json whose data is a list of A2UI messages.
 unittest {

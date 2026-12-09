@@ -49,14 +49,23 @@ const(char)[] givenAs(const(char)[] giver) {
 // Whether the person said this name to the session: it stands in a prompt of
 // theirs, as ground wrote each one down.
 bool userSaid(const(char)[] sessionId, const(char)[] name) {
-    import db : openDb, sqlite3, sqlite3_close, sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
-        sqlite3_bind_text, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
+    import db : openDb, sqlite3_close;
     auto db = openDb();
     if (db is null) return false;
     scope (exit) sqlite3_close(db);
-    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"UserPromptSubmit\"]' AND json_extract(attributes, '$.session_id') = ?1 AND instr(lower(json_extract(attributes, '$.prompt')), lower(?2)) > 0 LIMIT 1\0";
+    return userSaidIn(db, sessionId, name);
+}
+
+// 「[Opus 5.5] A prompt's first context is its session (session:<id>), and the two are」
+// 「[Opus 5.5] idx_attestations_pred_session: the session's prompts are read, not every row.」
+enum USER_SAID_SQL = "SELECT 1 FROM attestations WHERE json_extract(predicates, '$[0]') = 'UserPromptSubmit' AND json_extract(contexts, '$[0]') = 'session:' || ?1 AND instr(lower(json_extract(attributes, '$.prompt')), lower(?2)) > 0 LIMIT 1\0";
+
+// 「[Opus 5.5] userSaid, asked of a store already open.」
+bool userSaidIn(T)(T* db, const(char)[] sessionId, const(char)[] name) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
+        sqlite3_bind_text, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    if (sqlite3_prepare_v2(db, USER_SAID_SQL.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     scope (exit) sqlite3_finalize(stmt);
     sqlite3_bind_text(stmt, 1, sessionId.ptr, cast(int) sessionId.length, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, name.ptr, cast(int) name.length, SQLITE_TRANSIENT);
@@ -122,7 +131,9 @@ const(char)[] keptGiver(const(char)* keyAt, char[] buf) {
 
 // The name kept beside the key at keyAt, given at node. Null when none is
 // kept, or the one kept was another node's: a name is one node's to give.
-const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf) {
+// 「[Opus 5.5] A name given at before counts as node's too: what q's laye named was」
+// 「[Opus 5.5] brought whole to laye's own address, where names are kept now.」
+const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf, const(char)[] before = null) {
     import core.stdc.stdio : fopen, fread, fclose;
     auto at = nameFile(keyAt);
     if (at is null) return null;
@@ -137,7 +148,7 @@ const(char)[] keptName(const(char)* keyAt, const(char)[] node, char[] buf) {
     auto rest = buf[line + 1 .. got];
     size_t end = 0;
     while (end < rest.length && rest[end] != '\n') end++;
-    if (rest[0 .. end] != node) return null;
+    if (rest[0 .. end] != node && (before.length == 0 || rest[0 .. end] != before)) return null;
     return buf[0 .. line];
 }
 
@@ -215,7 +226,8 @@ private void putStatus(ref ZBuf why, const(char)[] url, int status, int code, co
 // The session's key, admitted by ground's at node; then the session named at
 // node as wanted. 1 named; -1 not, and why says.
 int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, const(char)[] giver, ref Named out_) {
-    import signed : keepKey, putDID;
+    import sacred_error : SacredError;
+    import signed : keepKey, putDID, putError;
     import http : httpPostInto, ToNode;
     import parse : extractJsonString;
     import matcher : indexOf;
@@ -227,15 +239,14 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
         out_.why.put("no place for a session's key: no HOME, or no session id");
         return -1;
     }
-    auto key = keepKey(keyAt);
+    SacredError unkept;
+    scope (exit) unkept.release();
+    auto key = keepKey(keyAt, unkept);
     if (!key.held) {
-        out_.why.put("no key could be kept at ");
-        size_t n = 0;
-        while (keyAt[n] != 0) n++;
-        out_.why.put(keyAt[0 .. n]);
+        putError(out_.why, unkept);
         return -1;
     }
-    putDID(out_.did, key.public_[]);
+    putDID(out_.did, key.public_);
 
     __gshared ZBuf url;
     __gshared char[8192] reply;
@@ -304,8 +315,8 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
 }
 
 // What Claude Code calls the session whose process is pid: `name` in
-// $CLAUDE_CONFIG_DIR/sessions/<pid>.json, else ~/.claude/sessions/<pid>.json,
-// where Claude Code keeps it. Null when there is none.
+// 「[Opus 5.5] $CLAUDE_CONFIG_DIR/sessions/<pid>.json, else ~/.claude/sessions/<pid>.json,」
+// 「[Opus 5.5] where Claude Code keeps it. Null when there is none.」
 const(char)[] harnessName(int pid, char[] buf) {
     import core.stdc.stdlib : getenv;
     import core.stdc.stdio : fopen, fread, fclose;
@@ -353,7 +364,7 @@ int handleName(int argc, const(char)** argv) {
     size_t n = 0;
     while (sid[n] != 0) n++;
     auto here = nodeHere();
-    if (here.sandUrl.length == 0) {
+    if (here.saidAt.length == 0) {
         fputs("ground name: ", stderr);
         fputs(here.why().length > 0 ? here.said.ptr() : "no node to be named at\0".ptr, stderr);
         fputs("\n", stderr);
@@ -361,7 +372,7 @@ int handleName(int argc, const(char)** argv) {
     }
     __gshared Named named;
     auto giver = userSaid(sid[0 .. n], wanted) ? cast(const(char)[]) Giver.user : cast(const(char)[]) Giver.itself;
-    if (nameSession(here.sandUrl, sessionKeyFile(sid[0 .. n]), wanted, giver, named) != 1) {
+    if (nameSession(here.saidAt, sessionKeyFile(sid[0 .. n]), wanted, giver, named) != 1) {
         fputs("ground name: ", stderr);
         fputs(named.why.ptr(), stderr);
         fputs("\n", stderr);
@@ -381,7 +392,7 @@ int handleName(int argc, const(char)** argv) {
     line.put(" (");
     line.put(named.did.slice());
     line.put(") at ");
-    line.put(here.sandUrl);
+    line.put(here.saidAt);
     line.put("\n");
     fputs(line.ptr(), stdout);
     return 0;
@@ -392,18 +403,26 @@ int handleName(int argc, const(char)** argv) {
 // <url>)". The signature is spent once at the node and lasts a minute; the key
 // never leaves the file.
 int handleSign(int argc, const(char)** argv) {
-    import core.stdc.stdio : stdout, stderr, fputs;
+    import core.stdc.stdio : stdout, stderr, fputs, fwrite;
     import hookrun : argLen;
-    import signed : authLine;
+    import sacred_error : SacredError;
+    import signed : authLine, putError;
     if (argc < 3) {
         fputs("ground sign <url>: the Authorization line for one request to url\n", stderr);
         return 2;
     }
     auto url = argv[2][0 .. argLen(argv[2])];
     __gshared ZBuf line;
-    authLine(line, url, "", true);
-    if (line.len == 0) {
-        fputs("ground sign: no key is kept in ~/.qntx/key, so nothing signs\n", stderr);
+    SacredError unsigned;
+    scope (exit) unsigned.release();
+    if (!authLine(line, url, "", true, unsigned)) {
+        static struct Err {
+            void put(const(char)[] s) { fwrite(s.ptr, 1, s.length, stderr); }
+        }
+        Err err;
+        fputs("ground sign: ", stderr);
+        putError(err, unsigned);
+        fputs("\n", stderr);
         return 1;
     }
     fputs(line.ptr(), stdout);
