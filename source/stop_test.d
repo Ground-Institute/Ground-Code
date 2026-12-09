@@ -131,7 +131,7 @@ scope {
 `;
 static assert(!parsePbt(quietInput).ctrlPool[0].timing);
 
-// PBT chooses the route; the default continues to block Stop.
+// 「[Opus 5.5, Sonnet 5.5, Fable 5.2] PBT chooses the route; the default continues to block Stop.」
 unittest {
     import proto : parsePbt, buildScopes;
     import stop : nextUserPrompt;
