@@ -95,7 +95,7 @@ bool ritualPending(const(char)[] cwd) {
     return found.valid && found.p.state == RitualState.Live;
 }
 
-// Background context waits for the user; it must never manufacture a turn.
+// 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Background context waits for the user; it must never manufacture a turn.」
 bool nextUserPrompt(ref const Control c) {
     foreach (i; 0 .. c.paramCount)
         if (c.paramKeys[i] == "delivery") return c.paramValues[i] == "next_user_prompt";
