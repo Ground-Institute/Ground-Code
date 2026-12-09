@@ -90,8 +90,8 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     ctx.reset();
     bool any = false;
 
-    // Messages addressed to this route are invisible to sky. A receipt here
-    // consumes one only when its complete escaped text fits this response.
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Messages addressed to this route are invisible to sky. A receipt here」
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] consumes one only when its complete escaped text fits this response.」
     if (db !is null) {
         import immediate : readImmediateMessage, markImmediateDelivered;
         while (true) {
