@@ -166,7 +166,7 @@ static assert(projectAt(parsePbt(wound), "/Users/x/teranos/ground", "", "") == "
 
 unittest {
     // "NOT TRUE, OTHERWISE ITS A BUG FOR HEADLESS RUN OF A RITUAL"
-    // book: onoff-headless
+    // 「[Opus 5.5] book: onoff-headless」
     // 「[Opus 5.5] ground ritual, headless: a project nobody switched is not one said off, so it」
     // 「[Opus 5.5] performs; one a session said off does not; one said on does. A control still asks」
     // 「[Opus 5.5] offBecause, and nobody having said rituals on keeps it from firing.」
