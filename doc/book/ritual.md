@@ -95,7 +95,7 @@ A sentence with one of them inside it is a sentence, not the phrase.
 
 ## onoff-memDb-4
 
-## onoff-headless
+## 「[Opus 5.5] onoff-headless」
 「[Opus 5.5] ground ritual run with no session performs where nobody said anything; a control does not fire there; a session that said rituals off stops both.」
 
 ## onoff-projectAt
