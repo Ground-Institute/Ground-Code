@@ -5,7 +5,7 @@ module onoff_test;
 // A project's rituals are off until a session standing in it says rituals on.
 
 import proto : parsePbt;
-import ritual : saidOf, Said, projectAt, ritualsOn, setRituals, offBecause, switched;
+import ritual : saidOf, Said, projectAt, ritualsOn, setRituals, offBecause, switched, saidOff, offSaidBecause;
 import db : sqlite3, sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
 
 private sqlite3* memDb() {
@@ -163,3 +163,25 @@ project {
 }
 `;
 static assert(projectAt(parsePbt(wound), "/Users/x/teranos/ground", "", "") == "/teranos/ground");
+
+unittest {
+    // "NOT TRUE, OTHERWISE ITS A BUG FOR HEADLESS RUN OF A RITUAL"
+    // 「[Opus 5.5] book: onoff-headless」
+    // 「[Opus 5.5] ground ritual, headless: a project nobody switched is not one said off, so it」
+    // 「[Opus 5.5] performs; one a session said off does not; one said on does. A control still asks」
+    // 「[Opus 5.5] offBecause, and nobody having said rituals on keeps it from firing.」
+    auto db = memDb();
+    assert(!saidOff(db, "/home/kapteyn/sapling"));
+    assert(offSaidBecause(db, "/home/kapteyn/sapling") is null, "ground ritual performs where nobody said anything");
+    assert(offBecause(db, "/home/kapteyn/sapling") !is null, "a control does not fire there");
+
+    assert(setRituals(db, "/home/kapteyn/sapling", false, "s1", 1000));
+    assert(saidOff(db, "/home/kapteyn/sapling"));
+    assert(offSaidBecause(db, "/home/kapteyn/sapling") ==
+           "rituals are off for /home/kapteyn/sapling; a session there said rituals off, and says rituals on to let them fire");
+
+    assert(setRituals(db, "/home/kapteyn/sapling", true, "s1", 1001));
+    assert(offSaidBecause(db, "/home/kapteyn/sapling") is null);
+    assert(offBecause(db, "/home/kapteyn/sapling") is null);
+    sqlite3_close(db);
+}

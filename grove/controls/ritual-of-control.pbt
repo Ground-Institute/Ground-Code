@@ -3,7 +3,7 @@
 # `ground ritual` for is the whole proof.
 
 scope {
-  path:  "/teranos/ground"
+  origin:  "Ground-Institute/Ground-Code"
   event: "PostToolUse"
   cmd:   "echo ritual-of-control"
 

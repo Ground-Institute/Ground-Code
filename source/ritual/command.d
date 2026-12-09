@@ -1,6 +1,6 @@
 module ritual.command;
 
-import ritual.position : Position, RitualState, start, performanceId;
+import ritual.position : Position, RitualState, start, performanceId, printWhere;
 import ritual.resolve : Flattened, RiteNames, ModelInputs, chooseRitual, flatten, repoRoot, riteNames, riteGates, entryOf;
 import ritual.run : briefing, spawnScript;
 import ritual.store : writePosition;
@@ -136,8 +136,8 @@ bool spawnPerformance(const Position p, const Flattened flat, const(char)[] root
             sqlite3_close(db);
         }
     }
-    // A session whose transcript is gone is not resumed: resumed, it ends at once and the walk
-    // has nobody in it. A new one is started, and that is said.
+    // 「[Opus 5.5] A session whose transcript is gone is not resumed: resumed, it ends at once and the walk」
+    // 「[Opus 5.5] has nobody in it. A new one is started, and that is said.」
     if (resume.length > 0) {
         import ritual.store : transcriptStands, projectsDirInto;
         import exec : emitError;
@@ -590,9 +590,9 @@ int handleRitual(int argc, const(char)** argv) {
 
     // "rituals off should mean totally off"
     {
-        import ritual.onoff : offBecause;
+        import ritual.onoff : offSaidBecause;
         auto odb = openDb();
-        auto off = offBecause(odb, projectPath);
+        auto off = offSaidBecause(odb, projectPath);
         if (off !is null) {
             if (odb !is null) sqlite3_close(odb);
             fputs("ground ritual: ", stderr);
@@ -649,7 +649,6 @@ int handleRitual(int argc, const(char)** argv) {
     spawnDriver(p, root);
 
     printLine(p, flat);
-    fwrite(p.worktree.ptr, 1, p.worktree.length, stdout);
-    fputs("\n", stdout);
+    printWhere(stdout, p);
     return 0;
 }

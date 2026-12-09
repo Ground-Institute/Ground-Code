@@ -371,7 +371,7 @@ scope {
   control {
     name: "ground-reminder"
     userprompt: "ground"
-    msg: "Ground Control — a hook that fires on every hook event, tracks what happened in this session. Can rewrite PreToolUse hooks on the fly, nudges Claude Code into the right direction; https://github.com/teranos/ground/tree/main"
+    msg: "Ground Control — a hook that fires on every hook event, tracks what happened in this session. Can rewrite PreToolUse hooks on the fly, nudges Claude Code into the right direction; https://github.com/Ground-Institute/Ground-Code/tree/main"
   }
 }
 

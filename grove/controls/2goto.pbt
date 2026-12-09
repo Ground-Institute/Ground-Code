@@ -13,7 +13,7 @@ rites twice {
 }
 
 project {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   # Per performance (a full run of a ritual) default: 16
   max_goto: 2

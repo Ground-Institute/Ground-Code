@@ -3,7 +3,7 @@
 # because building the path either one takes should not wait on chance.
 
 scope {
-  path:  "/teranos/ground"
+  origin:  "Ground-Institute/Ground-Code"
   event: "PostToolUse"
   cmd:   "echo ftcasfl-fair"
 
@@ -22,7 +22,7 @@ scope {
 }
 
 scope {
-  path:  "/teranos/ground"
+  origin:  "Ground-Institute/Ground-Code"
   event: "PostToolUse"
   cmd:   "echo ftcasfl-heads"
 
@@ -40,7 +40,7 @@ scope {
 }
 
 scope {
-  path:  "/teranos/ground"
+  origin:  "Ground-Institute/Ground-Code"
   event: "PostToolUse"
   cmd:   "echo ftcasfl-tails"
 
@@ -61,7 +61,7 @@ rites toss {
   params: [rig]
 
   T1FLIP1 {
-    dispatch: "teranos/ground long-coin.yml"
+    dispatch: "Ground-Institute/Ground-Code long-coin.yml"
     inputs:   `echo "rig=$rig"`
     to:       parent
   }
@@ -70,7 +70,7 @@ rites toss {
     to:  parent
   }
   T1FLIP2 {
-    dispatch: "teranos/ground long-coin.yml"
+    dispatch: "Ground-Institute/Ground-Code long-coin.yml"
     inputs:   `echo "rig=$rig"`
     to:       parent
   }
@@ -83,7 +83,7 @@ rites toss {
 rites toss2 {
 
   T2FLIP1 {
-    dispatch: "teranos/ground long-coin.yml"
+    dispatch: "Ground-Institute/Ground-Code long-coin.yml"
     to:       parent
   }
   SLEEP1 {
