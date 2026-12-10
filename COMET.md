@@ -30,7 +30,7 @@ folded on the node instead of on this disk: ground's controls from this
 repository, the user's preferences from a record on the node, the project's
 controls from its repository at a rev.
 
-## 「[Sonnet 5.5] Comet Building for a Mac」
+## Comet Building for a Mac
 
 Read in LDC's driver source, 2026-10-07:
 
@@ -89,8 +89,8 @@ node runs Claude Code with `-p` (QNTX internal/claudecode/run.go).
 
 ## Pi
 
-「[Sonnet 5.5] "and another thing i want, but that is a way bigger item,」
-「[Sonnet 5.5] is for ground to be usage usable with coding agent pi"」
+"and another thing i want, but that is a way bigger item, 
+is for ground to be usage usable with coding agent pi"
 
 ground speaks Claude Code's hook protocol. Pi's extensions
 (docs/extensions.md): `pi.on("tool_call")` mutates input or blocks,
