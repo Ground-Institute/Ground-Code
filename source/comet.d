@@ -109,6 +109,9 @@ enum Landed {
 struct Landing {
     Landed what;
     ZBuf said;
+    // "That's the part I find so dumb"
+    /// 「[Opus 5.5] Seconds the node said to wait before asking again for a comet it does not keep; 0 when it said none.」
+    long wait;
     const(char)[] why() return { return said.slice(); }
 }
 
@@ -137,6 +140,7 @@ Landing land(const(char)[] node, const(char)[] home, const(char)[] origin) {
     auto asked = httpGet(url.slice(), ToNode(), answer[]);
     if (asked.status == 404) {
         import core.sys.posix.unistd : access, F_OK;
+        r.wait = retryAfterOf(answer[0 .. asked.len]);
         notKept(r, origin, access(pathBuf.ptr, F_OK) == 0, answer[0 .. asked.len], asked.overran,
                 asked.code != 0 ? asked.why() : null);
         return r;
@@ -341,6 +345,26 @@ const(char)[] digestOf(const(char)[] answer) {
         return d;
     }
     return answer[0 .. 0];
+}
+
+/// 「[Opus 5.5] The seconds the node's answer says to wait before asking again (its "retry_after"), at most」
+/// 「[Opus 5.5] an hour; 0 when it names none, or anything but digits.」
+long retryAfterOf(const(char)[] answer) {
+    enum key = "\"retry_after\":\"";
+    foreach (i; 0 .. answer.length) {
+        if (i + key.length > answer.length) break;
+        if (answer[i .. i + key.length] != key) continue;
+        long n = 0;
+        auto j = i + key.length;
+        auto from = j;
+        for (; j < answer.length && answer[j] >= '0' && answer[j] <= '9'; j++) {
+            n = n * 10 + (answer[j] - '0');
+            if (n > 3600) n = 3600;
+        }
+        if (j == from || j >= answer.length || answer[j] != '"') return 0;
+        return n;
+    }
+    return 0;
 }
 
 /// Runs args then last, with ground's stdin, and answers the exit code; one that could not start answers 127.

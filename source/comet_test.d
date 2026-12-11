@@ -2,7 +2,7 @@ module comet_test;
 
 // "i want a coment per project essentially"
 
-import comet : cometPathInto, cometUrlInto, digestOf, land, Landed, PLATFORM, SAND_FILE;
+import comet : cometPathInto, cometUrlInto, digestOf, land, Landed, PLATFORM, retryAfterOf, SAND_FILE;
 
 // The digest is read from the node's answer, and nothing that is not 64 hex characters is one.
 unittest {
@@ -11,6 +11,17 @@ unittest {
     assert(digestOf(`{"digest":"nope"}`).length == 0);
     assert(digestOf(`{"error":"no comet"}`).length == 0);
     assert(digestOf(`{"digest":"` ~ d[0 .. 63] ~ `X"}`).length == 0);
+}
+
+// 「[Opus 5.5] How long the node says to wait before asking again is read from its answer, at most an hour.」
+unittest {
+    assert(retryAfterOf(`{"error":"no comet of a/b is kept","retry_after":"600"}`) == 600);
+    assert(retryAfterOf(`{"retry_after":"15","error":"building"}`) == 15);
+    assert(retryAfterOf(`{"retry_after":"99999"}`) == 3600);
+    assert(retryAfterOf(`{"error":"no comet of a/b is kept"}`) == 0);
+    assert(retryAfterOf(`{"retry_after":""}`) == 0);
+    assert(retryAfterOf(`{"retry_after":"6x"}`) == 0);
+    assert(retryAfterOf(`{"retry_after":"60`) == 0);
 }
 
 // A node that does not answer is a landing that failed, and says why; no origin asks nothing.

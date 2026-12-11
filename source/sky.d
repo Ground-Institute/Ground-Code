@@ -878,6 +878,9 @@ int handleSky(int argc, const(char)** argv) {
                     cometBackoffUntil = now + SHIP_BACKOFF_SEC;
                     toSentry("sky.comet", cast(string) landing.why(), -1, sessionId, "");
                 }
+                // 「[Opus 5.5] A comet the node does not keep is asked for again when the node says it could be.」
+                if (landing.wait > 0 && now + landing.wait > cometBackoffUntil)
+                    cometBackoffUntil = now + landing.wait;
                 if (landing.what == Landed.landed) {
                     auto ldb = openDb();
                     if (ldb !is null) {
