@@ -305,6 +305,23 @@ int claimTree(const(char)[] cwd, int myPid, const(char)[] sessionId, bool stopEv
     return 0;
 }
 
+// "SessionStart:startup hook failed"
+// "have the replaced courier exit 0 on SIGTERM instead of dying from it?"
+// A Stop's courier replaces its session's with SIGTERM. Died of it, the
+// replaced one was taken by Claude Code as exitCode 144, a hook failed.
+private extern (C) void replacedExit(int) nothrow @nogc {
+    import core.sys.posix.unistd : _exit;
+    _exit(0);
+}
+
+void armReplaced() {
+    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM;
+    sigaction_t act;
+    act.sa_handler = &replacedExit;
+    sigemptyset(&act.sa_mask);
+    sigaction(SIGTERM, &act, null);
+}
+
 void releaseTree(const(char)[] cwd) {
     __gshared char[512] pathBuf = 0;
     if (buildGroundPath(pathBuf, TREE_FILE, treeKey(cwd), ".pid") == 0) return;
@@ -404,6 +421,8 @@ int handleSky(int argc, const(char)** argv) {
         fputs("usage: ground_sky <cwd>\n", stderr);
         return 1;
     }
+
+    armReplaced();
 
     import hookrun : argLen;
     import core.stdc.time : time;
