@@ -116,9 +116,9 @@ unittest {
 
 // "SessionStart:startup hook failed"
 // "have the replaced courier exit 0 on SIGTERM instead of dying from it?"
-// Recorded 2026-12-11 10:09:02Z: a Stop's courier SIGTERMed 94728, its
-// session's SessionStart courier, and Claude Code took that death as
-// exitCode 144, at every Stop.
+// 「[Opus 5.5] Recorded 2026-12-11 10:09:02Z: a Stop's courier SIGTERMed 94728, its」
+// 「[Opus 5.5] session's SessionStart courier, and Claude Code took that death as」
+// 「[Opus 5.5] exitCode 144, at every Stop.」
 unittest {
     import sky : armReplaced;
     import core.sys.posix.unistd : fork, pause;
