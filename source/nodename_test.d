@@ -15,7 +15,7 @@ unittest {
     assert(said.name.slice() == "l", said.name.slice());
     assert(said.did.slice() == "did:key:z6MkfvbCFgdjRCDcz4Urph5uTLjfThZUUxkQ4ekRhmSscSu2", said.did.slice());
 
-    // The same card with its name changed after it was signed.
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] The same card with its name changed after it was signed.」
     __gshared char[1 << 16] changed;
     size_t n;
     bool done;

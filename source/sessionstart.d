@@ -269,8 +269,8 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
 
     auto tControls = usecNow();
 
-    // Uptime belongs to every harness; the subscription belongs to Claude.
-    // Only Claude reads or refreshes its plan. Release checks remain shared.
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Uptime belongs to every harness; the subscription belongs to Claude.」
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Only Claude reads or refreshes its plan. Release checks remain shared.」
     __gshared ZBuf startLine;
     {
         import checks : bootTime, shouldCheck, lastCheck, askPlan, fetchRelease, sendDetached,
