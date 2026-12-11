@@ -307,8 +307,8 @@ int claimTree(const(char)[] cwd, int myPid, const(char)[] sessionId, bool stopEv
 
 // "SessionStart:startup hook failed"
 // "have the replaced courier exit 0 on SIGTERM instead of dying from it?"
-// A Stop's courier replaces its session's with SIGTERM. Died of it, the
-// replaced one was taken by Claude Code as exitCode 144, a hook failed.
+// 「[Opus 5.5] A Stop's courier replaces its session's with SIGTERM. Died of it, the」
+// 「[Opus 5.5] replaced one was taken by Claude Code as exitCode 144, a hook failed.」
 private extern (C) void replacedExit(int) nothrow @nogc {
     import core.sys.posix.unistd : _exit;
     _exit(0);
