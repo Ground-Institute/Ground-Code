@@ -641,6 +641,18 @@ bool applySchema(sqlite3* db) {
     enum idxUsage = "CREATE INDEX IF NOT EXISTS idx_usage_window_seen ON usage(window, seen_at)\0";
     sqlite3_exec(db, idxUsage.ptr, null, null, null);
 
+    // "knowing how much i spend on rituals compared to the rest of the spend is interesting to me"
+    // 「[Fable 5.2] What each session spent, hour by hour, in billionths of a dollar, and」
+    // 「[Fable 5.2] what it had cost when ug last saw it (spend.d). ug writes both.」
+    enum spendSchema = "CREATE TABLE IF NOT EXISTS spend (session TEXT NOT NULL, hour INTEGER NOT NULL, "
+        ~ "nano INTEGER NOT NULL, PRIMARY KEY (session, hour))\0";
+    sqlite3_exec(db, spendSchema.ptr, null, null, null);
+    enum sessionSpendSchema = "CREATE TABLE IF NOT EXISTS session_spend (session TEXT PRIMARY KEY, "
+        ~ "last_nano INTEGER NOT NULL, seen_at INTEGER NOT NULL)\0";
+    sqlite3_exec(db, sessionSpendSchema.ptr, null, null, null);
+    enum idxSpend = "CREATE INDEX IF NOT EXISTS idx_spend_hour ON spend(hour)\0";
+    sqlite3_exec(db, idxSpend.ptr, null, null, null);
+
     // "i wish we also knew about fable usage better"
     // The fable_week window is not in the status line payload; ug asks Claude's
     // usage endpoint for it. The row is claimed first with used_percentage -1
