@@ -95,6 +95,9 @@ A sentence with one of them inside it is a sentence, not the phrase.
 
 ## onoff-memDb-4
 
+## 「[Opus 5.5] onoff-headless」
+「[Opus 5.5] ground ritual run with no session performs where nobody said anything; a control does not fire there; a session that said rituals off stops both.」
+
 ## onoff-projectAt
 The deepest project wins, and a project inside another has a switch of its own.
 
@@ -297,6 +300,9 @@ An option that names no rite is a place the walk cannot go.
 
 ## org-projects
 The whole is what the parts say, composed rather than written twice.
+
+## 「[Opus 5.5] pbt-comments」
+「[Opus 5.5] No quote or brace in a comment opens or closes anything.」
 
 ## rite_attest-riteAttributes
 A Jev rite carries the size of the diff, asked about or not.

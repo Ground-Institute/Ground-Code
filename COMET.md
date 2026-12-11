@@ -3,13 +3,10 @@
 "the feature i am imagining is called comet"
 
 "if QNTX is heaven"
-
 "and ground is here, as in earth"
-
 "Comets is what slowly creates a body in earth, like space, right?"
 
 "instead of remembering to run make install for ground, i want to flip the model"
-
 "optionally"
 
 The node builds ground and the build lands here. QNTX's side is ADR-050
@@ -17,13 +14,13 @@ The node builds ground and the build lands here. QNTX's side is ADR-050
 
 ## What a comet is made of
 
-"i want a coment per project essentially"
+"i want a comet per project essentially"
 
 "or like, a generalised project, like universal ground"
 
 "that is normal ground"
 
-"btu also, tailed to the repo ground, wich has more CTFE'able material potentially"
+"btu also, tailed to the repo ground, which has more CTFE-able material potentially"
 
 "so we can still have super fast hooks, and actually even faster when the builds are done by QNTX"
 
@@ -33,9 +30,7 @@ folded on the node instead of on this disk: ground's controls from this
 repository, the user's preferences from a record on the node, the project's
 controls from its repository at a rev.
 
-## Building for a Mac on the box
-
-"I dont know if i will be able to build a D program for mac M1 on a lightsail box"
+## 「[Opus 5.5] Comet Building for a Mac」
 
 Read in LDC's driver source, 2026-10-07:
 
@@ -52,14 +47,6 @@ Not run end to end. The binary built here is ad-hoc, linker-signed by Apple's
 ld; whether the kernel runs one ld64.lld signed is untested. Linked against
 Apple's stubs, ground loads /usr/lib's sqlite3 and curl and depends on no Nix
 store path at run time.
-
-## The ROOT agent
-
-"to get ground setup for the ROOT agent"
-
-The ROOT agent's Claude Code on the box runs with no hooks and no ground. Its
-comet is x86_64-linux, native, with a qntx block naming the node's own URL and
-the agent's token.
 
 ## Per user
 
@@ -91,12 +78,6 @@ read when the sand it holds names none.
   plugin and presents a token; the hook says the platform and pulls.
 - Renamed into place, never copied over (Makefile, 2026-09-14).
 
-## The stubs
-
-"i see, those stubs, why not send to s3 in a manner that is documented"
-
-They go to the bootstrap bucket the box's role already reads, as a build
-input, from the deploy repository.
 
 ## Rituals
 
@@ -108,7 +89,8 @@ node runs Claude Code with `-p` (QNTX internal/claudecode/run.go).
 
 ## Pi
 
-"and another thing i want, but that is a way bigger item, is for ground to be usage usable with coding agent pi"
+「[Opus 5.5] "and another thing i want, but that is a way bigger item,」
+「[Opus 5.5] is for ground to be usage usable with coding agent pi"」
 
 ground speaks Claude Code's hook protocol. Pi's extensions
 (docs/extensions.md): `pi.on("tool_call")` mutates input or blocks,

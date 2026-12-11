@@ -13,7 +13,7 @@ rites forever {
 }
 
 project {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   ritual perpetuity {
     tree: "checkout"

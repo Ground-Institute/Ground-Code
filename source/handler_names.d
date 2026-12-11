@@ -6,7 +6,7 @@ module handler_names;
 static immutable string[] checkNames = [
     "binaryShadowed", "commitNotRequested", "mergeNotRequested", "killNotRequested",
     "branchNotRequested", "prNotRequested", "quoteProvenance", "quoteStandsAlone",
-    "quoteChronology", "strikethrough", "unanalyzableBash", "deepAndChain",
+    "quoteChronology", "quoteInCapitals", "strikethrough", "unanalyzableBash", "deepAndChain",
     "stagedNamesPerson", "pushNamesPerson",
 ];
 

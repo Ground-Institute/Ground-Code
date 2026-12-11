@@ -17,7 +17,7 @@ import libjsonc : json_object, json_type, json_object_get_type, json_object_get_
 enum DEVICE_PATH = "/auth/device";
 enum TOKEN_PATH = "/auth/token";
 // The name the person reads at home before they say yes, and the grant is labelled with.
-enum LABEL = "ground code";
+public import signed : LABEL;
 // 「[Opus 5.5] RFC 8628 §3.4's grant_type.」
 enum DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 // 「[Opus 5.5] RFC 8628 §3.5: "the interval MUST be increased by 5 seconds for this and all subsequent requests".」
@@ -84,16 +84,24 @@ private int ask(const(char)[] url, const(char)[] form, char[] dest, ref size_t l
 // key kept at keyAt, made there first when there is none: 1 the sign-in is
 // started, -1 it is not, the node's answer in why.
 int startSignIn(const(char)[] node, const(char)* keyAt, ref SignIn s, ref Reply why) {
+    import core.stdc.stdlib : free;
+    import sacred_error : SacredError;
     import signed : keepKey, putDID;
     import zbuf : ZBuf;
-    auto key = keepKey(keyAt);
+    SacredError unkept;
+    scope(exit) unkept.release();
+    auto key = keepKey(keyAt, unkept);
     if (!key.held) {
-        why.add(`{"message":"no key is kept for ground to sign with"}`);
+        // 「[Opus 5.5] The Error whole, beside the message an ACP client reads.」
+        why.add(`{"message":"no key is kept for ground to sign with: `); putEscaped(why, unkept.why); why.add(`"`);
+        auto whole = unkept.json();
+        if (whole !is null) { why.add(`,"error":`); why.add(whole); free(whole.ptr); }
+        why.add(`}`);
         return -1;
     }
     __gshared ZBuf did;
     did.reset();
-    putDID(did, key.public_[]);
+    putDID(did, key.public_);
     s.did.add(did.slice());
     Reply url, form;
     scope(exit) { url.dispose(); form.dispose(); }

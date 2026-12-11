@@ -113,3 +113,29 @@ unittest {
     remove(a.ptr);
     assert(!replacedSince(a[0 .. $ - 1], started), "a binary nobody can stat is not a reason to stop");
 }
+
+// "SessionStart:startup hook failed"
+// "have the replaced courier exit 0 on SIGTERM instead of dying from it?"
+// 「[Opus 5.5] Recorded 2026-12-11 10:09:02Z: a Stop's courier SIGTERMed 94728, its」
+// 「[Opus 5.5] session's SessionStart courier, and Claude Code took that death as」
+// 「[Opus 5.5] exitCode 144, at every Stop.」
+unittest {
+    import sky : armReplaced;
+    import core.sys.posix.unistd : fork, pause;
+    import core.sys.posix.sys.wait : waitpid, WIFEXITED, WEXITSTATUS;
+    import core.sys.posix.signal : kill, SIGTERM;
+    import core.sys.posix.time : nanosleep, timespec;
+    auto child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        armReplaced();
+        while (true) pause();
+    }
+    timespec ts = timespec(0, 100_000_000);
+    nanosleep(&ts, null);
+    assert(kill(child, SIGTERM) == 0);
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status), "a replaced courier exits; it does not die of the signal");
+    assert(WEXITSTATUS(status) == 0, "and exits 0");
+}

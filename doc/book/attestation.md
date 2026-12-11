@@ -48,3 +48,9 @@ A transcript line belongs to the session its file is named for: Claude Code's `<
 
 ## naming-1
 A session has a key of its own, admitted by the key the person said yes to, and takes its name at the node by it. The name is kept beside the key with the node that gave it and who gave it, and is the one asked for again; a name another agent holds is said to the session, which asks for another.
+
+## 「[Opus 5.5] naming-2」
+「[Opus 5.5] A name the node gave is kept for the session and asked for at that node alone. Asked at laye's own address, where names are kept now, the name the node gave before still stands; a name another node gave does not.」
+
+## 「[Fable 5.2, Opus 5.5] author-1」
+"so each agent session should get it's own key an identity? so they also stop comitting as me?"

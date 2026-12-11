@@ -109,7 +109,7 @@ void attestTypes() {
 // TODO (CC .152): reloadSkills: true on SessionStart when a control has just
 //   installed skills into the skills dir — makes them usable in the same session.
 int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] sessionId,
-                       const(char)[] transcriptPath = null) {
+                       const(char)[] transcriptPath = null, bool claudePlan = true) {
     import hookrun : usecNow;
     auto t0 = usecNow();
 
@@ -269,8 +269,8 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
 
     auto tControls = usecNow();
 
-    // The uptime on every start. The plan and the latest release are checked
-    // when their last check is a day old, and the start waits for those.
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Uptime belongs to every harness; the subscription belongs to Claude.」
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Only Claude reads or refreshes its plan. Release checks remain shared.」
     __gshared ZBuf startLine;
     {
         import checks : bootTime, shouldCheck, lastCheck, askPlan, fetchRelease, sendDetached,
@@ -287,9 +287,12 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         if (sdb !is null) {
             __gshared Check plan;
             __gshared Check release;
-            plan = lastCheck(sdb, "plan");
-            bool asked = shouldCheck(plan.found ? plan.at : 0, now, EVERY);
-            if (asked) plan = askPlan(sdb, now);
+            bool asked = false;
+            if (claudePlan) {
+                plan = lastCheck(sdb, "plan");
+                asked = shouldCheck(plan.found ? plan.at : 0, now, EVERY);
+                if (asked) plan = askPlan(sdb, now);
+            }
             release = lastCheck(sdb, "release");
             bool fetched = shouldCheck(release.found ? release.at : 0, now, EVERY);
             if (fetched) release = fetchRelease(sdb, now);
@@ -298,12 +301,13 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
             if (asked || fetched)
                 sendDetached(asked ? "plan" : "", fetched ? "release" : "", now);
 
-            putStart(startLine, up, plan.value, plan.exit, plan.found);
+            if (claudePlan) putStart(startLine, up, plan.value, plan.exit, plan.found);
+            else putUptime(startLine, up);
             if (isStartup && release.value.length > 0 && isNewerVersion(release.value, localTag()))
                 newerTag = release.value;
         } else {
             putUptime(startLine, up);
-            startLine.put(" | plan unknown: ground could not open its database");
+            if (claudePlan) startLine.put(" | plan unknown: ground could not open its database");
         }
     }
 
@@ -419,16 +423,16 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 any = true;
             }
         }
-        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named;
+        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named, attestNamedNow;
         import nodeconfig : nodeHere;
         import sky : getppid;
         auto here = nodeHere();
-        if (here.sandUrl.length > 0) {
+        if (here.saidAt.length > 0) {
             char[256] nameBuf;
             // "why would ground ask for a rename, its the same session"
             // The name it holds is asked for again; the harness's only the first time.
             auto keyAt = sessionKeyFile(sessionId);
-            auto kept = keptName(keyAt, here.sandUrl, nameBuf[]);
+            auto kept = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
             // What is written into ctx stands inside a JSON string: a quote, a
             // backslash and every control character of a name, a node's address
             // or a node's answer is escaped.
@@ -458,7 +462,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 inJson(kept);
                 if (givenAs(giver).length > 0) { ctx.put(", "); ctx.put(givenAs(giver)); }
                 ctx.put(" at ");
-                inJson(here.sandUrl);
+                inJson(here.saidAt);
                 ctx.put(". `ground name <Name>` takes another.");
             } else {
                 auto wanted = kept;
@@ -471,7 +475,8 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 if (wanted is null || wanted.length == 0) {
                     named.why.reset();
                     named.why.put("Claude Code gave it none");
-                } else got = nameSession(here.sandUrl, keyAt, wanted, giver, named);
+                } else got = nameSession(here.saidAt, keyAt, wanted, giver, named);
+                if (got == 1) attestNamedNow(sessionId, cwd, named, giver, here.saidAt);
                 if (got == 1) {
                     title.put(named.name.slice());
                     ctx.put("You are ");
@@ -480,7 +485,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                     ctx.put(" ("); 
                     inJson(named.did.slice());
                     ctx.put(") at ");
-                    inJson(here.sandUrl);
+                    inJson(here.saidAt);
                     ctx.put(". `ground name <Name>` takes another.");
                     if (named.why.len > 0) {
                         ctx.put(" ");
@@ -490,6 +495,23 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                     ctx.put("This session is not named: ");
                     inJson(named.why.slice());
                     ctx.put(". `ground name <Name>` takes one.");
+                }
+            }
+            // "so each agent session should get it's own key an identity? so they also stop comitting as me?"
+            // 「[Fable 5.2] Who the session's commits are by, written where Claude Code has every」
+            // 「[Fable 5.2] Bash command of the session read it (author.d). Not written is said.」
+            {
+                import author : keepAuthor;
+                import core.stdc.stdlib : getenv;
+                auto envAt = getenv("CLAUDE_ENV_FILE\0".ptr);
+                size_t el = 0;
+                if (envAt !is null) while (envAt[el] != 0) el++;
+                __gshared ZBuf unwritten;
+                unwritten.reset();
+                keepAuthor(keyAt, here.saidAt, el > 0 ? envAt[0 .. el] : null, unwritten);
+                if (unwritten.len > 0) {
+                    ctx.put(" | ");
+                    inJson(unwritten.slice());
                 }
             }
             any = true;

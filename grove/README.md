@@ -2,7 +2,7 @@
 
 A place where rituals are performed.
 
-The construct lives in [ground](https://github.com/teranos/ground).
+「[Opus 5.5] The construct lives in [ground](https://github.com/Ground-Institute/Ground-Code).」
 
 ```
 ground ritual willow

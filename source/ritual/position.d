@@ -262,3 +262,14 @@ Restored restore(const(char)[] name, size_t current,
     }
     return Restored(true, p);
 }
+
+// 「[Opus 5.5] Where a started performance performs, and its id: a line each. The id is the」
+// 「[Opus 5.5] one each of its rite rows names in performance:, so whoever ran ground ritual」
+// 「[Opus 5.5] can find them without taking the worktree's name apart.」
+void printWhere(F)(F* to, const Position p) {
+    import core.stdc.stdio : fputs, fwrite;
+    fwrite(p.worktree.ptr, 1, p.worktree.length, to);
+    fputs("\n", to);
+    fwrite(p.id.ptr, 1, p.id.length, to);
+    fputs("\n", to);
+}

@@ -399,7 +399,11 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
         auto source = extractSource(input);
         import parse : extractTranscriptPath;
         import sessionstart : handleSessionStart;
-        return handleSessionStart(source, cwd, sessionId, extractTranscriptPath(input));
+        import parse : extractPermissionMode;
+        // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Claude's SessionStart carries permission_mode; Codex's does not.」
+        // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] turn_id identifies Codex tool events, but is absent at session start.」
+        return handleSessionStart(source, cwd, sessionId, extractTranscriptPath(input),
+                                  extractPermissionMode(input) !is null);
     }
 
     // The only event that reaches the person and costs nothing: exit 2 shows

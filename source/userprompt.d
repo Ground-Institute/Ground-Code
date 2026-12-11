@@ -90,6 +90,29 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     ctx.reset();
     bool any = false;
 
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] Messages addressed to this route are invisible to sky. A receipt here」
+    // 「[Opus 5.5, Sonnet 5.5, Fable 5.2] consumes one only when its complete escaped text fits this response.」
+    if (db !is null) {
+        import immediate : readImmediateMessage, markImmediateDelivered;
+        while (true) {
+            auto pending = readImmediateMessage(db, cwd, sessionId, "delivered:", "next_user_prompt");
+            if (pending.message is null) break;
+            size_t escaped;
+            foreach (ch; pending.message)
+                escaped += ch == '"' || ch == '\\' || ch == '\n' || ch == '\r' || ch == '\t' ? 2 :
+                           cast(ubyte) ch < 0x20 ? 6 : 1;
+            if (ctx.len + escaped + (any ? 3 : 0) >= ctx.data.length) {
+                import core.stdc.stdio : stderr;
+                fputs("ground: pending prompt context exceeds response capacity; retained in queue\n", stderr);
+                break;
+            }
+            if (!markImmediateDelivered(db, pending.msgId, pending.projectContext, sessionId)) break;
+            if (any) ctx.put(" | ");
+            putJsonText(ctx, pending.message);
+            any = true;
+        }
+    }
+
     // "it should be easy for me to switch, simply by saying the words"
     __gshared char[512] sw = 0;
     size_t swLen = 0;
@@ -103,6 +126,7 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
         if (said != Said.Nothing) {
             swLen = switched(db, parsed, said, cwd, repoRoot(cwd), originOf(cwd),
                              sessionId, cast(long) time(null), sw[]);
+            if (any) ctx.put(" | ");
             putJsonText(ctx, sw[0 .. swLen]);
             any = true;
             if (db !is null) {
@@ -195,9 +219,9 @@ const(char)[] layeTitle(const(char)[] sessionId) {
     import sky : getppid;
     if (sessionId.length == 0) return null;
     auto here = nodeHere();
-    if (here.sandUrl.length == 0) return null;
+    if (here.saidAt.length == 0) return null;
     __gshared char[256] keptBuf;
-    auto kept = keptName(sessionKeyFile(sessionId), here.sandUrl, keptBuf[]);
+    auto kept = keptName(sessionKeyFile(sessionId), here.saidAt, keptBuf[], here.sandUrl);
     if (kept is null || kept.length == 0) return null;
     char[256] harnessBuf;
     auto called = harnessName(getppid(), harnessBuf[]);

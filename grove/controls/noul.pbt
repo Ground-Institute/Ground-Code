@@ -37,7 +37,7 @@ rites judged {
 }
 
 project {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   ritual jev {
     tree: "checkout"

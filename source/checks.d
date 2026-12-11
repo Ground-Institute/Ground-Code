@@ -229,7 +229,7 @@ unittest {
 Check fetchRelease(sqlite3* db, long now) {
     import http : httpGet;
     __gshared char[16384] out_ = 0;
-    auto r = httpGet("https://api.github.com/repos/teranos/ground/releases/latest", null, out_[], 5);
+    auto r = httpGet("https://api.github.com/repos/Ground-Institute/Ground-Code/releases/latest", null, out_[], 5);
     auto code = releaseExit(r.code, r.status, r.overran);
     auto tag = code == 0 ? tagIn(out_[0 .. r.len]) : null;
     recordCheck(db, "release", tag, tag is null && code == 0 ? 1 : code, now);

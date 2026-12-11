@@ -305,6 +305,23 @@ int claimTree(const(char)[] cwd, int myPid, const(char)[] sessionId, bool stopEv
     return 0;
 }
 
+// "SessionStart:startup hook failed"
+// "have the replaced courier exit 0 on SIGTERM instead of dying from it?"
+// 「[Opus 5.5] A Stop's courier replaces its session's with SIGTERM. Died of it, the」
+// 「[Opus 5.5] replaced one was taken by Claude Code as exitCode 144, a hook failed.」
+private extern (C) void replacedExit(int) nothrow @nogc {
+    import core.sys.posix.unistd : _exit;
+    _exit(0);
+}
+
+void armReplaced() {
+    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM;
+    sigaction_t act;
+    act.sa_handler = &replacedExit;
+    sigemptyset(&act.sa_mask);
+    sigaction(SIGTERM, &act, null);
+}
+
 void releaseTree(const(char)[] cwd) {
     __gshared char[512] pathBuf = 0;
     if (buildGroundPath(pathBuf, TREE_FILE, treeKey(cwd), ".pid") == 0) return;
@@ -404,6 +421,8 @@ int handleSky(int argc, const(char)** argv) {
         fputs("usage: ground_sky <cwd>\n", stderr);
         return 1;
     }
+
+    armReplaced();
 
     import hookrun : argLen;
     import core.stdc.time : time;
@@ -619,9 +638,9 @@ int handleSky(int argc, const(char)** argv) {
 
     while (true) {
         // "I OPEN MY OBSIDIAN, I SEE LIVE STATE OF AGENT MEMORY"
-        // The session's memory is brought in step with its Memory Store at the
-        // node (memory.d), apart from this pass: the node is asked over the
-        // network, and what waits for the session does not wait on it.
+        // 「[Fable 5.2] The session's memory is brought in step with its Memory Store at the」
+        // 「[Fable 5.2] node (memory.d), apart from this pass: the node is asked over the」
+        // 「[Fable 5.2] network, and what waits for the session does not wait on it.」
         {
             auto now = cast(long) time(null);
             if (sessionId.length > 0 && now - memoryCarriedAt >= MEMORY_SEC) {
@@ -635,8 +654,8 @@ int handleSky(int argc, const(char)** argv) {
                 if (apart == 0) {
                     import memory : carry;
                     auto done = carry(sessionId);
-                    // A session with no name, or a node that keeps no memory,
-                    // carries nothing and is no failure of the carrying.
+                    // 「[Fable 5.2] A session with no name, or a node that keeps no memory,」
+                    // 「[Fable 5.2] carries nothing and is no failure of the carrying.」
                     if (!done.ok && !done.nothingToCarry)
                         toSentry("sky.memory", "a memory was not brought in step with the node", 1, sessionId, done.why.slice());
                     _exit(0);
@@ -859,6 +878,9 @@ int handleSky(int argc, const(char)** argv) {
                     cometBackoffUntil = now + SHIP_BACKOFF_SEC;
                     toSentry("sky.comet", cast(string) landing.why(), -1, sessionId, "");
                 }
+                // 「[Opus 5.5] A comet the node does not keep is asked for again when the node says it could be.」
+                if (landing.wait > 0 && now + landing.wait > cometBackoffUntil)
+                    cometBackoffUntil = now + landing.wait;
                 if (landing.what == Landed.landed) {
                     auto ldb = openDb();
                     if (ldb !is null) {
@@ -1068,7 +1090,7 @@ int handSession(const(char)[] cwd, const(char)[] sessionId, const(char)[] tree,
 
 // "the 2s can move to 5s and just collect everything in that 5s and send it always, like it still does but batch them"
 enum PASS_SEC = 5;
-// How often the session's memory is brought in step with the node.
+// 「[Fable 5.2] How often the session's memory is brought in step with the node.」
 enum MEMORY_SEC = 30;
 
 // How long a pass that could not post waits before trying again. A refusal

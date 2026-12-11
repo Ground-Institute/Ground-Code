@@ -58,7 +58,7 @@ rites sky {
 }
 
 project {
-  path: "/teranos/ground"
+  origin: "Ground-Institute/Ground-Code"
 
   ritual moon {
     tree: "checkout"
