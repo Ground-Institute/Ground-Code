@@ -15,7 +15,7 @@ struct PbtCounts {
 }
 
 PbtCounts countPbt(string input) {
-    import lexer : skipWS, skipLine, readWord, splitMode, expect, readValue;
+    import lexer : skipWS, skipLine, readWord, readName, splitMode, expect, colon, readValue;
     PbtCounts r;
     size_t pos = 0;
 
@@ -48,10 +48,8 @@ PbtCounts countPbt(string input) {
             skipWS(input, pos);
             // A named block, like `rites` below: the name is consumed here or
             // the next readWord lands on a brace.
-            if (pos < input.length && input[pos] != '{') {
-                readWord(input, pos);
-                skipWS(input, pos);
-            }
+            readName(input, pos);
+            skipWS(input, pos);
             expect(input, pos, '{');
             r.totalProjects++;
             countProject(input, pos, r);
@@ -81,7 +79,7 @@ PbtCounts countPbt(string input) {
 private:
 
 void countScope(ref string input, ref size_t pos, ref PbtCounts r) {
-    import lexer : skipWS, skipLine, readWord, splitMode, expect, readValue;
+    import lexer : skipWS, skipLine, readWord, readName, splitMode, expect, colon, readValue;
     int ctrls = 0, perms = 0;
     bool hasChildren = false;
 
@@ -119,10 +117,8 @@ void countScope(ref string input, ref size_t pos, ref PbtCounts r) {
             perms++;
         } else if (wm.base == "project") {
             skipWS(input, pos);
-            if (pos < input.length && input[pos] != '{') {
-                readWord(input, pos);
-                skipWS(input, pos);
-            }
+            readName(input, pos);
+            skipWS(input, pos);
             expect(input, pos, '{');
             hasChildren = true;
             r.totalProjects++;
@@ -130,7 +126,7 @@ void countScope(ref string input, ref size_t pos, ref PbtCounts r) {
         } else {
             // Field: key: value
             skipWS(input, pos);
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             auto val = readValue(input, pos);
             if (val is null) {
@@ -151,7 +147,7 @@ void countScope(ref string input, ref size_t pos, ref PbtCounts r) {
 // Count inside a project block — delegates to countScope for scopes,
 // counts controls/permissions directly (project can contain all three).
 void countProject(ref string input, ref size_t pos, ref PbtCounts r) {
-    import lexer : skipWS, skipLine, readWord, splitMode, expect, readValue;
+    import lexer : skipWS, skipLine, readWord, readName, splitMode, expect, colon, readValue;
 
     while (pos < input.length) {
         skipWS(input, pos);
@@ -202,14 +198,14 @@ void countProject(ref string input, ref size_t pos, ref PbtCounts r) {
         } else if (wm.base == "ritual" || wm.base == "service") {
             // Named block, same as rites — consumed, not counted.
             skipWS(input, pos);
-            readWord(input, pos);
+            readName(input, pos);
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
         } else {
             // Field: key: value
             skipWS(input, pos);
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             auto val = readValue(input, pos);
             if (val is null) {

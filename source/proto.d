@@ -1052,7 +1052,7 @@ ParseResult parsePbt(string input) {
 
 private:
 
-import lexer : skipWS, skipLine, expect, splitMode, readWord, readName, readValue, parseInt;
+import lexer : skipWS, skipLine, expect, colon, splitMode, readWord, readName, readValue, parseInt;
 import pbt.read : isNameStart;
 // 「[Opus 5.5] The fields other programs read too.」
 import pbt.common : layeField, orgField, projectField, Serve, serveBlock, Services, serviceBlock, servicesKnown;
@@ -1125,7 +1125,7 @@ void parseScope(ref string input, ref size_t pos, ref ParseResult result,
             parseProject(input, pos, result, projectName);
         } else {
             skipWS(input, pos);
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             auto val = readValue(input, pos);
             switch (key) {
@@ -1366,7 +1366,7 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             result.scopeCount++;
         } else {
             skipWS(input, pos);
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             auto val = readValue(input, pos);
             if (projectField(common, key, val)) continue;
@@ -1415,7 +1415,7 @@ void parseRouteBlock(ref string input, ref size_t pos, ref ParseResult result,
         }
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         switch (key) {
@@ -1439,7 +1439,7 @@ void parseEnvBlock(ref string input, ref size_t pos,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         assert(count < 16, "Too many env variables");
@@ -1471,7 +1471,7 @@ ParsedModels parseModels(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1528,7 +1528,7 @@ ParsedOrg parseOrg(ref string input, ref size_t pos, string name) {
             continue;
         }
 
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1565,7 +1565,7 @@ ParsedLaye parseLaye(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1589,7 +1589,7 @@ ParsedSentry parseSentry(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1610,7 +1610,7 @@ void parseHandlerParamsBlock(ref string input, ref size_t pos,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         assert(count < 8, "handler_params: too many pairs (max 8)");
@@ -1632,7 +1632,7 @@ void parseControlEnvBlock(ref string input, ref size_t pos,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         assert(count < 8, "control env: too many pairs (max 8)");
@@ -1713,7 +1713,7 @@ public ParsedControl parseControl(ref string input, ref size_t pos, ref ParseRes
                 result.ritualCount++;
                 continue;
             }
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             c.ritual = readValue(input, pos);
             continue;
@@ -1731,7 +1731,7 @@ public ParsedControl parseControl(ref string input, ref size_t pos, ref ParseRes
             continue;
         }
 
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1923,7 +1923,7 @@ ParsedPermission parsePermission(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -2059,7 +2059,7 @@ ParsedRitual parseRitual(ref string input, ref size_t pos, string name, string p
 
                 auto k = readWord(input, pos);
                 skipWS(input, pos);
-                expect(input, pos, ':');
+                colon(input, pos);
                 skipWS(input, pos);
                 assert(rr.valueCount < rr.keys.length, "Ritual value overflow");
                 rr.keys[rr.valueCount] = k;
@@ -2187,7 +2187,7 @@ ParsedRite parseRite(ref string input, ref size_t pos, string name) {
                 if (pos < input.length && input[pos] == '}') { pos++; break; }
                 auto option = readWord(input, pos);
                 skipWS(input, pos);
-                expect(input, pos, ':');
+                colon(input, pos);
                 skipWS(input, pos);
                 assert(r.criteriaCount < r.criteria.length, "Criteria overflow");
                 r.criteriaKeys[r.criteriaCount] = option;
@@ -2197,7 +2197,7 @@ ParsedRite parseRite(ref string input, ref size_t pos, string name) {
             continue;
         }
 
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
 
         // A score's criteria is a list, its levels in order, as Jev's is.
@@ -2291,7 +2291,7 @@ void parseAttestation(ref string input, ref size_t pos, ref ParseResult result,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
 
         if (key == "attributes") {

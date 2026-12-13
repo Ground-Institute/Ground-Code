@@ -293,6 +293,21 @@ project {
 static assert(countPbt(asWritten).totalProjects == 1);
 static assert(parsePbt(asWritten).projects[0].origin == "o/thing");
 
+// 「[Opus 5.5] A list with no colon is read as one with a colon by every reader, in any block.」
+enum colonless = "project \"named\" {\n  origin: \"o/thing\"\n  files [\"a\", \"b\"]\n  service \"x y\" {\n    follows [\"main\"]\n  }\n}\n";
+static assert(countPbt(colonless).totalProjects == 1);
+static assert(parsePbt(colonless).projects[0].origin == "o/thing");
+
+unittest {
+    size_t n;
+    Bad bad;
+    auto got = all(colonless, n, bad);
+    assert(!bad.any, bad.what);
+    assert(n == 1 && got[0].project.name == "named");
+    auto s = got[0].project.services.list;
+    assert(s.length == 1 && s[0].name == "x y" && s[0].followed == 1 && s[0].follows[0] == "main");
+}
+
 unittest {
     size_t n;
     Bad bad;
