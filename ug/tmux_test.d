@@ -341,3 +341,24 @@ static assert(() {
     char[64] b = 0;
     return stateInto(State.ok, b[]) == 0;
 }());
+
+// 「[Opus 5.5] A piece of the node's row longer than a glance is left out, with the gap after」
+// 「[Opus 5.5] it; what it would have covered on the right is then seen.」
+import tmux : shortPiecesInto, GLANCE;
+
+enum shortPiece = `#[range=user|root]#[fg=colour34]root#[default] #[fg=colour244]ROOT#[default]#[norange]`;
+enum longPiece = `#[range=user|leac57490f973d2]x to ramen ROOT released this to you from ag: T said it at 17:06. A person changed what is marked so. #[norange]`;
+
+char[1024] shortened(const(char)[] line)() {
+    char[1024] buf = '.';
+    shortPiecesInto(line, buf[]);
+    return buf;
+}
+
+static assert(GLANCE == 40);
+static assert(shortPiecesInto(shortPiece, new char[1024]) == shortPiece.length, "a short piece stays whole");
+enum kept = shortPiece ~ `  ` ~ shortPiece;
+static assert(shortened!(shortPiece ~ `  ` ~ longPiece ~ `  ` ~ shortPiece)()[0 .. kept.length] == kept);
+static assert(shortPiecesInto(shortPiece ~ `  ` ~ longPiece ~ `  ` ~ shortPiece, new char[1024]) == kept.length);
+static assert(shortPiecesInto(longPiece, new char[1024]) == 0, "a row of one long piece is empty");
+static assert(shortPiecesInto("", new char[16]) == 0);
