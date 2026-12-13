@@ -158,12 +158,58 @@ bool value(const(char)[] s, ref size_t pos, ref Value v, ref Bad bad) {
         return true;
     }
     if (s[pos] == '[') {
+        // 「[Opus 5.5] A list's text is from its [ to past its ], for a reader that keeps its items.」
         v.list = true;
-        return skipList(s, pos, bad);
+        v.from = pos;
+        if (!skipList(s, pos, bad)) return false;
+        v.to = pos;
+        return true;
     }
     v.from = pos;
     pos = v.to = bareEnd(s, pos);
     return v.to > v.from || wrong(bad, "a field has no value", pos);
+}
+
+/// 「[Opus 5.5] The items of the list value v, quoted or bare, in the order written. False where」
+/// 「[Opus 5.5] there are more than into holds.」
+bool items(S)(S s, Value v, const(char)[][] into, ref size_t n, ref Bad bad) {
+    n = 0;
+    size_t pos = v.from + 1;
+    const end = v.to - 1;
+    while (pos < end) {
+        const c = s[pos];
+        if (isSpace(c) || c == ',') {
+            pos++;
+            continue;
+        }
+        if (n >= into.length) return wrong(bad, "a list holds more than is kept", pos);
+        if (c == '"' || c == '`') {
+            const from = pos + 1;
+            if (!skipQuoted(s, pos, bad)) return false;
+            into[n++] = s[from .. pos - 1];
+            continue;
+        }
+        const from = pos;
+        while (pos < end && !isSpace(s[pos]) && s[pos] != ',') pos++;
+        into[n++] = s[from .. pos];
+    }
+    return true;
+}
+
+/// 「[Opus 5.5] A number of seconds, minutes or hours, as 30s, 5m or 1h, in seconds; -1 for anything else.」
+int seconds(const(char)[] s) {
+    if (s.length < 2) return -1;
+    int n;
+    foreach (c; s[0 .. $ - 1]) {
+        if (c < '0' || c > '9') return -1;
+        n = n * 10 + (c - '0');
+    }
+    switch (s[$ - 1]) {
+        case 's': return n;
+        case 'm': return n * 60;
+        case 'h': return n * 3600;
+        default: return -1;
+    }
 }
 
 /// 「[Opus 5.5] "control.rw" is its word and its mode; a word with no dot has no mode.」

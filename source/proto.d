@@ -1058,7 +1058,7 @@ private:
 import lexer : skipWS, skipLine, expect, splitMode, readWord, readValue, parseInt;
 import pbt.read : isNameStart;
 // 「[Opus 5.5] The fields other programs read too.」
-import pbt.common : layeField, orgField, projectField, Serve, serveBlock;
+import pbt.common : layeField, orgField, projectField, Serve, serveBlock, Services, serviceBlock, servicesKnown;
 
 void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     string parentPath, string parentDecision, string parentEvent = "")
@@ -1218,6 +1218,7 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
     Common common;
     // 「[Opus 5.5] Read as every reader reads it, and kept by none of ground's.」
     Serve serve;
+    Services services;
     string projectOpenapi;
     size_t projectMaxGoto;
     ParsedModels projectModels;
@@ -1237,7 +1238,12 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         if (input[pos] == '#') { skipLine(input, pos); continue; }
         if (input[pos] == '}') {
             pos++;
-            assert(!serve.present || common.origin.length > 0, "a project that serves names its origin");
+            assert(!(serve.present || services.count > 0) || common.origin.length > 0, "a project that serves names its origin");
+            {
+                import pbt.read : Bad;
+                Bad known;
+                assert(servicesKnown(services, known), known.what);
+            }
             assert(result.projectCount < result.projects.length);
             result.projects[result.projectCount].name = projectName;
             // "i dont want the quick fix asshole , i keep pushing for it"
@@ -1328,6 +1334,15 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             import pbt.read : Bad;
             Bad bad;
             assert(serveBlock(input, pos, serve, pos, bad), bad.what);
+        } else if (wm.base == "service") {
+            skipWS(input, pos);
+            const at = pos;
+            auto serviceName = readWord(input, pos);
+            skipWS(input, pos);
+            expect(input, pos, '{');
+            import pbt.read : Bad;
+            Bad bad;
+            assert(serviceBlock(input, pos, serviceName, services, at, bad), bad.what);
         } else if (wm.base == "models") {
             skipWS(input, pos);
             expect(input, pos, '{');

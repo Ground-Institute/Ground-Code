@@ -234,6 +234,108 @@ unittest {
     }
 }
 
+// "and for Mycelia to be able to target a secondary branch for following besides main"
+// "so the stacks wont actually die in a sense"
+// 「[Opus 5.5] book: pbt-service」
+enum servicing = `
+project {
+  origin: "o/thing"
+
+  service devkq {
+    path: "/var/lib/devkq-tree"
+    follows: ["dev-qpsk-stack"]
+  }
+
+  service K {
+    path: "/var/lib/qntx-tree"
+    follows: ["k-stack"]
+    requires {
+      service_ran_hash devkq {
+        health {
+          get: "/health"
+          status: 200
+          for: "30s"
+        }
+      }
+    }
+  }
+}
+`;
+static assert(countPbt(servicing).totalProjects == 1);
+static assert(parsePbt(servicing).projects[0].origin == "o/thing");
+
+// 「[Opus 5.5] Every service is read with where it stands, the branches it follows in the order」
+// 「[Opus 5.5] written, and what it requires; what a service cannot say is refused where it is said.」
+unittest {
+    size_t n;
+    Bad bad;
+    auto got = all(servicing, n, bad);
+    assert(!bad.any, bad.what);
+    assert(n == 1);
+    auto s = got[0].project.services.list;
+    assert(s.length == 2);
+    assert(s[0].name == "devkq" && s[0].path == "/var/lib/devkq-tree");
+    assert(s[0].followed == 1 && s[0].follows[0] == "dev-qpsk-stack" && !s[0].requires.present);
+    assert(s[1].name == "K" && s[1].path == "/var/lib/qntx-tree");
+    assert(s[1].followed == 1 && s[1].follows[0] == "k-stack");
+    assert(s[1].requires.present && s[1].requires.ranBy == "devkq");
+    auto h = s[1].requires.health;
+    assert(h.present && h.get == "/health" && h.status == 200 && h.seconds == 30);
+
+    got = all("project {\n  origin: \"Q/QNTX\"\n  service Q {\n    follows: [\"Q\", \"main\", qq-stack]\n  }\n}\n", n, bad);
+    assert(!bad.any, bad.what);
+    s = got[0].project.services.list;
+    assert(s[0].followed == 3 && s[0].follows[0] == "Q" && s[0].follows[1] == "main" && s[0].follows[2] == "qq-stack");
+    assert(s[0].path.length == 0);
+
+    static struct Case { string text, what; size_t line; }
+    static immutable cases = [
+        Case("project {\n  origin: \"a/b\"\n  service {\n  }\n}\n", "a service has no name", 3),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n  }\n  service x {\n  }\n}\n", "a project says a service once", 5),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    follows: \"main\"\n  }\n}\n", "a service follows a list of branches", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    follows: []\n  }\n}\n", "a service follows a list of branches", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    program: \"p\"\n  }\n}\n", "a service has no such field", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    serve {\n    }\n  }\n}\n", "a service has no such block", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    requires {\n    }\n    requires {\n    }\n  }\n}\n", "a service requires once", 6),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    requires {\n      service_ran_hash {\n      }\n    }\n  }\n}\n", "service_ran_hash names a service", 5),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    requires {\n      branch {\n      }\n    }\n  }\n}\n", "requires has no such block", 5),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    requires {\n      service_ran_hash x {\n      }\n    }\n  }\n}\n", "a service requires another", 3),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    requires {\n      service_ran_hash y {\n      }\n    }\n  }\n}\n", "a service requires one its project does not name", 3),
+        Case("project {\n  origin: \"a/b\"\n  service y {\n  }\n  service x {\n    requires {\n      service_ran_hash y {\n        health {\n          for: \"thirty\"\n        }\n      }\n    }\n  }\n}\n", "a duration is a number of s, m or h", 9),
+        Case("project {\n  origin: \"a/b\"\n  service y {\n  }\n  service x {\n    requires {\n      service_ran_hash y {\n        health {\n          post: \"/\"\n        }\n      }\n    }\n  }\n}\n", "a health has no such field", 9),
+        Case("project {\n  path: \"/p\"\n  service x {\n  }\n}\n", "a project that serves names its origin", 1),
+    ];
+    foreach (c; cases) {
+        all(c.text, n, bad);
+        assert(bad.any, c.text);
+        assert(bad.what == c.what, c.what);
+        assert(lineOf(c.text, bad.at) == c.line, c.text);
+    }
+}
+
+// 「[Opus 5.5] The services of one origin said in two blocks are one project's: a name said in」
+// 「[Opus 5.5] both is refused, as two paths of one origin are.」
+unittest {
+    import pbt.common : Project, gather, find;
+
+    Project[4] kept;
+    size_t n;
+    Bad bad;
+    auto r = Reader("project {\n  origin: \"a/b\"\n  service x {\n  }\n}\nproject {\n  origin: \"a/b\"\n  service y {\n  }\n}\n");
+    assert(gather(r, kept[], n, bad), bad.what);
+    auto ab = find(kept[0 .. n], "a/b");
+    assert(ab !is null && ab.services.count == 2 && ab.services.all[1].name == "y");
+
+    auto twice = Reader("project {\n  origin: \"a/b\"\n  service x {\n  }\n}\nproject {\n  origin: \"a/b\"\n  service x {\n  }\n}\n");
+    n = 0;
+    assert(!gather(twice, kept[], n, bad));
+    assert(bad.what == "a project says a service once" && lineOf(twice.text, bad.at) == 8, bad.what);
+}
+
+// 「[Opus 5.5] ground reads service as the shared reader does.」
+static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  origin: \"a/b\"\n  service x {\n    follows: \"main\"\n  }\n}\n"); }));
+static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  origin: \"a/b\"\n  service x {\n    requires {\n      service_ran_hash y {\n      }\n    }\n  }\n}\n"); }));
+
 // 「[Opus 5.5] A project is one thing by its origin, however many blocks say it. What they say」
 // 「[Opus 5.5] is gathered, and two that say different things of one field are refused.」
 unittest {
