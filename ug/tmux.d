@@ -10,7 +10,8 @@ import statusline : nextObject;
 import qntx : State;
 
 enum GREEN = "#[fg=colour34]";
-enum RED   = "#[fg=colour160]";
+// 「[Opus 5.5] What is wrong is white on bright red: dark red on the row's dark grey was unreadable.」
+enum RED   = "#[fg=colour231,bg=colour196,bold]";
 enum DIM   = "#[fg=colour244]";
 enum PLAIN = "#[default]";
 
@@ -271,6 +272,49 @@ int clickMain(const(char)[] home, const(char)[] name) {
     return 0;
 }
 
+// 「[Opus 5.5] The most a piece of the node's row may show, in letters, to be read at a glance.」
+enum GLANCE = 40;
+
+// 「[Opus 5.5] The row with every piece longer than GLANCE left out, and the gap after it. A piece」
+// 「[Opus 5.5] is what the node spells between #[range=…] and #[norange]; only letters outside」
+// 「[Opus 5.5] #[…] are counted, as tmux draws only those.」
+size_t shortPiecesInto(const(char)[] line, char[] dest) {
+    enum OPEN = "#[range=";
+    enum CLOSE = "#[norange]";
+    size_t o = 0;
+    void put(const(char)[] t) { foreach (c; t) if (o < dest.length) dest[o++] = c; }
+    size_t shown(const(char)[] t) {
+        size_t n = 0, i = 0;
+        while (i < t.length) {
+            if (t[i] == '#' && i + 1 < t.length && t[i + 1] == '[') {
+                while (i < t.length && t[i] != ']') i++;
+                i++;
+                continue;
+            }
+            n++;
+            i++;
+        }
+        return n;
+    }
+    size_t i = 0;
+    while (i < line.length) {
+        if (i + OPEN.length <= line.length && line[i .. i + OPEN.length] == OPEN) {
+            size_t e = i;
+            while (e + CLOSE.length <= line.length && line[e .. e + CLOSE.length] != CLOSE) e++;
+            if (e + CLOSE.length > line.length) { put(line[i .. $]); break; }
+            auto piece = line[i .. e + CLOSE.length];
+            i = e + CLOSE.length;
+            if (shown(piece) <= GLANCE) { put(piece); continue; }
+            if (i + SEP.length <= line.length && line[i .. i + SEP.length] == SEP) i += SEP.length;
+            else if (o >= SEP.length && dest[o - SEP.length .. o] == SEP) o -= SEP.length;
+            continue;
+        }
+        if (o < dest.length) dest[o++] = line[i];
+        i++;
+    }
+    return o;
+}
+
 // The whole of ground_tmux: one line on stdout and nothing else. It reads no
 // stdin, because tmux has no session to tell it about, and it asks the node
 // nothing: the row is what mycelia kept.
@@ -287,7 +331,7 @@ int tmuxMain(const(char)[] home, long now) {
     } else if (now - kept.at > SILENT) {
         n = silentInto(now - kept.at, line[]);
     } else {
-        foreach (c; kept.line) if (n < line.length) line[n++] = c;
+        n = shortPiecesInto(kept.line, line[]);
     }
 
     // The readings go to the other end of the bar, away from what the node is
