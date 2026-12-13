@@ -154,7 +154,8 @@ private void putJson(const(char)[] raw, int depth, ref Writer w) {
 
 // A list fits on its line or goes one item per line, decided by the width
 // the line would have.
-private bool putList(const(char)[] s, ref size_t pos, int depth, size_t keyLen, ref Writer w) {
+// before is the width of what stands ahead of the [ on its line past the indent.
+private bool putList(const(char)[] s, ref size_t pos, int depth, size_t before, ref Writer w) {
     const(char)[][64] items;
     size_t n;
     pos++; // [
@@ -170,7 +171,7 @@ private bool putList(const(char)[] s, ref size_t pos, int depth, size_t keyLen, 
         if (pos < s.length && s[pos] == ',') pos++;
     }
 
-    size_t width = 2 * depth + keyLen + 2 + 2;
+    size_t width = 2 * depth + before + 2;
     foreach (it; items[0 .. n]) width += it.length;
     if (n > 1) width += 2 * (n - 1);
 
@@ -290,7 +291,7 @@ ptrdiff_t formatInto(const(char)[] s, char[] out_) {
                 continue;
             }
             if (s[pos] == '[') {
-                if (!putList(s, pos, depth, head.length, w)) return -1;
+                if (!putList(s, pos, depth, head.length + 2, w)) return -1;
             } else if (s[pos] == '{') {
                 putJson(jsonBlock(s, pos), depth, w);
             } else {
@@ -321,14 +322,12 @@ ptrdiff_t formatInto(const(char)[] s, char[] out_) {
             continue;
         }
 
-        // include "file"
-        if (pos < s.length && s[pos] == '"') {
-            auto v = scalar(s, pos);
-            if (v is null) return -1;
+        // 「[Opus 5.5] follows ["k-stack"]: a list with no colon, kept so.」
+        if (pos < s.length && s[pos] == '[') {
             w.indent(depth);
             w.put(head);
             w.put(" ");
-            w.put(v);
+            if (!putList(s, pos, depth, head.length + 1, w)) return -1;
             trailing(s, pos, w);
             w.put("\n");
             continue;
@@ -336,7 +335,21 @@ ptrdiff_t formatInto(const(char)[] s, char[] out_) {
 
         // word [name] {  — or a bare word on its own, a reference
         const(char)[] name;
-        if (pos < s.length && s[pos] != '{' && s[pos] != '\n' && s[pos] != '\r'
+        if (pos < s.length && s[pos] == '"') {
+            name = scalar(s, pos);
+            if (name is null) return -1;
+            skipBlank(s, pos);
+            // include "file": a quoted word with no block after it.
+            if (pos >= s.length || s[pos] != '{') {
+                w.indent(depth);
+                w.put(head);
+                w.put(" ");
+                w.put(name);
+                trailing(s, pos, w);
+                w.put("\n");
+                continue;
+            }
+        } else if (pos < s.length && s[pos] != '{' && s[pos] != '\n' && s[pos] != '\r'
             && s[pos] != '}' && s[pos] != '#') {
             name = word(s, pos);
             skipBlank(s, pos);

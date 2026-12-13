@@ -264,8 +264,8 @@ project {
 static assert(countPbt(servicing).totalProjects == 1);
 static assert(parsePbt(servicing).projects[0].origin == "o/thing");
 
-// 「[Opus 5.5] The project as the goal writes it: a service's name and the service_ran_hash's」
-// 「[Opus 5.5] quoted, and follows with no colon. It reads as servicing does.」
+// "developed according to spec, faithful to how projec { .. } is defined."
+// 「[Opus 5.5] book: pbt-as-written」
 enum asWritten = `
 project {
   origin: "o/thing"
