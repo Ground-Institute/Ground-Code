@@ -306,7 +306,7 @@ unittest {
     foreach (c; cases) {
         all(c.text, n, bad);
         assert(bad.any, c.text);
-        assert(bad.what == c.what, c.text ~ " said: " ~ bad.what);
+        assert(bad.what == c.what, c.what);
         assert(lineOf(c.text, bad.at) == c.line, c.text);
     }
 }
