@@ -261,6 +261,8 @@ project {
   }
 }
 `;
+static assert(countPbt(servicing).totalProjects == 1);
+static assert(parsePbt(servicing).projects[0].origin == "o/thing");
 
 // 「[Opus 5.5] Every service is read with where it stands, the branches it follows in the order」
 // 「[Opus 5.5] written, and what it requires; what a service cannot say is refused where it is said.」
@@ -331,8 +333,6 @@ unittest {
 }
 
 // 「[Opus 5.5] ground reads service as the shared reader does.」
-static assert(countPbt(servicing).totalProjects == 1);
-static assert(parsePbt(servicing).projects[0].origin == "o/thing");
 static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  origin: \"a/b\"\n  service x {\n    follows: \"main\"\n  }\n}\n"); }));
 static assert(!__traits(compiles, { enum bad = parsePbt("project {\n  origin: \"a/b\"\n  service x {\n    requires {\n      service_ran_hash y {\n      }\n    }\n  }\n}\n"); }));
 
