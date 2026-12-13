@@ -199,7 +199,7 @@ void countProject(ref string input, ref size_t pos, ref PbtCounts r) {
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
-        } else if (wm.base == "ritual") {
+        } else if (wm.base == "ritual" || wm.base == "service") {
             // Named block, same as rites — consumed, not counted.
             skipWS(input, pos);
             readWord(input, pos);

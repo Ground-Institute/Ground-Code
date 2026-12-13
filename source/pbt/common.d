@@ -16,6 +16,7 @@ struct Project {
     /// 「[Opus 5.5] The name of the org it belongs to.」
     const(char)[] org;
     Serve serve;
+    Services services;
 }
 
 /// "like, mycelia woul define itself in pbt right?"
@@ -26,6 +27,44 @@ struct Project {
 /// 「[Fable 5.2] (follows) for a day, which wrote down what was left implied on purpose.」
 struct Serve {
     bool present;
+}
+
+// "for Mycelia to be able to target a secondary branch for following besides main"
+// "so the stacks wont actually die in a sense"
+// 「[Opus 5.5] What runs on this machine from a project's trees, each by its name: where its tree」
+// 「[Opus 5.5] stands, the branches it follows, and what it requires before a commit is put for it.」
+struct Service {
+    const(char)[] name;
+    const(char)[] path;
+    enum MOST_FOLLOWED = 4;
+    const(char)[][MOST_FOLLOWED] follows;
+    size_t followed;
+    Requires requires;
+    /// 「[Opus 5.5] Where in the text the service begins.」
+    size_t at;
+}
+
+// 「[Opus 5.5] A commit is put for a service only once the service named in service_ran_hash ran」
+// 「[Opus 5.5] that commit, and was healthy as its health says.」
+struct Requires {
+    bool present;
+    const(char)[] ranBy;
+    Health health;
+}
+
+struct Health {
+    bool present;
+    const(char)[] get;
+    int status;
+    /// 「[Opus 5.5] For how many seconds without a break.」
+    int seconds;
+}
+
+struct Services {
+    enum MOST = 8;
+    Service[MOST] all;
+    size_t count;
+    inout(Service)[] list() inout return @safe pure nothrow @nogc { return all[0 .. count]; }
 }
 
 struct Org {
@@ -115,6 +154,63 @@ bool serveBlock(S)(S s, ref size_t pos, ref Serve into, size_t open, ref Bad bad
     }
 }
 
+/// 「[Opus 5.5] A service's fields and blocks, from just past its {, kept in into as the service」
+/// 「[Opus 5.5] named name. at is where it begins.」
+bool serviceBlock(const(char)[] s, ref size_t pos, const(char)[] name, ref Services into, size_t at, ref Bad bad) {
+    if (name.length == 0) return wrong(bad, "a service has no name", at);
+    foreach (ref had; into.list)
+        if (had.name == name) return wrong(bad, "a project says a service once", at);
+    if (into.count >= Services.MOST) return wrong(bad, "a project names more services than are kept", at);
+    Service sv;
+    sv.name = name;
+    sv.at = at;
+    while (true) {
+        skipBetween(s, pos);
+        if (pos >= s.length) return wrong(bad, "a block is not closed", s.length);
+        if (s[pos] == '}') {
+            pos++;
+            break;
+        }
+        const here = pos;
+        Statement st;
+        if (!statement(s, pos, st, bad)) return false;
+        if (!st.field) {
+            if (st.word != "requires") return wrong(bad, "a service has no such block", here);
+            if (sv.requires.present) return wrong(bad, "a service requires once", here);
+            if (!requiresBlock(s, pos, sv.requires, bad)) return false;
+            continue;
+        }
+        switch (st.word) {
+            case "path":
+                if (st.val.list) return wrong(bad, "a service says one path", here);
+                sv.path = s[st.val.from .. st.val.to];
+                break;
+            case "follows":
+                if (!st.val.list) return wrong(bad, "a service follows a list of branches", here);
+                if (!items(s, st.val, sv.follows[], sv.followed, bad)) return false;
+                if (sv.followed == 0) return wrong(bad, "a service follows a list of branches", here);
+                break;
+            default:
+                return wrong(bad, "a service has no such field", here);
+        }
+    }
+    into.all[into.count++] = sv;
+    return true;
+}
+
+/// 「[Opus 5.5] Every service_ran_hash names another service of the same project.」
+bool servicesKnown(ref const Services services, ref Bad bad) {
+    foreach (ref sv; services.list) {
+        if (!sv.requires.present || sv.requires.ranBy.length == 0) continue;
+        if (sv.requires.ranBy == sv.name) return wrong(bad, "a service requires another", sv.at);
+        bool known;
+        foreach (ref other; services.list)
+            if (other.name == sv.requires.ranBy) known = true;
+        if (!known) return wrong(bad, "a service requires one its project does not name", sv.at);
+    }
+    return true;
+}
+
 /// 「[Opus 5.5] Every project left in r, one to an origin: the blocks that name one origin are one」
 /// 「[Opus 5.5] project, and what each says is kept. Two that say different things of one field are」
 /// 「[Opus 5.5] refused. A project that names no origin is one of its own.」
@@ -134,6 +230,12 @@ bool gather(ref Reader r, Project[] into, ref size_t n, ref Bad bad) {
         if (!agree(same.org, p.org)) return wrong(bad, "two blocks of one origin say different orgs", b.at);
         if (same.name.length == 0) same.name = p.name;
         if (same.serve.present == false) same.serve = p.serve;
+        foreach (ref sv; p.services.list) {
+            foreach (ref had; same.services.list)
+                if (had.name == sv.name) return wrong(bad, "a project says a service once", sv.at);
+            if (same.services.count >= Services.MOST) return wrong(bad, "a project names more services than are kept", sv.at);
+            same.services.all[same.services.count++] = sv;
+        }
     }
     return !bad.any;
 }
@@ -195,8 +297,9 @@ bool step(ref Reader r, ref Block b, ref Bad bad) {
                 b = Block(Kind.project, at);
                 b.project.name = st.name;
                 if (!fields!projectField(s, r.pos, b.project, bad)) return false;
-                return !b.project.serve.present || b.project.origin.length > 0
-                    || wrong(bad, "a project that serves names its origin", at);
+                const serves = b.project.serve.present || b.project.services.count > 0;
+                if (serves && b.project.origin.length == 0) return wrong(bad, "a project that serves names its origin", at);
+                return servicesKnown(b.project.services, bad);
             case "org":
                 if (st.name.length == 0) return wrong(bad, "an org has no name", at);
                 b = Block(Kind.org, at);
@@ -207,6 +310,81 @@ bool step(ref Reader r, ref Block b, ref Bad bad) {
                 return fields!layeField(s, r.pos, b.laye, bad);
             default:
                 if (!skip(s, r.pos, bad)) return false;
+        }
+    }
+}
+
+/// 「[Opus 5.5] A requires block, from just past its {: one service_ran_hash, naming the service.」
+bool requiresBlock(const(char)[] s, ref size_t pos, ref Requires into, ref Bad bad) {
+    into.present = true;
+    while (true) {
+        skipBetween(s, pos);
+        if (pos >= s.length) return wrong(bad, "a block is not closed", s.length);
+        if (s[pos] == '}') {
+            pos++;
+            return true;
+        }
+        const here = pos;
+        Statement st;
+        if (!statement(s, pos, st, bad)) return false;
+        if (st.field) return wrong(bad, "requires has no such field", here);
+        if (st.word != "service_ran_hash") return wrong(bad, "requires has no such block", here);
+        if (st.name.length == 0) return wrong(bad, "service_ran_hash names a service", here);
+        if (into.ranBy.length) return wrong(bad, "requires names service_ran_hash once", here);
+        into.ranBy = st.name;
+        if (!ranBlock(s, pos, into.health, bad)) return false;
+    }
+}
+
+/// 「[Opus 5.5] What a service_ran_hash holds, from just past its {: one health.」
+bool ranBlock(const(char)[] s, ref size_t pos, ref Health into, ref Bad bad) {
+    while (true) {
+        skipBetween(s, pos);
+        if (pos >= s.length) return wrong(bad, "a block is not closed", s.length);
+        if (s[pos] == '}') {
+            pos++;
+            return true;
+        }
+        const here = pos;
+        Statement st;
+        if (!statement(s, pos, st, bad)) return false;
+        if (st.field) return wrong(bad, "service_ran_hash has no such field", here);
+        if (st.word != "health") return wrong(bad, "service_ran_hash has no such block", here);
+        if (into.present) return wrong(bad, "service_ran_hash says health once", here);
+        if (!healthBlock(s, pos, into, bad)) return false;
+    }
+}
+
+/// 「[Opus 5.5] A health's fields, from just past its {: what is asked, what answers, for how long.」
+bool healthBlock(const(char)[] s, ref size_t pos, ref Health into, ref Bad bad) {
+    into.present = true;
+    while (true) {
+        skipBetween(s, pos);
+        if (pos >= s.length) return wrong(bad, "a block is not closed", s.length);
+        if (s[pos] == '}') {
+            pos++;
+            return true;
+        }
+        const here = pos;
+        Statement st;
+        if (!statement(s, pos, st, bad)) return false;
+        if (!st.field) return wrong(bad, "a health has no such block", here);
+        if (st.val.list) return wrong(bad, "a health says one of each", here);
+        const val = s[st.val.from .. st.val.to];
+        switch (st.word) {
+            case "get":
+                into.get = val;
+                break;
+            case "status":
+                into.status = number(val);
+                if (into.status < 100 || into.status > 599) return wrong(bad, "a status is an HTTP status", here);
+                break;
+            case "for":
+                into.seconds = seconds(val);
+                if (into.seconds < 0) return wrong(bad, "a duration is a number of s, m or h", here);
+                break;
+            default:
+                return wrong(bad, "a health has no such field", here);
         }
     }
 }
@@ -265,6 +443,8 @@ bool fields(alias keep, T)(const(char)[] s, ref size_t pos, ref T into, ref Bad 
                 if (st.word == "serve") {
                     if (into.serve.present) return wrong(bad, "a project serves once", at);
                     if (!serveBlock(s, pos, into.serve, at, bad)) return false;
+                } else if (st.word == "service") {
+                    if (!serviceBlock(s, pos, st.name, into.services, at, bad)) return false;
                 } else if (st.word == "scope" ? !noProject(s, pos, bad) : !skip(s, pos, bad))
                     return false;
             } else static if (is(T == Org)) {
