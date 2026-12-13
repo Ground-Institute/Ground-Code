@@ -80,8 +80,11 @@ static assert(minutes!("abcd-nl", 1020, 2000)()[0 .. half.length] == half);
 enum over = RED ~ "abcd-nl actions 100% 2007/2000" ~ PLAIN;
 static assert(minutes!("abcd-nl", 2007, 2000)()[0 .. over.length] == over);
 
-// Outside a band nothing is written at all.
-static assert(minutesInto("abcd-nl", 900, 2000, new char[128]) == 0);
+// 「[Opus 5.5] Outside a band the minutes are still drawn, in the row's own colour: they never」
+// 「[Opus 5.5] disappear.」
+enum cool = "abcd-nl actions 45% 900/2000";
+static assert(minutes!("abcd-nl", 900, 2000)()[0 .. cool.length] == cool);
+static assert(minutesInto("abcd-nl", 900, 2000, new char[128]) == cool.length);
 
 // "i want something similar for the weekly claude usage, also in the tmux ug"
 // The same four bands, read off the weekly window ug itself records, with how
@@ -128,8 +131,10 @@ static assert(leftInto(900, 1000, new char[32]) == 0);
 static assert(leftInto(1000, 1000, new char[32]) == 0);
 
 static assert(weekInto("ccMAX", 62, 1000 + DAY, 1000, new char[128]) > 0, "62 is inside 60 to 62");
-static assert(weekInto("ccMAX", 63, 1000 + DAY, 1000, new char[128]) == 0, "63 is between bands");
-static assert(weekInto("ccMAX", 24, 1000 + DAY, 1000, new char[128]) == 0);
+// 「[Opus 5.5] Between bands and below them the week is drawn in the row's own colour.」
+static assert(week!("ccMAX", 63, 1000 + DAY, 1000)()[0 .. 9] == "ccMAX 63%");
+static assert(weekInto("ccMAX", 63, 1000 + DAY, 1000, new char[128]) == 9);
+static assert(week!("ccMAX", 24, 1000 + DAY, 1000)()[0 .. 9] == "ccMAX 24%");
 
 // A window that has already reset says nothing about the one running now.
 static assert(weekInto("ccMAX", 98, 900, 1000, new char[128]) == 0);
