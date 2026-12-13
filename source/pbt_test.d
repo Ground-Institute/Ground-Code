@@ -264,6 +264,52 @@ project {
 static assert(countPbt(servicing).totalProjects == 1);
 static assert(parsePbt(servicing).projects[0].origin == "o/thing");
 
+// 「[Opus 5.5] The project as the goal writes it: a service's name and the service_ran_hash's」
+// 「[Opus 5.5] quoted, and follows with no colon. It reads as servicing does.」
+enum asWritten = `
+project {
+  origin: "o/thing"
+
+  service "devkq" {
+    path: "/var/lib/devkq-tree"
+    follows ["dev-qpsk-stack"]
+  }
+
+  service "K" {
+    path: "/var/lib/qntx-tree"
+    follows ["k-stack"]
+    requires {
+      service_ran_hash "devkq" {
+        health {
+          get: "/health"
+          status: 200
+          for: "30s"
+        }
+      }
+    }
+  }
+}
+`;
+static assert(countPbt(asWritten).totalProjects == 1);
+static assert(parsePbt(asWritten).projects[0].origin == "o/thing");
+
+unittest {
+    size_t n;
+    Bad bad;
+    auto got = all(asWritten, n, bad);
+    assert(!bad.any, bad.what);
+    assert(n == 1);
+    auto s = got[0].project.services.list;
+    assert(s.length == 2);
+    assert(s[0].name == "devkq" && s[0].path == "/var/lib/devkq-tree");
+    assert(s[0].followed == 1 && s[0].follows[0] == "dev-qpsk-stack" && !s[0].requires.present);
+    assert(s[1].name == "K" && s[1].path == "/var/lib/qntx-tree");
+    assert(s[1].followed == 1 && s[1].follows[0] == "k-stack");
+    assert(s[1].requires.present && s[1].requires.ranBy == "devkq");
+    auto h = s[1].requires.health;
+    assert(h.present && h.get == "/health" && h.status == 200 && h.seconds == 30);
+}
+
 // 「[Opus 5.5] Every service is read with where it stands, the branches it follows in the order」
 // 「[Opus 5.5] written, and what it requires; what a service cannot say is refused where it is said.」
 unittest {
@@ -291,6 +337,8 @@ unittest {
     static struct Case { string text, what; size_t line; }
     static immutable cases = [
         Case("project {\n  origin: \"a/b\"\n  service {\n  }\n}\n", "a service has no name", 3),
+        Case("project {\n  origin: \"a/b\"\n  service \"\" {\n  }\n}\n", "a service has no name", 3),
+        Case("project {\n  origin: \"a/b\"\n  service \"x {\n  }\n}\n", "a quoted value is not closed", 3),
         Case("project {\n  origin: \"a/b\"\n  service x {\n  }\n  service x {\n  }\n}\n", "a project says a service once", 5),
         Case("project {\n  origin: \"a/b\"\n  service x {\n    follows: \"main\"\n  }\n}\n", "a service follows a list of branches", 4),
         Case("project {\n  origin: \"a/b\"\n  service x {\n    follows: []\n  }\n}\n", "a service follows a list of branches", 4),

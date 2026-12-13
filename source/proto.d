@@ -978,11 +978,8 @@ ParseResult parsePbt(string input) {
             skipWS(input, pos);
             // `project { }` and `project <name> { }` both. A word before the
             // brace names the block; several blocks may share one path.
-            string projectName;
-            if (isNameStart(input, pos)) {
-                projectName = readWord(input, pos);
-                skipWS(input, pos);
-            }
+            string projectName = readName(input, pos);
+            skipWS(input, pos);
             expect(input, pos, '{');
             parseProject(input, pos, result, projectName);
         } else if (wm.base == "attestation") {
@@ -1055,7 +1052,7 @@ ParseResult parsePbt(string input) {
 
 private:
 
-import lexer : skipWS, skipLine, expect, splitMode, readWord, readValue, parseInt;
+import lexer : skipWS, skipLine, expect, splitMode, readWord, readName, readValue, parseInt;
 import pbt.read : isNameStart;
 // 「[Opus 5.5] The fields other programs read too.」
 import pbt.common : layeField, orgField, projectField, Serve, serveBlock, Services, serviceBlock, servicesKnown;
@@ -1121,11 +1118,8 @@ void parseScope(ref string input, ref size_t pos, ref ParseResult result,
             result.permPoolLen++;
         } else if (wm.base == "project") {
             skipWS(input, pos);
-            string projectName;
-            if (isNameStart(input, pos)) {
-                projectName = readWord(input, pos);
-                skipWS(input, pos);
-            }
+            string projectName = readName(input, pos);
+            skipWS(input, pos);
             expect(input, pos, '{');
             hasChildren = true;
             parseProject(input, pos, result, projectName);
@@ -1337,7 +1331,7 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         } else if (wm.base == "service") {
             skipWS(input, pos);
             const at = pos;
-            auto serviceName = readWord(input, pos);
+            auto serviceName = readName(input, pos);
             skipWS(input, pos);
             expect(input, pos, '{');
             import pbt.read : Bad;

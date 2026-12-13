@@ -29,6 +29,14 @@ string readWord(ref string s, ref size_t pos) {
     return s[start .. pos];
 }
 
+// 「[Opus 5.5] A block's name, bare or quoted, as pbt.common's statement reads it; null where」
+// 「[Opus 5.5] no name stands.」
+string readName(ref string s, ref size_t pos) {
+    if (pos < s.length && s[pos] == '"') return readValue(s, pos);
+    if (pbt.read.isNameStart(s, pos)) return readWord(s, pos);
+    return null;
+}
+
 string readValue(ref string s, ref size_t pos) {
     auto start = pos;
     if (pos < s.length && (s[pos] == '"' || s[pos] == '`')) {
