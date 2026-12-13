@@ -5,7 +5,7 @@ module usagecmd_test;
 // "we always show the week"
 
 import usagecmd : parseTenths, putBar, putBarMissing, putReset, putMarker,
-                  putWeekHeader, putGrid, putPlan, Reading;
+                  putWeekHeader, putGrid, putPlan, putRituals, Reading;
 
 struct Sink {
     char[4096] data = 0;
@@ -201,4 +201,24 @@ static assert(() {
           "   ███ ███ ██        ░ ░▒█ ███\n"
         ~ "   ███ ███ ██    ░ ░██ ███ ███\n"
         ~ "   ███ ███ ██  ░██ ███ ███ ███\n";
+}());
+
+// "we can know many percent we have expended towards rituals"
+// 「[Fable 5.2] A week ug kept from its start: 12 of 100 dollars went to rituals' agents.」
+static assert(() {
+    Sink s;
+    putRituals(s, 100_000_000_000L, 12_000_000_000L, WEEK_END - 7 * 86400, WEEK_END - 7 * 86400, 0);
+    return s.slice() == "Rituals           this week             ███░░░░░░░░░░░░░░░░░░░░░░░░░   12% of spend here\n";
+}());
+// 「[Fable 5.2] Kept only from Friday 2026-09-11 12:00 on: the line says from when.」
+static assert(() {
+    Sink s;
+    putRituals(s, 40_000_000_000L, 10_000_000_000L, 1789128000, WEEK_END - 7 * 86400, 0);
+    return s.slice() == "Rituals           since Fri 12:00       ███████░░░░░░░░░░░░░░░░░░░░░   25% of spend here\n";
+}());
+// 「[Fable 5.2] Nothing kept in the week is no share, not a share of zero.」
+static assert(() {
+    Sink s;
+    putRituals(s, 0, 0, 0, WEEK_END - 7 * 86400, 0);
+    return s.slice() == "Rituals           no spend recorded this week\n";
 }());
