@@ -49,14 +49,14 @@ size_t weekLabelInto(const(char)[] plan, char[] dest) {
     return o;
 }
 
-// `ccMAX 71%`, inside the same bands, or nothing. A window that has already
+// `ccMAX 71%`, coloured inside the same bands. A window that has already
 // reset says nothing about the one running now. The label names the window:
 // the account's week, or Fable's. How long until it resets is leftInto's, and
 // the row draws that once for both.
 size_t weekInto(const(char)[] label, long percent, long resetsAt, long now, char[] dest) {
-    if (resetsAt <= now) return 0;
+    if (resetsAt <= now || percent < 0) return 0;
+    // 「[Opus 5.5] Outside a band it is drawn in the row's own colour: it never disappears.」
     auto colour = bandColour(percent, 100);
-    if (colour is null) return 0;
 
     size_t o = 0;
     void put(const(char)[] t) { foreach (c; t) if (o < dest.length) dest[o++] = c; }
@@ -68,12 +68,12 @@ size_t weekInto(const(char)[] label, long percent, long resetsAt, long now, char
         foreach_reverse (i; 0 .. dl) if (o < dest.length) dest[o++] = d[i];
     }
 
-    put(colour);
+    if (colour !is null) put(colour);
     put(label);
     put(" ");
     num(percent);
     put("%");
-    put(PLAIN);
+    if (colour !is null) put(PLAIN);
     return o;
 }
 
@@ -109,10 +109,11 @@ size_t leftInto(long resetsAt, long now, char[] dest) {
     return o;
 }
 
-// `<org> actions 51% 1020/2000`, or nothing when the reading is in no band.
+// `<org> actions 51% 1020/2000`, coloured inside a band.
 size_t minutesInto(const(char)[] org, long used, long quota, char[] dest) {
+    if (used < 0 || quota <= 0) return 0;
+    // 「[Opus 5.5] Outside a band they are drawn in the row's own colour: they never disappear.」
     auto colour = bandColour(used, quota);
-    if (colour is null) return 0;
 
     size_t o = 0;
     void put(const(char)[] t) { foreach (c; t) if (o < dest.length) dest[o++] = c; }
@@ -124,7 +125,7 @@ size_t minutesInto(const(char)[] org, long used, long quota, char[] dest) {
         foreach_reverse (i; 0 .. dl) if (o < dest.length) dest[o++] = d[i];
     }
 
-    put(colour);
+    if (colour !is null) put(colour);
     put(org);
     put(" actions ");
     num(used * 100 / quota);
@@ -132,7 +133,7 @@ size_t minutesInto(const(char)[] org, long used, long quota, char[] dest) {
     num(used);
     put("/");
     num(quota);
-    put(PLAIN);
+    if (colour !is null) put(PLAIN);
     return o;
 }
 
