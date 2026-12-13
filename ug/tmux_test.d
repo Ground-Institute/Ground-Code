@@ -367,3 +367,16 @@ static assert(shortened!(shortPiece ~ `  ` ~ longPiece ~ `  ` ~ shortPiece)()[0 
 static assert(shortPiecesInto(shortPiece ~ `  ` ~ longPiece ~ `  ` ~ shortPiece, new char[1024]) == kept.length);
 static assert(shortPiecesInto(longPiece, new char[1024]) == 0, "a row of one long piece is empty");
 static assert(shortPiecesInto("", new char[16]) == 0);
+
+// 「[Opus 5.5] The meters keep their room: the left side takes whole pieces while they fit in the」
+// 「[Opus 5.5] room left of the meters, and stops at the first that does not.」
+import tmux : shownLength;
+
+static assert(shownLength(shortPiece) == 9, "root ROOT");
+static assert(shownLength("#[fg=colour34]ab#[default]") == 2);
+
+enum two = shortPiece ~ `  ` ~ shortPiece;
+static assert(shortPiecesInto(two, new char[1024], 20) == two.length, "both fit in 20");
+static assert(shortPiecesInto(two, new char[1024], 19) == shortPiece.length, "the second does not fit in 19");
+static assert(shortPiecesInto(two, new char[1024], 8) == 0, "not even the first fits in 8");
+static assert(shortPiecesInto(`#[fg=colour34]abcdef`, new char[64], 3) == `#[fg=colour34]abc`.length, "a #[…] is copied whole and not counted");
