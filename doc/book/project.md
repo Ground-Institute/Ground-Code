@@ -57,6 +57,9 @@ A project can say which repo it is. Set, every checkout of that repo is this pro
 
 「[Opus 5.5] What runs on this machine from a project's trees, by its name: where its tree stands, the branches it follows, and what it requires before a commit is put for it. K takes a commit only once devkq ran it and answered 200 on /health for 30 seconds without a break.」
 
+## 「[Opus 5.5] pbt-as-written」
+"developed according to spec, faithful to how projec { .. } is defined."
+
 ## proto_ritual-pathOnlyInput
 Saying nothing about a repo leaves origin empty, so a project keyed on a path keeps answering for that path and nothing else.
 
