@@ -348,6 +348,13 @@ unittest {
     s = got[0].project.services.list;
     assert(s[0].followed == 3 && s[0].follows[0] == "Q" && s[0].follows[1] == "main" && s[0].follows[2] == "qq-stack");
     assert(s[0].path.length == 0);
+    assert(s[0].healthyFor == 0);
+
+    // 「[Opus 5.5] How long what stands answers healthy before another commit is put: Q's and K's.」
+    got = all("project {\n  origin: \"Q/QNTX\"\n  service Q {\n    healthy_for: \"5m\"\n  }\n  service K {\n    healthy_for: \"9m\"\n  }\n}\n", n, bad);
+    assert(!bad.any, bad.what);
+    s = got[0].project.services.list;
+    assert(s[0].healthyFor == 300 && s[1].healthyFor == 540);
 
     static struct Case { string text, what; size_t line; }
     static immutable cases = [
@@ -367,6 +374,8 @@ unittest {
         Case("project {\n  origin: \"a/b\"\n  service y {\n  }\n  service x {\n    requires {\n      service_ran_hash y {\n        health {\n          for: \"thirty\"\n        }\n      }\n    }\n  }\n}\n", "a duration is a number of s, m or h", 9),
         Case("project {\n  origin: \"a/b\"\n  service y {\n  }\n  service x {\n    requires {\n      service_ran_hash y {\n        health {\n          post: \"/\"\n        }\n      }\n    }\n  }\n}\n", "a health has no such field", 9),
         Case("project {\n  path: \"/p\"\n  service x {\n  }\n}\n", "a project that serves names its origin", 1),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    healthy_for: \"five\"\n  }\n}\n", "a duration is a number of s, m or h", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    healthy_for: [\"5m\"]\n  }\n}\n", "a service is healthy for one duration", 4),
     ];
     foreach (c; cases) {
         all(c.text, n, bad);
