@@ -154,7 +154,7 @@ private void putJson(const(char)[] raw, int depth, ref Writer w) {
 
 // A list fits on its line or goes one item per line, decided by the width
 // the line would have.
-// before is the width of what stands ahead of the [ on its line past the indent.
+// 「[Opus 5.5] before is the width of what stands ahead of the [ on its line past the indent.」
 private bool putList(const(char)[] s, ref size_t pos, int depth, size_t before, ref Writer w) {
     const(char)[][64] items;
     size_t n;
@@ -339,7 +339,7 @@ ptrdiff_t formatInto(const(char)[] s, char[] out_) {
             name = scalar(s, pos);
             if (name is null) return -1;
             skipBlank(s, pos);
-            // include "file": a quoted word with no block after it.
+            // 「[Opus 5.5] include "file": a quoted word with no block after it.」
             if (pos >= s.length || s[pos] != '{') {
                 w.indent(depth);
                 w.put(head);
