@@ -5,22 +5,20 @@ permission {
   allow: ["find *", "grep *"]
 }
 
+# "this control costs money, turn it off, i think it is not effective at its intended purpose"
+#
 # The file that was being read gets Read into Claude as it tries to use one of
 # these. Replaces a deny, which took the method away without giving the file.
-scope {
-  event: "PreToolUse"
+# scope {
+#   event: "PreToolUse"
+#
+#   control {
+#     name:                "ReadReplacements"
+#     substitute_for_read: ["awk", "perl"]
+#   }
+# }
 
-  control {
-    name:                "ReadReplacements"
-    substitute_for_read: ["awk", "perl"]
-  }
-
-  # sed-from-the-top is declared in controls/local by the install that wants
-  # it. A widened read reshapes every answer in a session, which is the
-  # author's call to make and not a default to inherit.
-}
-
-# substitute_for_read hands over the file when sed is used to read one. Writing
+# sed -i writes in place. Writing
 # in place is a different act and went through untouched, so a script could be
 # rewritten by a tool the transcript never shows editing it. Edit shows the
 # before and the after.
