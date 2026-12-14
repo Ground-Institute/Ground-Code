@@ -1238,7 +1238,7 @@ private void storeRefused(const(char)[] sessionId, const(char)[] what, int code)
 }
 
 // A pass the node did not take. Sentry is told and no session is: the retry
-// is the design, and a step inside it was never a failure of intention.
+// 「[Opus 5.5] is the design, and a step inside it was never a failure of intention.」
 // 「[Opus 5.5] Told only for a reply that is not an outage (stream.d saidToSentry): the node's own」
 // 「[Opus 5.5] outage is the node's, however long it lasts.」
 private void streamFailed(const(char)[] sessionId, const ref Pass pass, long wait) {
