@@ -38,7 +38,6 @@ enum STREAM_WAIT_MOST = 300;
 struct Pace {
     long take = 1;
     long wait;
-    bool toldAtMost;
 }
 
 // The most rows one pass claims: the claim and the answers each rewrite every
@@ -48,18 +47,16 @@ enum STREAM_TAKE_MOST = 256;
 void paceLanded(ref Pace p, bool grow) {
     if (grow) p.take = p.take * 2 > STREAM_TAKE_MOST ? STREAM_TAKE_MOST : p.take * 2;
     p.wait = 0;
-    p.toldAtMost = false;
 }
 
-// True once per outage: when the wait first reaches 5m. Sentry hears then.
 // "Does not need to be told this often, deploy's are commonplace, so this is expected to happen a lot."
-bool paceFailed(ref Pace p) {
+// "Error is the wrong category here"
+// 「[Opus 5.5] A pass the node did not take waits longer, up to 5m. Waiting out the node is the design,」
+// 「[Opus 5.5] and is said nowhere: the node's outage is the node's (saidToSentry).」
+void paceFailed(ref Pace p) {
     p.take = 1;
     if (p.wait == 0) p.wait = STREAM_WAIT_FIRST;
     else p.wait = p.wait * 2 > STREAM_WAIT_MOST ? STREAM_WAIT_MOST : p.wait * 2;
-    if (p.wait < STREAM_WAIT_MOST || p.toldAtMost) return false;
-    p.toldAtMost = true;
-    return true;
 }
 
 // A 2xx landed and a 4xx is the row's or the token's, and asking again changes
@@ -133,8 +130,10 @@ bool streamHeld() {
     return stat(holdPath().ptr, &st) == 0;
 }
 
+// 「[Opus 5.5] What the node did not serve is asked again: the one classification, http.d's.」
 bool retryable(int status) {
-    return status < 200 || status >= 500 || status == TOO_MANY;
+    import http : unserved;
+    return unserved(status);
 }
 
 public import db : REFUSED_SQL;
@@ -554,6 +553,12 @@ struct Pass {
     void say(const(char)[] s) { foreach (c; s) if (whyLen < whyBuf.length) whyBuf[whyLen++] = c; }
 }
 
+// 「[Opus 5.5] saidToSentry is a pass that is ground's to say: a reply that is no outage. One the node」
+// 「[Opus 5.5] did not serve is the node's, however long it lasts, and the rows wait it out.」
+bool saidToSentry(const ref Pass p) {
+    return p.odd;
+}
+
 // One pass: claim at the pace, post the list, resolve each row by its answer.
 // Rows a pass did not resolve go back. Not ok is what the caller waits on.
 Pass streamPass(sqlite3* db, const(char)[] url, long pid, long now,
@@ -741,23 +746,39 @@ unittest {
     assert(p.take == 4, "caught up, so the next pass is no larger");
 
     // "4 can wait for longer even, up to 5m"
-    assert(!paceFailed(p));
+    paceFailed(p);
     assert(p.take == 1, "a failed post is gentle again");
     assert(p.wait == 60);
-    assert(!paceFailed(p));
+    paceFailed(p);
     assert(p.wait == 120);
-    assert(!paceFailed(p));
+    paceFailed(p);
     assert(p.wait == 240);
     // "Does not need to be told this often, deploy's are commonplace"
-    assert(paceFailed(p), "sentry hears once, when the wait reaches 5m");
-    assert(p.wait == 300);
-    assert(!paceFailed(p), "and not again while it stays there");
-    assert(p.wait == 300);
+    paceFailed(p);
+    assert(p.wait == 300, "the wait reaches 5m");
+    paceFailed(p);
+    assert(p.wait == 300, "and stays there");
 
     paceLanded(p, true);
     assert(p.wait == 0 && p.take == 2, "a post that lands ends the waiting");
-    assert(!paceFailed(p));
+    paceFailed(p);
     assert(p.wait == 60, "and the next outage starts from the first wait");
+}
+
+// "Error is the wrong category here"
+// 「[Opus 5.5] A pass the node did not serve is the node's, however long it lasts; a reply that is no」
+// 「[Opus 5.5] outage, a 4xx for the list or an answer ground could not read, is ground's to say.」
+unittest {
+    Pass away;
+    away.status = 503;
+    assert(!saidToSentry(away), "the node's outage was said as ground's");
+    Pass gone;
+    gone.status = -28;
+    assert(!saidToSentry(gone), "a timeout was said as ground's");
+    Pass refused;
+    refused.status = 401;
+    refused.odd = true;
+    assert(saidToSentry(refused), "a refusal of the list went unsaid");
 }
 
 unittest {

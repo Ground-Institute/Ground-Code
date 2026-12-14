@@ -160,3 +160,26 @@ unittest {
     assert(folder.slice() == expected.slice(), folder.slice());
     assert(!memoryFolderOf(top[0 .. tn], "s-2", folder), "a session with no transcript was given a project's memory");
 }
+
+// "Error is the wrong category here"
+// 「[Opus 5.5] A node that did not serve the memory is the node's: laye's 503 is said in why, and the」
+// 「[Opus 5.5] carrying is no failure of ground's. A refusal of what was asked with is.」
+unittest {
+    import matcher : indexOf;
+    Carried away;
+    notCarried(away, "https://n/api/memory/Fia", 503, "QNTX did not answer, and laye is still here: client error (Connect)", "");
+    assert(!away.ok);
+    assert(away.unserved, "a 503 was not the node's");
+    assert(!failedCarrying(away), "a node that is not there was said as ground's failure");
+    assert(indexOf(away.why.slice(), "laye is still here") >= 0, away.why.slice());
+
+    Carried refused;
+    notCarried(refused, "https://n/api/memory/Fia", 401, `{"error":"no client"}`, "");
+    assert(!refused.unserved);
+    assert(failedCarrying(refused), "a refusal of what ground asked with went unsaid");
+    assert(indexOf(refused.why.slice(), " answered 401") >= 0, refused.why.slice());
+
+    Carried done;
+    done.ok = true;
+    assert(!failedCarrying(done));
+}
