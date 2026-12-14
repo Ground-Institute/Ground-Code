@@ -144,3 +144,30 @@ unittest {
     cometAskInto(url, "https://n", "abcd-nl/grove", "v0.19.1-880-g23a58f7\n", "0123\n");
     assert(url.slice() == want.slice(), url.slice());
 }
+
+// "and sentry has been bitching about comet as well"
+// 「[Opus 5.5] A digest the node refused with any other status says what the node answered, not the status」
+// 「[Opus 5.5] alone: the reason was in the body, and a 503 with nothing after it never reached anyone.」
+unittest {
+    import comet : notAnswered, Landing;
+    import matcher : indexOf;
+    enum body_ = `{"error":"the operational store did not answer in 1m0s"}`;
+
+    Landing r;
+    notAnswered(r, "abcd-nl/grove", 503, body_, false, "");
+    assert(r.what == Landed.failed);
+    assert(indexOf(r.why(), "abcd-nl/grove") >= 0, r.why());
+    assert(indexOf(r.why(), "HTTP 503") >= 0, r.why());
+    assert(indexOf(r.why(), body_) >= 0, r.why());
+
+    // 「[Opus 5.5] An answer larger than ground reads is said to be.」
+    Landing long_;
+    notAnswered(long_, "abcd-nl/grove", 503, "", true, "");
+    assert(indexOf(long_.why(), "the node's answer was larger than the ") >= 0, long_.why());
+
+    // 「[Opus 5.5] No answer at all is the transfer's own reason.」
+    Landing down;
+    notAnswered(down, "abcd-nl/grove", 0, "", false, "Operation timed out after 10000 milliseconds");
+    assert(indexOf(down.why(), "Operation timed out") >= 0, down.why());
+    assert(indexOf(down.why(), "HTTP") < 0, down.why());
+}
