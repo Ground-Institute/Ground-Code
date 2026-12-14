@@ -1234,7 +1234,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
                             tPerm = usecNow();
                             exitLabel = "perm-allow";
                             import fired : noteFiredNow;
-                            // An allow no rule names says nothing a reader can use.
+                            // 「[Sonnet 5.5] An allow no rule names says nothing a reader can use.」
                             if (permResult.name.length) noteFiredNow(sessionId, "PreToolUse", "permission", permResult.name, "allow", cwd);
                             if (takesUpdatedInput(toolName)) writeResponse(command, "", "allow");
                             else writeContextResponse("", "allow");
