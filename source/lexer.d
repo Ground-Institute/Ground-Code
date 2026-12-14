@@ -29,6 +29,21 @@ string readWord(ref string s, ref size_t pos) {
     return s[start .. pos];
 }
 
+// 「[Opus 5.5] Past the colon after a field's word; a list may stand in its place, follows」
+// 「[Opus 5.5] ["k-stack"] as follows: ["k-stack"], as pbt.common's statement reads it.」
+void colon(ref string s, ref size_t pos) {
+    if (pos < s.length && s[pos] == '[') return;
+    expect(s, pos, ':');
+}
+
+// 「[Opus 5.5] A block's name, bare or quoted, as pbt.common's statement reads it; null where」
+// 「[Opus 5.5] no name stands.」
+string readName(ref string s, ref size_t pos) {
+    if (pos < s.length && s[pos] == '"') return readValue(s, pos);
+    if (pbt.read.isNameStart(s, pos)) return readWord(s, pos);
+    return null;
+}
+
 string readValue(ref string s, ref size_t pos) {
     auto start = pos;
     if (pos < s.length && (s[pos] == '"' || s[pos] == '`')) {

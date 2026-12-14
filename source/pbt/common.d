@@ -393,7 +393,9 @@ bool atInclude(const(char)[] s, size_t pos) {
     return s[pos .. wordEnd(s, pos)] == "include";
 }
 
-/// 「[Opus 5.5] A field with its value, or a block up to just past its {.」
+/// 「[Opus 5.5] A field with its value, or a block up to just past its {. A block's name is bare」
+/// 「[Opus 5.5] or quoted, service "devkq" as service devkq, and a list follows its word with or」
+/// 「[Opus 5.5] without a colon, follows ["k-stack"] as follows: ["k-stack"].」
 struct Statement {
     const(char)[] word;
     const(char)[] name;
@@ -414,10 +416,20 @@ bool statement(const(char)[] s, ref size_t pos, ref Statement st, ref Bad bad) {
         pos++;
         return value(s, pos, st.val, bad);
     }
+    if (pos < s.length && s[pos] == '[') {
+        st.word = s[at .. wordEnd(s, at)];
+        st.field = true;
+        return value(s, pos, st.val, bad);
+    }
     if (isNameStart(s, pos)) {
         const from = pos;
         pos = wordEnd(s, pos);
         st.name = s[from .. pos];
+        skipSpace(s, pos);
+    } else if (pos < s.length && s[pos] == '"') {
+        const from = pos;
+        if (!skipQuoted(s, pos, bad)) return false;
+        st.name = s[from + 1 .. pos - 1];
         skipSpace(s, pos);
     }
     if (pos >= s.length) return wrong(bad, "a block is not opened", at);
