@@ -24,10 +24,12 @@ unittest {
     assert(retryAfterOf(`{"retry_after":"60`) == 0);
 }
 
-// A node that does not answer is a landing that failed, and says why; no origin asks nothing.
+// "Error is the wrong category here"
+// 「[Opus 5.5] A node that does not answer did not serve the ask, and says why; it is no failure of the」
+// 「[Opus 5.5] landing. No origin asks nothing.」
 unittest {
     auto down = land("http://127.0.0.1:1", "/tmp", "abcd-nl/grove");
-    assert(down.what == Landed.failed);
+    assert(down.what == Landed.unserved, "a node that is not there was said as a landing that failed");
     assert(down.why().length > 0);
     assert(land("http://127.0.0.1:1", "/tmp", "").what == Landed.none);
 }
@@ -155,7 +157,7 @@ unittest {
 
     Landing r;
     notAnswered(r, "abcd-nl/grove", 503, body_, false, "");
-    assert(r.what == Landed.failed);
+    assert(r.what == Landed.unserved, "a 503 is the node's, not the landing's");
     assert(indexOf(r.why(), "abcd-nl/grove") >= 0, r.why());
     assert(indexOf(r.why(), "HTTP 503") >= 0, r.why());
     assert(indexOf(r.why(), body_) >= 0, r.why());
@@ -170,4 +172,21 @@ unittest {
     notAnswered(down, "abcd-nl/grove", 0, "", false, "Operation timed out after 10000 milliseconds");
     assert(indexOf(down.why(), "Operation timed out") >= 0, down.why());
     assert(indexOf(down.why(), "HTTP") < 0, down.why());
+}
+
+// "Error is the wrong category here"
+// 「[Opus 5.5] laye's 503 for a node that is down is the node not serving; a 401 refuses what ground asked」
+// 「[Opus 5.5] with, and is ground's to say.」
+unittest {
+    import fakenode : node, http;
+    import matcher : indexOf;
+    auto away = node(http!("503 Service Unavailable", "QNTX did not answer, and laye is still here: client error (Connect)"));
+    auto absent = land(away.url(), "/tmp", "abcd-nl/grove");
+    assert(absent.what == Landed.unserved, absent.why());
+    assert(indexOf(absent.why(), "HTTP 503") >= 0, absent.why());
+
+    auto gate = node(http!("401 Unauthorized", `{"error":"the bearer presented was issued through no client"}`));
+    auto refused = land(gate.url(), "/tmp", "abcd-nl/grove");
+    assert(refused.what == Landed.failed, refused.why());
+    assert(indexOf(refused.why(), "HTTP 401") >= 0, refused.why());
 }

@@ -104,6 +104,10 @@ enum Landed {
     same,    // the comet here is the one the node keeps
     landed,  // the node's comet is now the one here
     failed,  // why() says
+    // "Error is the wrong category here"
+    // 「[Opus 5.5] The node did not serve the ask (http.d unserved): nothing answered, a 5xx or a 429. The」
+    // 「[Opus 5.5] node's to say, and no failure of the landing; why() says what came back.」
+    unserved,
 }
 
 struct Landing {
@@ -327,7 +331,8 @@ void notKept(ref Landing r, const(char)[] origin, bool heldHere, const(char)[] a
 // 「[Opus 5.5] never said why. A transfer that broke is said as that, not as what came of it.」
 void notAnswered(ref Landing r, const(char)[] origin, int status, const(char)[] answer, bool overran,
                  const(char)[] broke) {
-    r.what = Landed.failed;
+    import http : unserved;
+    r.what = unserved(status) ? Landed.unserved : Landed.failed;
     r.said.put("the node did not answer the digest of the comet of ");
     r.said.put(origin);
     if (status > 0) {

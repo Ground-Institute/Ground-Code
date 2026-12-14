@@ -82,6 +82,15 @@ struct Http {
     const(char)[] why() const return { return whyBuf[0 .. whyLen]; }
 }
 
+// "Error is the wrong category here"
+// 「[Opus 5.5] unserved is an ask the node did not serve: nothing answered (a status of 0, or a」
+// 「[Opus 5.5] libcurl code below it), the node or the gateway before it failed (5xx), or it said」
+// 「[Opus 5.5] to come back later (429). The node's to say, not the asker's: an error belongs to」
+// 「[Opus 5.5] whoever's intention failed. A 4xx refuses what was asked, and is the asker's.」
+bool unserved(int status) {
+    return status < 200 || status >= 500 || status == 429;
+}
+
 private struct Sink {
     char[] dest;
     size_t len;
@@ -468,4 +477,22 @@ unittest {
     assert(trimToken("\n\n") == "");
     assert(trimToken("") == "");
     assert(trimToken("   ") == "");
+}
+
+// "Error is the wrong category here"
+// 「[Opus 5.5] What the node did not serve is the node's: nothing answered, it or the gateway」
+// 「[Opus 5.5] before it failed, or it said to come back later. A refusal of what was asked is the asker's.」
+unittest {
+    assert(unserved(0), "nothing answered");
+    assert(unserved(-7), "libcurl could not connect");
+    assert(unserved(500));
+    assert(unserved(502), "the gateway reached no node");
+    assert(unserved(503), "laye: QNTX did not answer");
+    assert(unserved(504));
+    assert(unserved(429), "the node said to come back later");
+    assert(!unserved(400));
+    assert(!unserved(401), "the token is the asker's");
+    assert(!unserved(403));
+    assert(!unserved(404), "an answer: nothing is there");
+    assert(!unserved(200));
 }
