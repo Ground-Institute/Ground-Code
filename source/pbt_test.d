@@ -350,8 +350,7 @@ unittest {
     assert(s[0].path.length == 0);
     assert(s[0].healthyFor == 0);
 
-    // "we always want to let a healthy server run for 5m before it next decides to switch again"
-    // "i would want to have longer healthy time between deploys on k, namely not the 5m of healthy but like 9m."
+    // 「[Opus 5.5] How long what stands answers healthy before another commit is put: Q's and K's.」
     got = all("project {\n  origin: \"Q/QNTX\"\n  service Q {\n    healthy_for: \"5m\"\n  }\n  service K {\n    healthy_for: \"9m\"\n  }\n}\n", n, bad);
     assert(!bad.any, bad.what);
     s = got[0].project.services.list;
