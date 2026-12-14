@@ -1234,7 +1234,8 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
                             tPerm = usecNow();
                             exitLabel = "perm-allow";
                             import fired : noteFiredNow;
-                            noteFiredNow(sessionId, "PreToolUse", "permission", permResult.name, "allow", cwd);
+                            // An allow no rule names says nothing a reader can use.
+                            if (permResult.name.length) noteFiredNow(sessionId, "PreToolUse", "permission", permResult.name, "allow", cwd);
                             if (takesUpdatedInput(toolName)) writeResponse(command, "", "allow");
                             else writeContextResponse("", "allow");
                             return 0;
@@ -1311,7 +1312,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
         if (permResult.decision == Decision.allow) {
             granted = true;
             import fired : noteFiredNow;
-            noteFiredNow(sessionId, "PreToolUse", "permission", permResult.name, "allow", cwd);
+            if (permResult.name.length) noteFiredNow(sessionId, "PreToolUse", "permission", permResult.name, "allow", cwd);
         }
         tFilePerm = usecNow();
     }
@@ -1348,7 +1349,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
         }
         if (agentPerm.decision == Decision.allow) {
             exitLabel = "agent-allow";
-            noteFiredNow(sessionId, "PreToolUse", "permission", agentPerm.name, "allow", cwd);
+            if (agentPerm.name.length) noteFiredNow(sessionId, "PreToolUse", "permission", agentPerm.name, "allow", cwd);
             writeContextResponse("", "allow");
             return 0;
         }
