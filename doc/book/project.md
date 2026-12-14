@@ -57,6 +57,12 @@ A project can say which repo it is. Set, every checkout of that repo is this pro
 
 「[Opus 5.5] What runs on this machine from a project's trees, by its name: where its tree stands, the branches it follows, and what it requires before a commit is put for it. K takes a commit only once devkq ran it and answered 200 on /health for 30 seconds without a break.」
 
+"we always want to let a healthy server run for 5m before it next decides to switch again"
+
+"It means i want both, the 10m from start and the 5m since healthy, so QNTX is given 5m at least to do things before it get's killed again."
+
+「[Opus 5.5] healthy_for is how long what stands has answered healthy before another commit is put in its place.」
+
 ## 「[Opus 5.5] pbt-as-written」
 "developed according to spec, faithful to how projec { .. } is defined."
 

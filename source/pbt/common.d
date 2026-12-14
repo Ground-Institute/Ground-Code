@@ -40,6 +40,11 @@ struct Service {
     const(char)[][MOST_FOLLOWED] follows;
     size_t followed;
     Requires requires;
+    /// "we always want to let a healthy server run for 5m before it next decides to switch again"
+    /// "It means i want both, the 10m from start and the 5m since healthy, so QNTX is given 5m at least to do things before it get's killed again."
+    /// 「[Opus 5.5] How many seconds what stands has to have answered healthy before another commit」
+    /// 「[Opus 5.5] is put in its place; 0 where the service does not say.」
+    int healthyFor;
     /// 「[Opus 5.5] Where in the text the service begins.」
     size_t at;
 }
@@ -189,6 +194,11 @@ bool serviceBlock(const(char)[] s, ref size_t pos, const(char)[] name, ref Servi
                 if (!st.val.list) return wrong(bad, "a service follows a list of branches", here);
                 if (!items(s, st.val, sv.follows[], sv.followed, bad)) return false;
                 if (sv.followed == 0) return wrong(bad, "a service follows a list of branches", here);
+                break;
+            case "healthy_for":
+                if (st.val.list) return wrong(bad, "a service is healthy for one duration", here);
+                sv.healthyFor = seconds(s[st.val.from .. st.val.to]);
+                if (sv.healthyFor < 0) return wrong(bad, "a duration is a number of s, m or h", here);
                 break;
             default:
                 return wrong(bad, "a service has no such field", here);
