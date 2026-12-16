@@ -45,6 +45,8 @@ private Span mailAround(const(char)[] t, size_t at) {
     if (domain[0] == '.' || domain[0] == '-') return Span.init;
     // user@host:path is a host, the way git and scp name one.
     if (e < t.length && t[e] == ':') return Span.init;
+    // "what comes before the at sign is the URL's user, after `://`."
+    if (s >= 3 && t[s - 3 .. s] == "://") return Span.init;
     return Span(s, e, Shape.mail);
 }
 
