@@ -64,4 +64,14 @@ scope {
     check_handler: "pushNamesPerson"
     msg: "a commit about to be pushed names a person; amend it with the fixture instead."
   }
+
+  # "A git or gh command is refused when its own text, or a file it commits,
+  # carries a mail address, IP address, phone number, postal code or street.
+  # Every other command runs exactly as written, with nothing rewritten."
+  control {
+    name: "command-names-nobody"
+    cmd: ["git", "gh"]
+    check_handler: "commandNamesPerson"
+    msg: "a git or gh command names a person; write the fixture instead."
+  }
 }
