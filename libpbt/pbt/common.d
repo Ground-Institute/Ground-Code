@@ -117,6 +117,10 @@ bool layeField(L, S)(ref L l, const(char)[] key, S val) {
     }
 }
 
+/// 「[Fable 5.2] Whether word is a block this schema has in a project. A program that does not use it passes」
+/// 「[Fable 5.2] over it by this, so what stands in the block is never that program's to know.」
+bool projectBlock(const(char)[] word) { return word == "serve" || word == "service"; }
+
 enum Kind { project, org, laye }
 
 struct Block {
