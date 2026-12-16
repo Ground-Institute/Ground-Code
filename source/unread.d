@@ -4,6 +4,7 @@ import zbuf : ZBuf;
 
 // "all these really are just noise, and the whole category essentially,"
 // "even the Makefile"
+// "so it's not always misfiring,"
 // 「[Opus 5.5] Whether a file is a build manifest or a lock file, by its last path component:」
 // 「[Opus 5.5] the unread-file check does not fire on one.」
 bool isNoise(const(char)[] name) {

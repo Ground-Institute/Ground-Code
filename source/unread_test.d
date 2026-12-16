@@ -2,8 +2,6 @@ module unread_test;
 
 import unread : buildUnreadClaimMessage, isNoise;
 
-// "all these really are just noise, and the whole category essentially,"
-// "even the Makefile"
 static assert(isNoise("flake.nix"));
 static assert(isNoise("/Users/me/ground/flake.nix"));
 static assert(isNoise("/Users/me/ground/flake.lock"));
@@ -15,7 +13,6 @@ static assert(isNoise("Cargo.lock"));
 static assert(isNoise("yarn.lock"));
 static assert(isNoise("package-lock.json"));
 
-// "so it's not always misfiring,"
 static assert(!isNoise("source/unread_test.d"));
 static assert(!isNoise("source/stop.d"));
 static assert(!isNoise("doc/Makefile.md"));
