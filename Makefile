@@ -47,9 +47,14 @@ build/libgroundc.a: phone/phone.cc
 	c++ -std=c++20 -O2 -c phone/phone.cc -o build/phone.o
 	ar rcs $@ build/phone.o
 
-$(BINS) ground_parity: wind build/libgroundc.a
+# 「[Opus 5.5] wind rewrites .version and .ctfe/ in place while an ldc2 reads them through -J, so it runs」
+# 「[Opus 5.5] once for a make, before any binary compiles, and make -j compiles the binaries side by side.」
+.PHONY: stamp
+stamp: wind
 	date -u +%Y-%m-%dT%H:%M:%SZ > .builddate
 	tools/wind
+
+$(BINS) ground_parity: stamp build/libgroundc.a
 	ldc2 $(BIN_FLAGS) -of=$@ bin/$@.d $(BIN_LIBS)
 
 # ground_parity is for whoever develops ground: it reads the pinned agents'
@@ -146,7 +151,8 @@ test: wind build/libgroundc.a sand
 LIBMCP_SRC ?= $(CURDIR)/libmcp
 MCP_LIBS = $(foreach f,$(shell pkg-config --libs libmcp json-c libcurl),-L$(f)) -L-lm -L-lpthread $(if $(filter Darwin,$(shell uname -s)),-L-liconv,-L-ldl)
 MCP_SERVER = LIBMCP_SERVER=$(LIBMCP_SRC)/tests/server.py
-test-mcp: build ground_code
+# 「[Opus 5.5] ground_code is the one ground binary these run; dub's ground was built for none of them.」
+test-mcp: ground_code
 	mkdir -p build
 	cc -c $(LIBMCP_SRC)/tests/abi.c $(shell pkg-config --cflags libmcp) -o build/abi.o
 	ldc2 -betterC -I=source -of=build/abi-test mcp/abi.d build/abi.o $(MCP_LIBS)
