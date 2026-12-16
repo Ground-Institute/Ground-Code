@@ -360,6 +360,11 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
                     import proposed : isGovernedName;
                     if (isGovernedName(f)) continue;
                 }
+                // "ignore flake.nix and similar's to firing, it is noise."
+                {
+                    import unread : isNoise;
+                    if (isNoise(f)) continue;
+                }
                 if (fileAttestationExists(db, f, sessionId)) continue;
 
                 __gshared ZBuf dedupKey;
