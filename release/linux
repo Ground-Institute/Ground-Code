@@ -76,8 +76,8 @@ cp "$src/libmcp/include/mcp.h" "$src/libacp/include/acp.h" "$work/acp/acp_method
 cd "$src"
 printf '%s\n' "$tag" > .version
 date -u +%Y-%m-%dT%H:%M:%SZ > .builddate
-ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d \
-  tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d -L-lgit2
+ldc2 -of=tools/wind -I=tools -I=source -I=libpbt tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d \
+  tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d -L-lgit2
 tools/wind
 # 「[Opus 5.5] wind writes what git describes; a release says the tag it is.」
 printf '%s\n' "$tag" > .version
@@ -98,13 +98,13 @@ mkdir -p "$out"
 # 「[Opus 5.5] ldc writes each object file beside its binary unless told where; they go to $work.」
 obj="-od=$work/obj"
 # 「[Opus 5.5] ground as dub builds it in production: every module but the tests and parity's.」
-sources=$(find source -name '*.d' | grep -v -e '^source/[^/]*_test\.d$' -e '^source/parity\.d$' -e '^source/shipped\.d$' | sort)
-ldc2 -betterC --lowmem -O -release -boundscheck=off -d-version=Floor -J=. -I=source -static $obj \
+sources=$(find source libpbt/pbt -name '*.d' | grep -v -e '^source/[^/]*_test\.d$' -e '^source/parity\.d$' -e '^source/shipped\.d$' | sort)
+ldc2 -betterC --lowmem -O -release -boundscheck=off -d-version=Floor -J=. -I=source -I=libpbt -static $obj \
   -of="$out/ground" $sources $links
 for b in ground_hook ground_sky ground_drive; do
-  ldc2 -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -i -static $obj -of="$out/$b" "bin/$b.d" $links
+  ldc2 -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -I=libpbt -i -static $obj -of="$out/$b" "bin/$b.d" $links
 done
-ldc2 --lowmem -release -d-version=Floor -J=. -I=source -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
+ldc2 --lowmem -release -d-version=Floor -J=. -I=source -I=libpbt -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
 
 # 「[Opus 5.5] A file in a release is not a release: one that asks a loader, or names the store, fails here.」
 for b in ground ground_hook ground_sky ground_drive ground_code; do
