@@ -356,7 +356,6 @@ unittest {
     s = got[0].project.services.list;
     assert(s[0].healthyFor == 300 && s[1].healthyFor == 540);
 
-    // "It defaults to 5% when not set."
     // 「[Opus 5.5] Not said is not 0%: what reads it knows which, and the default is its own.」
     assert(s[0].maxSteal == -1);
     got = all("project {\n  origin: \"Ground-Institute/mycelia\"\n  service mycelia {\n    max_steal: \"12%\"\n  }\n  service a {\n    max_steal: 0%\n  }\n  service b {\n    max_steal: \"100%\"\n  }\n}\n", n, bad);
