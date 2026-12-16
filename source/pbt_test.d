@@ -356,6 +356,14 @@ unittest {
     s = got[0].project.services.list;
     assert(s[0].healthyFor == 300 && s[1].healthyFor == 540);
 
+    // "It defaults to 5% when not set."
+    // 「[Opus 5.5] Not said is not 0%: what reads it knows which, and the default is its own.」
+    assert(s[0].maxSteal == -1);
+    got = all("project {\n  origin: \"Ground-Institute/mycelia\"\n  service mycelia {\n    max_steal: \"12%\"\n  }\n  service a {\n    max_steal: 0%\n  }\n  service b {\n    max_steal: \"100%\"\n  }\n}\n", n, bad);
+    assert(!bad.any, bad.what);
+    s = got[0].project.services.list;
+    assert(s[0].maxSteal == 12 && s[1].maxSteal == 0 && s[2].maxSteal == 100);
+
     static struct Case { string text, what; size_t line; }
     static immutable cases = [
         Case("project {\n  origin: \"a/b\"\n  service {\n  }\n}\n", "a service has no name", 3),
@@ -376,6 +384,13 @@ unittest {
         Case("project {\n  path: \"/p\"\n  service x {\n  }\n}\n", "a project that serves names its origin", 1),
         Case("project {\n  origin: \"a/b\"\n  service x {\n    healthy_for: \"five\"\n  }\n}\n", "a duration is a number of s, m or h", 4),
         Case("project {\n  origin: \"a/b\"\n  service x {\n    healthy_for: [\"5m\"]\n  }\n}\n", "a service is healthy for one duration", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    max_steal: \"5\"\n  }\n}\n", "a percentage is a whole number from 0% to 100%", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    max_steal: \"%\"\n  }\n}\n", "a percentage is a whole number from 0% to 100%", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    max_steal: \"101%\"\n  }\n}\n", "a percentage is a whole number from 0% to 100%", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    max_steal: \"-5%\"\n  }\n}\n", "a percentage is a whole number from 0% to 100%", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    max_steal: \"4294967301%\"\n  }\n}\n", "a percentage is a whole number from 0% to 100%", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    max_steal: \"2.5%\"\n  }\n}\n", "a percentage is a whole number from 0% to 100%", 4),
+        Case("project {\n  origin: \"a/b\"\n  service x {\n    max_steal: [\"5%\"]\n  }\n}\n", "a service has one max_steal", 4),
     ];
     foreach (c; cases) {
         all(c.text, n, bad);
