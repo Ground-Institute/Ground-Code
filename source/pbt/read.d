@@ -212,6 +212,17 @@ int seconds(const(char)[] s) {
     }
 }
 
+/// 「[Opus 5.5] A whole percentage, as 0%, 5% or 100%; -1 for anything else.」
+int percent(const(char)[] s) {
+    if (s.length < 2 || s.length > 4 || s[$ - 1] != '%') return -1;
+    int n;
+    foreach (c; s[0 .. $ - 1]) {
+        if (c < '0' || c > '9') return -1;
+        n = n * 10 + (c - '0');
+    }
+    return n <= 100 ? n : -1;
+}
+
 /// 「[Opus 5.5] "control.rw" is its word and its mode; a word with no dot has no mode.」
 const(char)[] baseOf(return scope const(char)[] word) {
     foreach (i, c; word) if (c == '.') return word[0 .. i];

@@ -63,6 +63,12 @@ A project can say which repo it is. Set, every checkout of that repo is this pro
 
 「[Opus 5.5] healthy_for is how long what stands has answered healthy before another commit is put in its place.」
 
+"If steal is occurring, Mycelia prefers not to deploy."
+
+"It defaults to 5% when not set."
+
+「[Opus 5.5] max_steal is said by mycelia's own service and holds for the machine: while the hypervisor keeps more of the machine's time from it than this, mycelia puts no commit in place of one that stands.」
+
 ## 「[Opus 5.5] pbt-as-written」
 "developed according to spec, faithful to how projec { .. } is defined."
 
