@@ -31,7 +31,8 @@ in
       branches = [ "main" "count-one" ];
       tags = [ "*" ];
     };
-    pull_request = null;
+    # 「[Fable 5.2] A pull request of libpbt alone is ci/libpbt.nix's.」
+    pull_request.paths-ignore = [ "libpbt/**" ];
   };
 
   jobs = {

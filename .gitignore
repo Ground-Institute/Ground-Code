@@ -107,3 +107,6 @@ ag/tsconfig.json
 
 # A worktree's own ground (make install in a worktree, source/standing.d)
 .ground/
+
+# libpbt's own test build
+libpbt/build/
