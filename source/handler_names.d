@@ -7,7 +7,7 @@ static immutable string[] checkNames = [
     "binaryShadowed", "commitNotRequested", "mergeNotRequested", "killNotRequested",
     "branchNotRequested", "prNotRequested", "quoteProvenance", "quoteStandsAlone",
     "quoteChronology", "quoteInCapitals", "strikethrough", "unanalyzableBash", "deepAndChain",
-    "stagedNamesPerson", "pushNamesPerson",
+    "stagedNamesPerson", "pushNamesPerson", "commandNamesPerson",
 ];
 
 // No delay handler is named by any control today.

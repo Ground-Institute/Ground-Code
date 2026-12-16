@@ -99,9 +99,6 @@ __gshared const(char)[] pendingWhy;
 // reason, when there is one, and the call is refused with it.
 __gshared const(char)[] pendingDeny;
 
-// What the fixtures-only control did to a Bash command, carried on its answer.
-__gshared const(char)[] scrubSaid;
-
 import pii : Scrubbed;
 
 // The fixtures-only control standing at a path: whether one does, the mail
@@ -315,10 +312,9 @@ void writeResponse(const(char)[] command, const(char)[] context, const(char)[] d
 {
     __gshared char[262144] out_ = "";
     __gshared Buf said;
-    if (shellWriteSaid.length > 0 || scrubSaid.length > 0 || scratchCloneSaid.length > 0) {
+    if (shellWriteSaid.length > 0 || scratchCloneSaid.length > 0) {
         said = Buf.init;
-        if (scrubSaid.length > 0) said.put(scrubSaid);
-        if (shellWriteSaid.length > 0) { if (said.len > 0) said.put(" | "); said.put(shellWriteSaid); }
+        if (shellWriteSaid.length > 0) said.put(shellWriteSaid);
         if (scratchCloneSaid.length > 0) { if (said.len > 0) said.put(" | "); said.put(scratchCloneSaid); }
         if (context.length > 0) { said.put(" | "); said.put(context); }
         context = said.slice();
@@ -755,7 +751,6 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
     pendingRewrite = null;
     pendingWhy = null;
     pendingDeny = null;
-    scrubSaid = null;
     // "i did not stop wanting it"
     // 「[Opus 5.5] A rewrite is a control's too: with gates off none is made, the fixtures」
     // 「[Opus 5.5] included. On 2026-11-28 gates off was said and a login's own address was」
@@ -774,31 +769,8 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
 
     auto command = extractCommand(input);
 
-    // A command's text leaves with it: a commit message, a PR body, a heredoc,
-    // a request. What names a person in one is a fixture before it runs.
-    bool commandScrubbed = false;
-    if (command !is null && !rewritesLifted) {
-        import git : repoRoot;
-        import pii : scrub;
-        import controls : parsedOnce;
-        auto sc = standingScrub(parsedOnce, cwd, repoRoot(cwd));
-        if (sc.on) {
-            __gshared char[131072] scrubbedCmd = "";
-            auto r = scrub(command, scrubbedCmd[], sc.allowed);
-            if (!r.fit) {
-                exitLabel = "fixtures-deny";
-                writeDenyResponse("the command is longer than ground reads, so it could not be made into fixtures; make it shorter.");
-                return 0;
-            }
-            if (r.found > 0) {
-                command = scrubbedCmd[0 .. r.len];
-                scrubSaid = scrubMessage(sc.msg, r);
-                commandScrubbed = true;
-                import fired : noteFiredNow;
-                noteFiredNow(sessionId, "PreToolUse", "rewrite", "fixtures-only", "rewrite", cwd);
-            }
-        }
-    }
+    // "Every other command runs exactly as written, with nothing rewritten."
+    // A git or gh command that names a person is refused (controls/fixtures.pbt).
 
     tParse = usecNow();
 
@@ -1262,7 +1234,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
             return 0;
         }
         // The commit with its sessions is the command, whoever else spoke.
-        if (provenanced || shellWriteSaid.length > 0 || commandScrubbed || scratchCloneSaid.length > 0) writeResponse(command, "", "");
+        if (provenanced || shellWriteSaid.length > 0 || scratchCloneSaid.length > 0) writeResponse(command, "", "");
         return 0;
     }
 

@@ -1282,9 +1282,7 @@ const(string)[] fixtureMail() {
 // Whether a line a patch adds names a person (pii.d). What was found, in a
 // line, is left in `saidInto`; null when nothing was.
 const(char)[] addedNamesPerson(const(char)[] patch, char[] saidInto) {
-    import pii : scrub, said;
     __gshared char[1048576] added = 0;
-    __gshared char[1048576] out_ = 0;
     size_t n;
     size_t start = 0;
     foreach (i; 0 .. patch.length + 1) {
@@ -1296,14 +1294,42 @@ const(char)[] addedNamesPerson(const(char)[] patch, char[] saidInto) {
         foreach (c; line[1 .. $]) if (n < added.length) added[n++] = c;
         if (n < added.length) added[n++] = '\n';
     }
-    auto r = scrub(added[0 .. n], out_[], fixtureMail());
+    return namedIn(added[0 .. n], fixtureMail(), saidInto);
+}
+
+// What in a text names a person (pii.d), said in a line into `saidInto`;
+// null when nothing does. A text larger than ground reads is said as that.
+const(char)[] namedIn(const(char)[] text, const(string)[] allowed, char[] saidInto) {
+    import pii : scrub, said;
+    __gshared char[1048576] out_ = 0;
+    auto r = scrub(text, out_[], allowed);
     if (!r.fit) {
         size_t m;
-        foreach (c; "more added lines than ground reads") if (m < saidInto.length) saidInto[m++] = c;
+        foreach (c; "more than ground reads") if (m < saidInto.length) saidInto[m++] = c;
         return saidInto[0 .. m];
     }
     if (r.found == 0) return null;
     return saidInto[0 .. said(r, saidInto)];
+}
+
+// "A git or gh command is refused when its own text ... carries a mail
+// address, IP address, phone number, postal code or street."
+CheckResult commandNamesPerson(const(char)[] cwd, const(char)[] input) {
+    // The matcher hands a check its segment; the command's whole text, a body
+    // over many lines included, is the hook's.
+    import parse : extractCommand;
+    auto command = extractCommand(g_input);
+    if (command is null) command = input;
+    if (command is null) return passes();
+    __gshared char[1024] found = 0;
+    auto named = namedIn(command, fixtureMail(), found[]);
+    if (named is null) return passes();
+    __gshared ZBuf observed;
+    observed.reset();
+    observed.put("refused: the command carries ");
+    observed.put(named);
+    observed.put("; write the fixture instead (controls/fixtures.pbt).");
+    return CheckResult(true, cast(string) observed.slice());
 }
 
 // The verdict on a patch: fires when an added line names a person, or when

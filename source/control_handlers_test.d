@@ -75,3 +75,50 @@ static assert(countAndChains("a & b") == 0);
 // && inside a quoted string still counts for now — v1 doesn't parse
 // quoting. A false positive here is a nudge, not a wrong-shape halt,
 // so it's tolerable until evidence justifies quote-aware parsing.
+
+// --- commandNamesPerson ---
+// "A git or gh command is refused when its own text, or a file it commits,
+// carries a mail address, IP address, phone number, postal code or street.
+// Every other command runs exactly as written, with nothing rewritten."
+// "so development continues frictionless"
+
+import control_handlers : namedIn;
+
+static immutable string[1] ALLOWED = ["tim@example.com"];
+
+enum AT = "@";
+enum GMAIL = "someone" ~ AT ~ "gmail.com";
+enum POST = "1234" ~ " AB";
+
+bool says(const(char)[] text, const(char)[] want) {
+    char[256] buf = 0;
+    auto got = namedIn(text, ALLOWED[], buf[]);
+    return got !is null && got == want;
+}
+
+bool clean(const(char)[] text) {
+    char[256] buf = 0;
+    return namedIn(text, ALLOWED[], buf[]) is null;
+}
+
+unittest {
+    // What a git or gh command carries is said, so the command is refused by it.
+    assert(says("gh pr create --body 'write to " ~ GMAIL ~ "'", "1 mail address"));
+    assert(says("git commit -m 'office at " ~ POST ~ " Amsterdam'", "1 postal code"));
+    // A fixture is no person.
+    assert(clean("gh pr create --body 'write to tim@example.com'"));
+    assert(clean("git commit -m 'plain words'"));
+}
+
+unittest {
+    // The matcher hands a check the segment, not the hook's JSON; the
+    // command's whole text is the hook's (g_input). A body split over lines
+    // is one command and many segments.
+    import control_handlers : commandNamesPerson, g_input;
+    g_input = `{"tool_name":"Bash","tool_input":{"command":"gh pr create --body 'line one\nwrite to ` ~ GMAIL ~ `'"}}`;
+    auto v = commandNamesPerson("/tmp", "gh pr create --body 'line one");
+    assert(v.fired, "the mail address on the body's second line refuses the command");
+    g_input = `{"tool_name":"Bash","tool_input":{"command":"gh pr list"}}`;
+    assert(!commandNamesPerson("/tmp", "gh pr list").fired);
+    g_input = null;
+}
