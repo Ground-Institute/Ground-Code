@@ -397,22 +397,6 @@ Wrong validateOrgs(PR)(const PR r) {
     return Wrong.init;
 }
 
-// 「[Opus 5.5] What the shared reader refuses in the whole of a pbt, which ground refuses too.」
-// 「[Fable 5.2] Found by reading the text the way every other program does.」
-Wrong validateOrigins(size_t room = 256)(string text) {
-    import pbt.common : gather, Project, Reader;
-    import pbt.read : Bad, lineOf;
-    Project[room] kept;
-    size_t n;
-    Bad bad;
-    auto r = Reader(text);
-    if (gather(r, kept[], n, bad)) return Wrong.init;
-    char[20] digits = 0;
-    size_t d = digits.length;
-    for (auto line = lineOf(text, bad.at); line > 0; line /= 10) digits[--d] = cast(char) ('0' + line % 10);
-    return wrong("pbt line ", digits[d .. $], ": ", bad.what);
-}
-
 // What is wrong with a ritual, in a buffer rather than a concatenation. `~`
 // allocates, and this project has no GC, so a message built with it compiles
 // only while nothing emits this function as runtime code.
@@ -1055,7 +1039,7 @@ private:
 import lexer : skipWS, skipLine, expect, colon, splitMode, readWord, readName, readValue, parseInt;
 import pbt.read : isNameStart;
 // 「[Opus 5.5] The fields other programs read too.」
-import pbt.common : layeField, orgField, projectField, Serve, serveBlock, Services, serviceBlock, servicesKnown;
+import pbt.common : layeField, orgField, projectBlock, projectField;
 
 void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     string parentPath, string parentDecision, string parentEvent = "")
@@ -1210,9 +1194,6 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
                   string projectName = "") {
     static struct Common { string path, origin, org; }
     Common common;
-    // 「[Opus 5.5] Read as every reader reads it, and kept by none of ground's.」
-    Serve serve;
-    Services services;
     string projectOpenapi;
     size_t projectMaxGoto;
     ParsedModels projectModels;
@@ -1232,12 +1213,6 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         if (input[pos] == '#') { skipLine(input, pos); continue; }
         if (input[pos] == '}') {
             pos++;
-            assert(!(serve.present || services.count > 0) || common.origin.length > 0, "a project that serves names its origin");
-            {
-                import pbt.read : Bad;
-                Bad known;
-                assert(servicesKnown(services, known), known.what);
-            }
             assert(result.projectCount < result.projects.length);
             result.projects[result.projectCount].name = projectName;
             // "i dont want the quick fix asshole , i keep pushing for it"
@@ -1321,22 +1296,15 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             bindInlineRituals(result, sc, common.path.length > 0 ? common.path : common.origin);
             result.scopes[result.scopeCount] = sc;
             result.scopeCount++;
-        } else if (wm.base == "serve") {
+        } else if (projectBlock(wm.base)) {
+            // 「[Fable 5.2] Another program's, which reads it and says what is wrong in it.」
+            skipWS(input, pos);
+            readName(input, pos);
             skipWS(input, pos);
             expect(input, pos, '{');
-            assert(!serve.present, "a project serves once");
-            import pbt.read : Bad;
+            import pbt.read : Bad, skip;
             Bad bad;
-            assert(serveBlock(input, pos, serve, pos, bad), bad.what);
-        } else if (wm.base == "service") {
-            skipWS(input, pos);
-            const at = pos;
-            auto serviceName = readName(input, pos);
-            skipWS(input, pos);
-            expect(input, pos, '{');
-            import pbt.read : Bad;
-            Bad bad;
-            assert(serviceBlock(input, pos, serviceName, services, at, bad), bad.what);
+            assert(skip(input, pos, bad), bad.what);
         } else if (wm.base == "models") {
             skipWS(input, pos);
             expect(input, pos, '{');

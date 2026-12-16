@@ -23,17 +23,17 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 endif
 else
 
-wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d
-	ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d -L-lgit2
+wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d
+	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d -L-lgit2
 
 # "ground_hook as the hooks binary"
 # Each binary of its own is bin/<name>.d and what it imports: -i compiles the
 # modules the entry point reaches, so no list of them is kept by hand.
 # -d-version=Floor: an engine is built from ground's tracked controls alone (source/sand/text.d).
-BIN_FLAGS = -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -i
+BIN_FLAGS = -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -I=libpbt -i
 # 「[Opus 5.5] -betterC and -O are for the hooks, started once an event. ground code runs a whole client」
 # 「[Opus 5.5] session and waits on the network, not the CPU: unoptimised, it compiles in 16 s, not 45 s.」
-ground_code: BIN_FLAGS = --lowmem -release -d-version=Floor -J=. -I=source -i
+ground_code: BIN_FLAGS = --lowmem -release -d-version=Floor -J=. -I=source -I=libpbt -i
 # The C++ shim is an archive, so a binary takes it only where it calls it.
 BIN_LIBS = -L-Lbuild -L-lgroundc -L-lphonenumber \
 	-L-lsqlite3 -L-lcurl -L-lgit2 -L-lmcp -L-lacp -L-ljson-c -L-lsodium -L-lm -L-lpthread -L-ldl \
@@ -73,8 +73,8 @@ sand: wind
 	mkdir -p build
 	ldc2 -betterC --lowmem -O -release -shared -fvisibility=hidden --function-sections --data-sections \
 		$(if $(filter Darwin,$(shell uname -s)),-L-dead_strip,-relocation-model=pic -L--gc-sections -L-zdefs) \
-		-J=. -I=source -i=sand.builtin -i=sand.view -of=$(SAND_LIB) bin/sand.d
-	ldc2 -betterC --lowmem -J=. -I=source -i=sand.view -of=build/sandabi tools/sandabi.d
+		-J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view -of=$(SAND_LIB) bin/sand.d
+	ldc2 -betterC --lowmem -J=. -I=source -I=libpbt -i=sand.view -of=build/sandabi tools/sandabi.d
 	build/sandabi > build/libground_sand.abi
 
 # build uses the "production" configuration, which excludes source/*_test.d.
@@ -141,7 +141,7 @@ test: wind build/libgroundc.a sand
 	echo "test: $$tests"; \
 	date -u +%Y-%m-%dT%H:%M:%SZ > .builddate; tools/wind; \
 	mkdir -p build; \
-	ldc2 --lowmem -d-version=Floor -J=. -I=source -i -unittest -main -of=build/touched-test $$tests $(BIN_LIBS) && build/touched-test
+	ldc2 --lowmem -d-version=Floor -J=. -I=source -I=libpbt -i -unittest -main -of=build/touched-test $$tests $(BIN_LIBS) && build/touched-test
 
 # ground's side of libmcp: the D binding's layout against the C, ground mcp
 # against the library's test server, the harness dispatch, and ground code

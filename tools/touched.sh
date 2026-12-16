@@ -10,6 +10,8 @@ for f in $changed; do
     source/*.d)
       mod=$(echo "${f#source/}" | sed 's|\.d$||; s|/|.|g')
       grep -lE "import ${mod}[ ;:,]" source/*_test.d ;;
+    libpbt/pbt/*.d)
+      printf '%s\n' source/pbt_test.d source/proto_test.d ;;
     controls/*.pbt)
       grep -l "allParsed" source/*_test.d ;;
   esac
