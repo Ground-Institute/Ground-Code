@@ -176,7 +176,11 @@
   },
   "name": "CI",
   "on": {
-    "pull_request": null,
+    "pull_request": {
+      "paths-ignore": [
+        "libpbt/**"
+      ]
+    },
     "push": {
       "branches": [
         "main",
