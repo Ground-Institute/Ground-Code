@@ -1,6 +1,6 @@
-# libpbt's own workflow. .github/workflows/libpbt.yml is emitted from this and is
-# never edited by hand:
-#   nix eval --json --file ci/libpbt.nix | jq . > .github/workflows/libpbt.yml
+# 「[Fable 5.2] libpbt's own workflow. .github/workflows/libpbt.yml is emitted from this and is」
+# 「[Fable 5.2] never edited by hand:」
+#   「[Fable 5.2] nix eval --json --file ci/libpbt.nix | jq . > .github/workflows/libpbt.yml」
 #
 # "because for a libpbt change, we dont need to wait for ground-code to adopt it right away if its just a small thing Mycelia needed."
 # 「[Fable 5.2] A pull request that changes libpbt and nothing else runs this and not ci.nix. What main」
