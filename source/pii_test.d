@@ -66,7 +66,7 @@ static assert(r("z6MkAgent" ~ AT ~ "localhost").found == 0);
 static assert(r("git clone git" ~ AT ~ "github.com:teranos/QNTX.git").found == 0);
 static assert(r("scp a deploy" ~ AT ~ "host.example.com:/srv").found == 0);
 
-// book: pii-urlUser
+// 「[Opus 5.5] book: pii-urlUser」
 // "npm rewrote two lock files to a link of the form `git+ssh://git(at)github.com/teranos/sacred-error.git#54f3f4b…`"
 // "A URL with a user in it, such as a Sentry DSN, has the same form."
 static assert(r("git+ssh://git" ~ AT ~ "github.com/teranos/sacred-error.git#54f3f4b").found == 0);
