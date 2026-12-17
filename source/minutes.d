@@ -1,8 +1,10 @@
 module minutes;
 
-// The Actions minutes an org has used this month. GitHub says how many were
-// used and never how many were included, so the quota comes from the org block
-// and the two meet on the status line.
+// The Actions minutes an org has used this month, as GitHub charges them.
+// "my own instrumentation lies to me"
+// 「[Fable 5.2] A macOS minute was counted as one minute, and GitHub charges about ten for it.」
+// 「[Fable 5.2] 100% is where GitHub starts charging. Once it has, its answer says how much was」
+// 「[Fable 5.2] free, and that is the quota; until then the org block's is.」
 //
 // Kept in a table of its own: ug redraws every few seconds, and the attestations
 // are half a gigabyte with no index on what it would have to ask them.
@@ -48,8 +50,12 @@ Url summaryUrl(const(char)[] githubOrg, long year, long month) {
 
 struct Used {
     bool ok;
-    long minutes;
+    long minutes; // 「[Fable 5.2] in Linux minutes, by what each was charged」
+    long free;    // 「[Fable 5.2] what GitHub gave for nothing, the same way; 0 until it charges」
 }
+
+// 「[Fable 5.2] What GitHub charges for one Linux minute, in dollars: its pricePerUnit.」
+enum LINUX_MINUTE = 0.006;
 
 private ptrdiff_t find(const(char)[] h, const(char)[] needle, size_t from = 0) {
     if (needle.length == 0 || needle.length > h.length) return -1;
@@ -58,13 +64,36 @@ private ptrdiff_t find(const(char)[] h, const(char)[] needle, size_t from = 0) {
     return -1;
 }
 
-// The whole minutes of every item counted in minutes. Storage shares the list
+// 「[Fable 5.2] The number a key holds in one item, 0 where the item does not hold it.」
+private double amountAt(const(char)[] item, const(char)[] key) {
+    auto at = find(item, key);
+    if (at < 0) return 0;
+    size_t p = cast(size_t) at + key.length;
+    bool digit() { return p < item.length && item[p] >= '0' && item[p] <= '9'; }
+
+    double v = 0;
+    while (digit()) v = v * 10 + (item[p++] - '0');
+    if (p < item.length && item[p] == '.') {
+        p++;
+        for (double place = 0.1; digit(); place /= 10) v += (item[p++] - '0') * place;
+    }
+    if (p + 1 < item.length && (item[p] == 'e' || item[p] == 'E')) {
+        bool small = item[++p] == '-';
+        if (small || item[p] == '+') p++;
+        int e = 0;
+        while (digit()) e = e * 10 + (item[p++] - '0');
+        foreach (_; 0 .. e) v = small ? v / 10 : v * 10;
+    }
+    return v;
+}
+
+// Every item counted in minutes, by what it was charged. Storage shares the list
 // and is counted in gigabyte-hours. A body with no list is not zero minutes.
 Used usedMinutes(const(char)[] json) {
     auto list = find(json, `"usageItems"`);
-    if (list < 0) return Used(false, 0);
+    if (list < 0) return Used(false, 0, 0);
 
-    long total = 0;
+    double gross = 0, discount = 0, net = 0;
     size_t i = cast(size_t) list;
     while (i < json.length && json[i] != '[') i++;
 
@@ -88,17 +117,13 @@ Used usedMinutes(const(char)[] json) {
         auto item = json[start .. i];
 
         if (find(item, `"unitType":"minutes"`) < 0) continue;
-        auto at = find(item, `"grossQuantity":`);
-        if (at < 0) continue;
-        size_t p = cast(size_t) at + `"grossQuantity":`.length;
-        long v = 0;
-        while (p < item.length && item[p] >= '0' && item[p] <= '9') {
-            v = v * 10 + (item[p] - '0');
-            p++;
-        }
-        total += v;
+        gross += amountAt(item, `"grossAmount":`);
+        discount += amountAt(item, `"discountAmount":`);
+        net += amountAt(item, `"netAmount":`);
     }
-    return Used(true, total);
+    static long minutesOf(double dollars) { return cast(long)(dollars / LINUX_MINUTE + 0.5); }
+    // 「[Fable 5.2] Less than half a Linux minute is not a charge.」
+    return Used(true, minutesOf(gross), minutesOf(net) > 0 ? minutesOf(discount) : 0);
 }
 
 // True for the one process that may ask now. The row is made on first sight
@@ -110,8 +135,8 @@ bool claimAsking(sqlite3* db, const(char)[] githubOrg, long quota, long now) {
 
     enum seed = "INSERT OR IGNORE INTO org_minutes (org, used, quota, seen_at, asked_at) "
         ~ "VALUES (?1, -1, ?2, 0, 0)\0";
-    enum claim = "UPDATE org_minutes SET asked_at = ?2, quota = ?3 "
-        ~ "WHERE org = ?1 AND asked_at <= ?2 - ?4\0";
+    enum claim = "UPDATE org_minutes SET asked_at = ?2 "
+        ~ "WHERE org = ?1 AND asked_at <= ?2 - ?3\0";
 
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, seed.ptr, -1, &stmt, null) != SQLITE_OK) return false;
@@ -123,8 +148,7 @@ bool claimAsking(sqlite3* db, const(char)[] githubOrg, long quota, long now) {
     if (sqlite3_prepare_v2(db, claim.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     sqlite3_bind_text(stmt, 1, githubOrg.ptr, cast(int) githubOrg.length, SQLITE_TRANSIENT);
     sqlite3_bind_int64(stmt, 2, now);
-    sqlite3_bind_int64(stmt, 3, quota);
-    sqlite3_bind_int64(stmt, 4, EVERY);
+    sqlite3_bind_int64(stmt, 3, EVERY);
     auto rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     return rc == SQLITE_DONE && sqlite3_changes(db) > 0;
@@ -143,12 +167,12 @@ extern (C) private uint usleep(uint);
 // The child that asks writes while the Stop hook that forked it still holds
 // the store, so a lock here is ordinary. Same shape as writeNote: wait and try
 // again, and say so when the lock outlasts the waiting.
-Recorded recordReading(sqlite3* db, const(char)[] githubOrg, long used, long now) {
+Recorded recordReading(sqlite3* db, const(char)[] githubOrg, long used, long quota, long now) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_bind_int64, sqlite3_changes, sqlite3_stmt,
                 SQLITE_OK, SQLITE_DONE, SQLITE_BUSY, SQLITE_TRANSIENT;
 
-    enum sql = "UPDATE org_minutes SET used = ?2, seen_at = ?3 WHERE org = ?1\0";
+    enum sql = "UPDATE org_minutes SET used = ?2, seen_at = ?3, quota = ?4 WHERE org = ?1\0";
     enum TRIES = 40;
     enum WAIT_US = 50_000;
 
@@ -162,6 +186,7 @@ Recorded recordReading(sqlite3* db, const(char)[] githubOrg, long used, long now
         sqlite3_bind_text(stmt, 1, githubOrg.ptr, cast(int) githubOrg.length, SQLITE_TRANSIENT);
         sqlite3_bind_int64(stmt, 2, used);
         sqlite3_bind_int64(stmt, 3, now);
+        sqlite3_bind_int64(stmt, 4, quota);
         rc = sqlite3_step(stmt);
         sqlite3_finalize(stmt);
 
@@ -185,6 +210,7 @@ extern (C) {
 // after the caller shuts it, because the asking forks.
 struct Due {
     const(char)[][8] names;
+    long[8] quotas;
     size_t n;
 }
 
@@ -198,6 +224,7 @@ Due dueOrgs(Orgs)(sqlite3* db, const Orgs orgs, long now) {
         auto name = githubName(o.github);
         if (name.length == 0) continue;
         if (!claimAsking(db, name, o.actionsMinutes, now)) continue;
+        due.quotas[due.n] = o.actionsMinutes;
         due.names[due.n++] = name;
     }
     return due;
@@ -208,10 +235,10 @@ Due dueOrgs(Orgs)(sqlite3* db, const Orgs orgs, long now) {
 // own connection then writes unlocked. Reproduced 2026-09-26: the same
 // "wrong # of entries in index" ground.db was found with. So: no store open.
 void askDue(ref const Due due, const(char)[] sessionId, long now) {
-    foreach (i; 0 .. due.n) askDetached(due.names[i], sessionId, now);
+    foreach (i; 0 .. due.n) askDetached(due.names[i], due.quotas[i], sessionId, now);
 }
 
-private void askDetached(const(char)[] githubOrg, const(char)[] sessionId, long now) {
+private void askDetached(const(char)[] githubOrg, long quota, const(char)[] sessionId, long now) {
     import errors : sayQuietly;
 
     import forkguard : forkClean;
@@ -283,7 +310,7 @@ private void askDetached(const(char)[] githubOrg, const(char)[] sessionId, long 
         sayQuietly("minutes.record", cast(string) why[0 .. n], -1, sessionId, "org-minutes", githubOrg);
         _exit(0);
     }
-    auto wrote = recordReading(db, githubOrg, used.minutes, now);
+    auto wrote = recordReading(db, githubOrg, used.minutes, used.free > 0 ? used.free : quota, now);
     sqlite3_close(db);
     if (!wrote.ok) {
         import db : SQLITE_BUSY;
