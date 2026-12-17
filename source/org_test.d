@@ -13,7 +13,7 @@ enum orgs = `
 org utility_company {
   github: "https://github.com/abcd-nl"
 
-  # GitHub says how many minutes were used and never how many were included.
+  # 「[Fable 5.2] What is free until GitHub charges; from then on GitHub's answer says it.」
   actions_minutes: 2000
 
   sentry {
