@@ -11,8 +11,8 @@ let
   };
   installNix.uses = "cachix/install-nix-action@v30";
   tagged = "startsWith(github.ref, 'refs/tags/')";
-  # Both systems ground is released for, so a link that only one of them
-  # refuses is seen before a tag is cut.
+  # 「[Opus 5.5, Fable 5.2] Both systems ground is released for, so a link that only one of them」
+  # 「[Opus 5.5, Fable 5.2] refuses is seen before a tag is cut.」
   # "i feel like development has kind of like grinded to a halt because of this very long test time."
   # "same goes pr CI"
   # 「[Opus 5.5] Each job is a runner of its own: none reads another's output, so a pull request waits」
@@ -39,23 +39,23 @@ in
     build = onBoth [
       # 「[Opus 5.5] -L: each derivation's build log as it runs, so a build that hangs shows where.」
       { run = "nix build -L .#ground"; }
-      # libacp: its build, and its checkPhase's tests, plain and under ASan/UBSan.
+      # 「[Opus 5.5, Fable 5.2] libacp: its build, and its checkPhase's tests, plain and under ASan/UBSan.」
       { run = "nix build -L .#libacp"; }
     ];
 
     mcp = onBoth [
-      # ground's side of libmcp, against the input's library and test server.
+      # 「[Opus 5.5, Fable 5.2] ground's side of libmcp, against the input's library and test server.」
       { run = "nix develop .#default --command make test-mcp"; }
-      # ug is built by ldc2 rather than dub, so `dub test` compiles no line of
-      # it. `make ug` is here too because test-ug never links.
+      # 「[Opus 5.5, Fable 5.2] ug is built by ldc2 rather than dub, so `dub test` compiles no line of」
+      # 「[Opus 5.5, Fable 5.2] it. `make ug` is here too because test-ug never links.」
       { run = "nix develop .#default --command sh -c 'make ug && make test-ug'"; }
-      # press, concept and cases are built by ldc2 too, so `dub test` runs
-      # none of the book's tests.
+      # 「[Opus 5.5, Fable 5.2] press, concept and cases are built by ldc2 too, so `dub test` runs」
+      # 「[Opus 5.5, Fable 5.2] none of the book's tests.」
       { run = "nix develop .#default --command sh -c 'make test-tools'"; }
       # "i expect to edit the book of ground by linking it via obsidia"
-      # The book's prose is doc/book/, edited in the vault and returned by a
-      # pull request. press joins every note to its case or stops naming the
-      # file and line, so a pull request whose notes cannot be set is red.
+      # 「[Opus 5.5, Fable 5.2] The book's prose is doc/book/, edited in the vault and returned by a」
+      # 「[Opus 5.5, Fable 5.2] pull request. press joins every note to its case or stops naming the」
+      # 「[Opus 5.5, Fable 5.2] file and line, so a pull request whose notes cannot be set is red.」
       { run = "nix develop .#default --command sh -c 'make press && ./tools/press'"; }
     ];
 
