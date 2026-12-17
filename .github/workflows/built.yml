@@ -1,0 +1,130 @@
+{
+  "concurrency": {
+    "cancel-in-progress": false,
+    "group": "built-${{ github.event.pull_request.number || github.ref_name }}"
+  },
+  "jobs": {
+    "offered": {
+      "env": {
+        "COMMIT": "${{ github.event.pull_request.head.sha || github.sha }}",
+        "GH_REPO": "${{ github.repository }}",
+        "GH_TOKEN": "${{ github.token }}",
+        "RELEASE": "built-${{ github.ref_name }}"
+      },
+      "if": "github.event_name == 'push'",
+      "name": "on the release a machine asks, and head names it",
+      "needs": [
+        "starts"
+      ],
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "uses": "actions/download-artifact@v8",
+          "with": {
+            "name": "ground-tree"
+          }
+        },
+        {
+          "run": "if ! gh release view \"$RELEASE\" > /dev/null 2>&1; then\n  gh release create \"$RELEASE\" --prerelease --target \"$COMMIT\" --title \"$RELEASE\" \\\n    --notes \"ground for x86_64 Linux as a tree for each commit, and head naming the newest: what mycelia puts on a machine that serves ground.\" || gh release view \"$RELEASE\" > /dev/null\nfi\ngh release upload \"$RELEASE\" \"ground-x86_64-linux-$COMMIT.tar.gz\" --clobber\nprintf '%s\\n' \"$COMMIT\" > head\ngh release upload \"$RELEASE\" head --clobber\ngh release view \"$RELEASE\" --json assets --jq '.assets | map(select(.name != \"head\")) | sort_by(.createdAt) | reverse | .[10:] | .[].name' |\n  while read -r old; do gh release delete-asset \"$RELEASE\" \"$old\" --yes; done\n"
+        }
+      ]
+    },
+    "starts": {
+      "container": {
+        "image": "debian:12",
+        "options": "--cap-add SYS_PTRACE"
+      },
+      "env": {
+        "COMMIT": "${{ github.event.pull_request.head.sha || github.sha }}"
+      },
+      "name": "it starts from the tree, opened where nothing was built",
+      "needs": [
+        "tree"
+      ],
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "uses": "actions/download-artifact@v8",
+          "with": {
+            "name": "ground-tree"
+          }
+        },
+        {
+          "uses": "actions/checkout@v6",
+          "with": {
+            "path": "src"
+          }
+        },
+        {
+          "env": {
+            "NOT_NAMED": "${{ vars.NOT_NAMED }}"
+          },
+          "run": "mkdir opened\ntar -xzf \"ground-x86_64-linux-$COMMIT.tar.gz\" -C opened\ntest \"$(cat opened/commit)\" = \"$COMMIT\"\nsh src/release/proven \"$PWD/opened/bin\"\n"
+        }
+      ]
+    },
+    "tree": {
+      "container": "alpine:3.22",
+      "env": {
+        "COMMIT": "${{ github.event.pull_request.head.sha || github.sha }}"
+      },
+      "name": "ground, as a tree a machine is put",
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "run": "apk add --no-cache git tar"
+        },
+        {
+          "uses": "actions/checkout@v6",
+          "with": {
+            "fetch-depth": 0
+          }
+        },
+        {
+          "run": "git config --global --add safe.directory \"$GITHUB_WORKSPACE\""
+        },
+        {
+          "uses": "actions/cache@v4",
+          "with": {
+            "key": "static-deps-${{ hashFiles('release/linux', 'libmcp/json-c-strict-utf8.patch') }}",
+            "path": "/opt/static"
+          }
+        },
+        {
+          "name": "ground, static, in Alpine",
+          "run": "sh release/linux \"$COMMIT\""
+        },
+        {
+          "name": "The tree",
+          "run": "mkdir -p tree/bin\ncp ground-x86_64-linux/* tree/bin/\nprintf '%s\\n' \"$COMMIT\" > tree/commit\ntar -czf \"ground-x86_64-linux-$COMMIT.tar.gz\" -C tree .\nls -l \"ground-x86_64-linux-$COMMIT.tar.gz\"\n"
+        },
+        {
+          "uses": "actions/upload-artifact@v7",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "ground-tree",
+            "path": "ground-x86_64-linux-*.tar.gz"
+          }
+        }
+      ]
+    }
+  },
+  "name": "built",
+  "on": {
+    "pull_request": {
+      "paths": [
+        "ci/built.nix",
+        ".github/workflows/built.yml"
+      ]
+    },
+    "push": {
+      "branches": [
+        "main",
+        "*-stack"
+      ]
+    }
+  },
+  "permissions": {
+    "contents": "write"
+  }
+}
