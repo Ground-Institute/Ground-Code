@@ -119,5 +119,5 @@ A scope that says nothing about it stands everywhere, as before.
 ## stop-quietInput
 A scope that says nothing about timing leaves it off, rather than picking a default up from somewhere.
 
-## pii-urlUser
+## 「[Opus 5.5] pii-urlUser」
 "what comes before the at sign is the URL's user, after `://`."
