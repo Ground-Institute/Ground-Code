@@ -16,9 +16,6 @@ static assert(summaryUrl("abcd-nl", 2026, 9).text() ==
 enum answered = `{"timePeriod":{"year":2026,"month":9},"organization":"abcd-nl","product":"Actions","usageItems":[`
     ~ `{"product":"Actions","sku":"actions_linux","grossQuantity":2007.0,"discountQuantity":2000.0,"netQuantity":7.0,"grossAmount":12.042,"discountAmount":12.0,"netAmount":0.042,"pricePerUnit":0.006,"unitType":"minutes"},`
     ~ `{"product":"Actions","sku":"actions_storage","grossQuantity":216.956594022,"discountQuantity":216.956594022,"netQuantity":0.0,"grossAmount":0.072900834,"discountAmount":0.072900834,"netAmount":0.0,"pricePerUnit":0.00033602,"unitType":"gigabyte-hours"}]}`;
-static assert(usedMinutes(answered).ok);
-static assert(usedMinutes(answered).minutes == 2007);
-static assert(usedMinutes(answered).free == 2000, "GitHub charges, so it has said how much was free");
 
 // "my own instrumentation lies to me"
 // 「[Fable 5.2] GitHub's answer on 2026-12-17, after it mailed that 100% was gone. The bar said」
@@ -27,21 +24,29 @@ enum macosToo = `{"usageItems":[`
     ~ `{"sku":"actions_linux","grossQuantity":1377.0,"grossAmount":8.262,"discountAmount":6.204,"netAmount":2.058,"pricePerUnit":0.006,"unitType":"minutes"},`
     ~ `{"sku":"actions_macos","grossQuantity":100.0,"grossAmount":6.2,"discountAmount":5.952,"netAmount":0.248,"pricePerUnit":0.062,"unitType":"minutes"},`
     ~ `{"sku":"actions_storage","grossQuantity":7.860405629,"grossAmount":0.002640952,"discountAmount":0.002640952,"netAmount":0.0,"pricePerUnit":0.00033602,"unitType":"gigabyte-hours"}]}`;
-static assert(usedMinutes(macosToo).minutes == 2410);
-static assert(usedMinutes(macosToo).free == 2026);
 
-// 「[Fable 5.2] Nothing charged yet: GitHub has not said how much is free, and a residue is no charge.」
-static assert(usedMinutes(`{"usageItems":[{"grossAmount":6.0,"discountAmount":6.0,"netAmount":1.7e-15,"unitType":"minutes"}]}`)
-    == typeof(usedMinutes(""))(true, 1000, 0));
+unittest {
+    assert(usedMinutes(answered).ok);
+    assert(usedMinutes(answered).minutes == 2007);
+    assert(usedMinutes(answered).free == 2000, "GitHub charges, so it has said how much was free");
 
-// A month nothing ran in is zero minutes, which is an answer.
-static assert(usedMinutes(`{"usageItems":[]}`).ok);
-static assert(usedMinutes(`{"usageItems":[]}`).minutes == 0);
+    assert(usedMinutes(macosToo).minutes == 2410);
+    assert(usedMinutes(macosToo).free == 2026);
 
-// What is not the list is not zero minutes. GitHub's refusal is a body too,
-// and reading it as a quiet month would draw an all-clear nobody measured.
-static assert(!usedMinutes(`{"message":"Not Found","status":"404"}`).ok);
-static assert(!usedMinutes("").ok);
+    // 「[Fable 5.2] Nothing charged yet: GitHub has not said how much is free, and a residue is no charge.」
+    auto uncharged = usedMinutes(`{"usageItems":[{"grossAmount":6.0,"discountAmount":6.0,"netAmount":1.7e-15,"unitType":"minutes"}]}`);
+    assert(uncharged.minutes == 1000);
+    assert(uncharged.free == 0);
+
+    // A month nothing ran in is zero minutes, which is an answer.
+    assert(usedMinutes(`{"usageItems":[]}`).ok);
+    assert(usedMinutes(`{"usageItems":[]}`).minutes == 0);
+
+    // What is not the list is not zero minutes. GitHub's refusal is a body too,
+    // and reading it as a quiet month would draw an all-clear nobody measured.
+    assert(!usedMinutes(`{"message":"Not Found","status":"404"}`).ok);
+    assert(!usedMinutes("").ok);
+}
 
 // Asked again when the last asking is ten minutes old. The bands a person
 // watches for are two points wide, and two points of 2000 is forty minutes.

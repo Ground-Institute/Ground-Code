@@ -57,69 +57,28 @@ struct Used {
 // 「[Fable 5.2] What GitHub charges for one Linux minute, in dollars: its pricePerUnit.」
 enum LINUX_MINUTE = 0.006;
 
-private ptrdiff_t find(const(char)[] h, const(char)[] needle, size_t from = 0) {
-    if (needle.length == 0 || needle.length > h.length) return -1;
-    foreach (i; from .. h.length - needle.length + 1)
-        if (h[i .. i + needle.length] == needle) return cast(ptrdiff_t) i;
-    return -1;
-}
-
-// 「[Fable 5.2] The number a key holds in one item, 0 where the item does not hold it.」
-private double amountAt(const(char)[] item, const(char)[] key) {
-    auto at = find(item, key);
-    if (at < 0) return 0;
-    size_t p = cast(size_t) at + key.length;
-    bool digit() { return p < item.length && item[p] >= '0' && item[p] <= '9'; }
-
-    double v = 0;
-    while (digit()) v = v * 10 + (item[p++] - '0');
-    if (p < item.length && item[p] == '.') {
-        p++;
-        for (double place = 0.1; digit(); place /= 10) v += (item[p++] - '0') * place;
-    }
-    if (p + 1 < item.length && (item[p] == 'e' || item[p] == 'E')) {
-        bool small = item[++p] == '-';
-        if (small || item[p] == '+') p++;
-        int e = 0;
-        while (digit()) e = e * 10 + (item[p++] - '0');
-        foreach (_; 0 .. e) v = small ? v / 10 : v * 10;
-    }
-    return v;
-}
-
 // 「[Fable 5.2] Every item counted in minutes, by what it was charged. Storage shares the list」
 // and is counted in gigabyte-hours. A body with no list is not zero minutes.
 Used usedMinutes(const(char)[] json) {
-    auto list = find(json, `"usageItems"`);
-    if (list < 0) return Used(false, 0, 0);
+    import libjsonc : parseJson, jsonField, json_type, json_object, json_object_put, json_object_get_type,
+        json_object_array_length, json_object_array_get_idx, json_object_get_double,
+        json_object_get_string, json_object_get_string_len;
+
+    auto root = parseJson(json);
+    if (root is null) return Used(false, 0, 0);
+    scope (exit) json_object_put(root);
+    auto list = jsonField(root, "usageItems");
+    if (json_object_get_type(list) != json_type.array) return Used(false, 0, 0);
 
     double gross = 0, discount = 0, net = 0;
-    size_t i = cast(size_t) list;
-    while (i < json.length && json[i] != '[') i++;
-
-    while (i < json.length) {
-        while (i < json.length && json[i] != '{' && json[i] != ']') i++;
-        if (i >= json.length || json[i] == ']') break;
-
-        size_t start = i;
-        size_t depth = 0;
-        bool inStr = false;
-        while (i < json.length) {
-            auto c = json[i];
-            if (inStr) {
-                if (c == '\\') { i += 2; continue; }
-                if (c == '"') inStr = false;
-            } else if (c == '"') inStr = true;
-            else if (c == '{') depth++;
-            else if (c == '}') { depth--; if (depth == 0) { i++; break; } }
-            i++;
-        }
-        auto item = json[start .. i];
-
-        if (find(item, `"unitType":"minutes"`) < 0) continue;
-        gross += amountAt(item, `"grossAmount":`);
-        discount += amountAt(item, `"discountAmount":`);
-        net += amountAt(item, `"netAmount":`);
+    foreach (i; 0 .. json_object_array_length(list)) {
+        auto item = json_object_array_get_idx(list, i);
+        auto unit = jsonField(item, "unitType");
+        if (json_object_get_type(unit) != json_type.string_) continue;
+        if (json_object_get_string(unit)[0 .. json_object_get_string_len(unit)] != "minutes") continue;
+        gross += json_object_get_double(jsonField(item, "grossAmount"));
+        discount += json_object_get_double(jsonField(item, "discountAmount"));
+        net += json_object_get_double(jsonField(item, "netAmount"));
     }
     static long minutesOf(double dollars) { return cast(long)(dollars / LINUX_MINUTE + 0.5); }
     // 「[Fable 5.2] Less than half a Linux minute is not a charge.」
