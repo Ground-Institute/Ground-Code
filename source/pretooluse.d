@@ -770,7 +770,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
     auto command = extractCommand(input);
 
     // "Every other command runs exactly as written, with nothing rewritten."
-    // A git or gh command that names a person is refused (controls/fixtures.pbt).
+    // 「[Opus 5.5] A git or gh command that names a person is refused (controls/fixtures.pbt).」
 
     tParse = usecNow();
 
