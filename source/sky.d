@@ -656,7 +656,10 @@ int handleSky(int argc, const(char)** argv) {
                     auto done = carry(sessionId);
                     // 「[Fable 5.2] A session with no name, or a node that keeps no memory,」
                     // 「[Fable 5.2] carries nothing and is no failure of the carrying.」
-                    if (!done.ok && !done.nothingToCarry)
+                    // "Error is the wrong category here"
+                    // 「[Opus 5.5] Nor is a node that did not serve the memory: its outage is its own (failedCarrying).」
+                    import memory : failedCarrying;
+                    if (failedCarrying(done))
                         toSentry("sky.memory", "a memory was not brought in step with the node", 1, sessionId, done.why.slice());
                     _exit(0);
                 }
@@ -800,14 +803,14 @@ int handleSky(int argc, const(char)** argv) {
             // Held while stream.hold stands beside the store (stream.d).
             import stream : streamHeld;
             if (node.url.length > 0 && now >= streamBackoffUntil && !streamHeld()) {
-                import stream : streamPass, paceLanded, paceFailed;
+                import stream : streamPass, paceLanded, paceFailed, saidToSentry;
                 auto pass = streamPass(db, node.url, myPid, now, pace.take, streamed);
                 if (pass.ok) {
                     if (pass.sent) paceLanded(pace, pass.grow);
                 } else {
-                    auto atMost = paceFailed(pace);
+                    paceFailed(pace);
                     streamBackoffUntil = now + pace.wait;
-                    if (atMost || pass.odd) streamFailed(sessionId, pass, pace.wait);
+                    if (saidToSentry(pass)) streamFailed(sessionId, pass, pace.wait);
                 }
             }
             // "claude sessions should no longer be allowed to edit their own governance"
@@ -874,10 +877,15 @@ int handleSky(int argc, const(char)** argv) {
             if (node.sandUrl.length > 0 && originLen > 0 && now >= cometBackoffUntil) {
                 import comet : land, Landed;
                 auto landing = land(node.sandUrl, getHome(), originBuf[0 .. originLen]);
-                if (landing.what == Landed.failed) {
+                if (landing.what == Landed.failed || landing.what == Landed.unserved)
                     cometBackoffUntil = now + SHIP_BACKOFF_SEC;
+                // "Error is the wrong category here"
+                // 「[Opus 5.5] Only a landing that failed is ground's to say; a node that did not serve is the node's.」
+                if (landing.what == Landed.failed)
                     toSentry("sky.comet", cast(string) landing.why(), -1, sessionId, "");
-                }
+                // 「[Opus 5.5] A comet the node does not keep is asked for again when the node says it could be.」
+                if (landing.wait > 0 && now + landing.wait > cometBackoffUntil)
+                    cometBackoffUntil = now + landing.wait;
                 if (landing.what == Landed.landed) {
                     auto ldb = openDb();
                     if (ldb !is null) {
@@ -1230,8 +1238,9 @@ private void storeRefused(const(char)[] sessionId, const(char)[] what, int code)
 }
 
 // A pass the node did not take. Sentry is told and no session is: the retry
-// is the design, and a step inside it was never a failure of intention. Told
-// when the wait reaches 5m, and at once for a reply that is not an outage.
+// 「[Opus 5.5] is the design, and a step inside it was never a failure of intention.」
+// 「[Opus 5.5] Told only for a reply that is not an outage (stream.d saidToSentry): the node's own」
+// 「[Opus 5.5] outage is the node's, however long it lasts.」
 private void streamFailed(const(char)[] sessionId, const ref Pass pass, long wait) {
     __gshared char[600] said = 0;
     size_t n;

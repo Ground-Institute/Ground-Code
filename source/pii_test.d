@@ -66,6 +66,14 @@ static assert(r("z6MkAgent" ~ AT ~ "localhost").found == 0);
 static assert(r("git clone git" ~ AT ~ "github.com:teranos/QNTX.git").found == 0);
 static assert(r("scp a deploy" ~ AT ~ "host.example.com:/srv").found == 0);
 
+// 「[Opus 5.5] book: pii-urlUser」
+// "npm rewrote two lock files to a link of the form `git+ssh://git(at)github.com/teranos/sacred-error.git#54f3f4b…`"
+// "A URL with a user in it, such as a Sentry DSN, has the same form."
+static assert(r("git+ssh://git" ~ AT ~ "github.com/teranos/sacred-error.git#54f3f4b").found == 0);
+static assert(r("https://abc123" ~ AT ~ "o1.ingest.sentry.io/4").found == 0);
+// 「[Opus 5.5] mailto: has no //: what follows it is still a mail address.」
+static assert(r("mailto:" ~ GMAIL).count[Shape.mail] == 1);
+
 // An IPv4 address on the internet becomes a documentation one; one that names no host stays.
 static assert(is_!("curl http://203.0.113.9/ and " ~ FAR, "curl http://203.0.113.9/ and 192.0.2.1"));
 static assert(is_!("127.0.0.1 10.0.0.5 192.168.1.1 0.0.0.0", "127.0.0.1 10.0.0.5 192.168.1.1 0.0.0.0"));

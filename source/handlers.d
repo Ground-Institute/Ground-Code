@@ -24,6 +24,7 @@ CheckFn resolveCheck(const(char)[] name) {
         case "deepAndChain": return &control_handlers.deepAndChain;
         case "stagedNamesPerson": return &control_handlers.stagedNamesPerson;
         case "pushNamesPerson": return &control_handlers.pushNamesPerson;
+        case "commandNamesPerson": return &control_handlers.commandNamesPerson;
         default: return null;
     }
 }

@@ -104,11 +104,18 @@ enum Landed {
     same,    // the comet here is the one the node keeps
     landed,  // the node's comet is now the one here
     failed,  // why() says
+    // "Error is the wrong category here"
+    // 「[Opus 5.5] The node did not serve the ask (http.d unserved): nothing answered, a 5xx or a 429. The」
+    // 「[Opus 5.5] node's to say, and no failure of the landing; why() says what came back.」
+    unserved,
 }
 
 struct Landing {
     Landed what;
     ZBuf said;
+    // "That's the part I find so dumb"
+    /// 「[Opus 5.5] Seconds the node said to wait before asking again for a comet it does not keep; 0 when it said none.」
+    long wait;
     const(char)[] why() return { return said.slice(); }
 }
 
@@ -137,22 +144,14 @@ Landing land(const(char)[] node, const(char)[] home, const(char)[] origin) {
     auto asked = httpGet(url.slice(), ToNode(), answer[]);
     if (asked.status == 404) {
         import core.sys.posix.unistd : access, F_OK;
+        r.wait = retryAfterOf(answer[0 .. asked.len]);
         notKept(r, origin, access(pathBuf.ptr, F_OK) == 0, answer[0 .. asked.len], asked.overran,
                 asked.code != 0 ? asked.why() : null);
         return r;
     }
     if (asked.status != 200) {
-        r.what = Landed.failed;
-        r.said.put("the node did not answer the digest of the comet of ");
-        r.said.put(origin);
-        if (asked.status > 0) {
-            r.said.put(": HTTP ");
-            r.said.putUint(cast(ulong) asked.status);
-        }
-        if (asked.whyLen > 0) {
-            r.said.put(": ");
-            r.said.put(asked.why());
-        }
+        notAnswered(r, origin, asked.status, answer[0 .. asked.len], asked.overran,
+                    asked.whyLen > 0 ? asked.why() : null);
         return r;
     }
     auto want = digestOf(answer[0 .. asked.len]);
@@ -327,6 +326,36 @@ void notKept(ref Landing r, const(char)[] origin, bool heldHere, const(char)[] a
     r.said.put(answer);
 }
 
+// "and sentry has been bitching about comet as well"
+// 「[Opus 5.5] A digest the node did not give is said with what the node answered: the status alone」
+// 「[Opus 5.5] never said why. A transfer that broke is said as that, not as what came of it.」
+void notAnswered(ref Landing r, const(char)[] origin, int status, const(char)[] answer, bool overran,
+                 const(char)[] broke) {
+    import http : unserved;
+    r.what = unserved(status) ? Landed.unserved : Landed.failed;
+    r.said.put("the node did not answer the digest of the comet of ");
+    r.said.put(origin);
+    if (status > 0) {
+        r.said.put(": HTTP ");
+        r.said.putUint(cast(ulong) status);
+    }
+    if (broke.length > 0) {
+        r.said.put(": ");
+        r.said.put(broke);
+        return;
+    }
+    if (overran) {
+        r.said.put(": the node's answer was larger than the ");
+        r.said.putUint(ANSWER_BYTES);
+        r.said.put(" bytes ground reads of it");
+        return;
+    }
+    if (answer.length > 0) {
+        r.said.put(": ");
+        r.said.put(answer);
+    }
+}
+
 /// The 64 hex characters of the digest key in the node's answer, or empty when it names none.
 const(char)[] digestOf(const(char)[] answer) {
     enum key = "\"digest\":\"";
@@ -341,6 +370,26 @@ const(char)[] digestOf(const(char)[] answer) {
         return d;
     }
     return answer[0 .. 0];
+}
+
+/// 「[Opus 5.5] The seconds the node's answer says to wait before asking again (its "retry_after"), at most」
+/// 「[Opus 5.5] an hour; 0 when it names none, or anything but digits.」
+long retryAfterOf(const(char)[] answer) {
+    enum key = "\"retry_after\":\"";
+    foreach (i; 0 .. answer.length) {
+        if (i + key.length > answer.length) break;
+        if (answer[i .. i + key.length] != key) continue;
+        long n = 0;
+        auto j = i + key.length;
+        auto from = j;
+        for (; j < answer.length && answer[j] >= '0' && answer[j] <= '9'; j++) {
+            n = n * 10 + (answer[j] - '0');
+            if (n > 3600) n = 3600;
+        }
+        if (j == from || j >= answer.length || answer[j] != '"') return 0;
+        return n;
+    }
+    return 0;
 }
 
 /// Runs args then last, with ground's stdin, and answers the exit code; one that could not start answers 127.

@@ -2,6 +2,32 @@ module unread;
 
 import zbuf : ZBuf;
 
+// "all these really are just noise, and the whole category essentially,"
+// "even the Makefile"
+// "so it's not always misfiring,"
+// 「[Opus 5.5] Whether a file is a build manifest or a lock file, by its last path component:」
+// 「[Opus 5.5] the unread-file check does not fire on one.」
+bool isNoise(const(char)[] name) {
+    size_t slash = name.length;
+    while (slash > 0 && name[slash - 1] != '/') slash--;
+    auto base = name[slash .. $];
+
+    static immutable string[] manifests = [
+        "flake.nix", "Makefile", "GNUmakefile", "makefile",
+        "dub.json", "dub.sdl", "dub.selections.json",
+        "package.json", "Cargo.toml", "go.mod", "go.sum",
+        "pyproject.toml", "Gemfile", "build.zig", "build.zig.zon",
+        "CMakeLists.txt", "Package.swift", "mix.exs",
+    ];
+    foreach (m; manifests)
+        if (base == m) return true;
+
+    static immutable string[] lockTails = [".lock", "-lock.json", "-lock.yaml", ".lockb"];
+    foreach (t; lockTails)
+        if (base.length > t.length && base[$ - t.length .. $] == t) return true;
+    return false;
+}
+
 ZBuf buildUnreadClaimMessage(const(char)[][] filenames) {
     ZBuf buf;
     if (filenames.length == 0) return buf;

@@ -257,6 +257,36 @@ struct Carried {
     // 「[Fable 5.2] its memory, or its node keeps none. Said by `ground memory`, and no」
     // 「[Fable 5.2] failure of the carrying.」
     bool nothingToCarry;
+    // "Error is the wrong category here"
+    // 「[Opus 5.5] The node did not serve the ask (http.d unserved): its outage, said in why, and no」
+    // 「[Opus 5.5] failure of the carrying either.」
+    bool unserved;
+}
+
+// 「[Opus 5.5] notCarried is an ask of url the node answered with status, or did not answer (why):」
+// 「[Opus 5.5] the carrying stops there, and says what came back.」
+void notCarried(ref Carried done, const(char)[] url, int status, const(char)[] said, const(char)[] why) {
+    import http : unserved;
+    done.ok = false;
+    done.unserved = unserved(status);
+    done.why.reset();
+    done.why.put(url);
+    if (status > 0) {
+        done.why.put(" answered ");
+        done.why.putUint(status);
+        done.why.put(": ");
+        done.why.put(said.length > 600 ? said[0 .. 600] : said);
+    } else {
+        done.why.put(" was not reached: ");
+        done.why.put(why);
+    }
+}
+
+// "an error belongs to whoever's intention failed"
+// 「[Opus 5.5] failedCarrying is a carrying that is ground's to say: not done, and neither nothing to」
+// 「[Opus 5.5] carry nor a node that did not serve.」
+bool failedCarrying(const ref Carried done) {
+    return !done.ok && !done.nothingToCarry && !done.unserved;
 }
 
 private void noteAt(ref ZBuf path, const(char)[] folder, const(char)[] name, const(char)[] ext = ".md") {
@@ -376,19 +406,7 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
 
     __gshared char[ANSWER_MOST] answer;
     void refused(const(char)[] url, int status, size_t len, const(char)[] why) {
-        done.ok = false;
-        done.why.reset();
-        done.why.put(url);
-        if (status > 0) {
-            done.why.put(" answered ");
-            done.why.putUint(status);
-            done.why.put(": ");
-            auto said = answer[0 .. len];
-            done.why.put(said.length > 600 ? said[0 .. 600] : said);
-        } else {
-            done.why.put(" was not reached: ");
-            done.why.put(why);
-        }
+        notCarried(done, url, status, answer[0 .. len], why);
     }
 
     auto asked = httpGet(store.slice(), ToNode(keyAt), answer[], 20);

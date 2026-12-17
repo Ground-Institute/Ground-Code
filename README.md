@@ -66,11 +66,11 @@ Agent corrects itself and checks the transcripts.
 ## Install as a plugin for Claude Code. 
 
 ```
-claude plugin marketplace add Ground-Institute/Ground-Code
-claude plugin install ground@ground
+「[Opus 5.5, Fable 5.2, Sonnet 5.5] claude plugin marketplace add Ground-Institute/Ground-Code」
+「[Opus 5.5, Fable 5.2, Sonnet 5.5] claude plugin install ground@ground」
 ```
 
-On x86_64 Linux, the first session with no `ground_hook` fetches the five binaries from the latest [release](https://github.com/Ground-Institute/Ground-Code/releases) into `~/.local/bin`. They are static: nothing else is installed, and nothing is compiled.
+「[Opus 5.5, Fable 5.2, Sonnet 5.5] On x86_64 Linux, the first session with no `ground_hook` fetches the five binaries from the latest [release](https://github.com/Ground-Institute/Ground-Code/releases) into `~/.local/bin`. They are static: nothing else is installed, and nothing is compiled.」
 
 To build from source instead (requires [Nix](https://nixos.org/download/); `flake.lock` pins LDC, dub, libsqlite3, libcurl and libgit2):
 

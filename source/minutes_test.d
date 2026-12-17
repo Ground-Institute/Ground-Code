@@ -16,23 +16,37 @@ static assert(summaryUrl("abcd-nl", 2026, 9).text() ==
 enum answered = `{"timePeriod":{"year":2026,"month":9},"organization":"abcd-nl","product":"Actions","usageItems":[`
     ~ `{"product":"Actions","sku":"actions_linux","grossQuantity":2007.0,"discountQuantity":2000.0,"netQuantity":7.0,"grossAmount":12.042,"discountAmount":12.0,"netAmount":0.042,"pricePerUnit":0.006,"unitType":"minutes"},`
     ~ `{"product":"Actions","sku":"actions_storage","grossQuantity":216.956594022,"discountQuantity":216.956594022,"netQuantity":0.0,"grossAmount":0.072900834,"discountAmount":0.072900834,"netAmount":0.0,"pricePerUnit":0.00033602,"unitType":"gigabyte-hours"}]}`;
-static assert(usedMinutes(answered).ok);
-static assert(usedMinutes(answered).minutes == 2007);
 
-// Every runner's minutes count against the one quota.
-enum twoRunners = `{"usageItems":[`
-    ~ `{"sku":"actions_linux","grossQuantity":100.5,"unitType":"minutes"},`
-    ~ `{"sku":"actions_macos","grossQuantity":40.0,"unitType":"minutes"}]}`;
-static assert(usedMinutes(twoRunners).minutes == 140);
+// "my own instrumentation lies to me"
+// 「[Fable 5.2] GitHub's answer on 2026-12-17, after it mailed that 100% was gone. The bar said」
+// 「[Fable 5.2] 1477/2000, 73%: 1377 Linux minutes and 100 macOS ones, each counted as one.」
+enum macosToo = `{"usageItems":[`
+    ~ `{"sku":"actions_linux","grossQuantity":1377.0,"grossAmount":8.262,"discountAmount":6.204,"netAmount":2.058,"pricePerUnit":0.006,"unitType":"minutes"},`
+    ~ `{"sku":"actions_macos","grossQuantity":100.0,"grossAmount":6.2,"discountAmount":5.952,"netAmount":0.248,"pricePerUnit":0.062,"unitType":"minutes"},`
+    ~ `{"sku":"actions_storage","grossQuantity":7.860405629,"grossAmount":0.002640952,"discountAmount":0.002640952,"netAmount":0.0,"pricePerUnit":0.00033602,"unitType":"gigabyte-hours"}]}`;
 
-// A month nothing ran in is zero minutes, which is an answer.
-static assert(usedMinutes(`{"usageItems":[]}`).ok);
-static assert(usedMinutes(`{"usageItems":[]}`).minutes == 0);
+unittest {
+    assert(usedMinutes(answered).ok);
+    assert(usedMinutes(answered).minutes == 2007);
+    assert(usedMinutes(answered).free == 2000, "GitHub charges, so it has said how much was free");
 
-// What is not the list is not zero minutes. GitHub's refusal is a body too,
-// and reading it as a quiet month would draw an all-clear nobody measured.
-static assert(!usedMinutes(`{"message":"Not Found","status":"404"}`).ok);
-static assert(!usedMinutes("").ok);
+    assert(usedMinutes(macosToo).minutes == 2410);
+    assert(usedMinutes(macosToo).free == 2026);
+
+    // 「[Fable 5.2] Nothing charged yet: GitHub has not said how much is free, and a residue is no charge.」
+    auto uncharged = usedMinutes(`{"usageItems":[{"grossAmount":6.0,"discountAmount":6.0,"netAmount":1.7e-15,"unitType":"minutes"}]}`);
+    assert(uncharged.minutes == 1000);
+    assert(uncharged.free == 0);
+
+    // 「[Fable 5.2] A month nothing ran in is zero minutes, which is an answer.」
+    assert(usedMinutes(`{"usageItems":[]}`).ok);
+    assert(usedMinutes(`{"usageItems":[]}`).minutes == 0);
+
+    // 「[Fable 5.2] What is not the list is not zero minutes. GitHub's refusal is a body too,」
+    // 「[Fable 5.2] and reading it as a quiet month would draw an all-clear nobody measured.」
+    assert(!usedMinutes(`{"message":"Not Found","status":"404"}`).ok);
+    assert(!usedMinutes("").ok);
+}
 
 // Asked again when the last asking is ten minutes old. The bands a person
 // watches for are two points wide, and two points of 2000 is forty minutes.
@@ -58,6 +72,7 @@ unittest {
     assert(due.n == 2, "the two orgs with a quota are due on first sight");
     assert(due.names[0] == "abcd-nl");
     assert(due.names[1] == "efgh");
+    assert(due.quotas[0] == 2000 && due.quotas[1] == 500);
     assert(dueOrgs(db, orgs[], 10_000).n == 0, "claimed, so nobody else is due this second");
     sqlite3_close(db);
 }
@@ -87,16 +102,18 @@ unittest {
     // Asked and not yet answered is not zero minutes.
     assert(column(db, "SELECT used FROM org_minutes WHERE org = 'abcd-nl'\0") == -1);
 
-    assert(recordReading(db, "abcd-nl", 1020, 10_601).ok);
+    assert(recordReading(db, "abcd-nl", 1020, 2000, 10_601).ok);
     assert(column(db, "SELECT used FROM org_minutes WHERE org = 'abcd-nl'\0") == 1020);
     assert(column(db, "SELECT quota FROM org_minutes WHERE org = 'abcd-nl'\0") == 2000);
     assert(column(db, "SELECT seen_at FROM org_minutes WHERE org = 'abcd-nl'\0") == 10_601);
 
-    // A quota the pbt changed is the quota from the next asking on.
+    // 「[Fable 5.2] The quota comes with the reading it belongs to; an asking alone moves neither.」
     assert(claimAsking(db, "abcd-nl", 3000, 20_000));
-    assert(column(db, "SELECT quota FROM org_minutes WHERE org = 'abcd-nl'\0") == 3000);
+    assert(column(db, "SELECT quota FROM org_minutes WHERE org = 'abcd-nl'\0") == 2000);
+    assert(recordReading(db, "abcd-nl", 2410, 2026, 20_001).ok);
+    assert(column(db, "SELECT quota FROM org_minutes WHERE org = 'abcd-nl'\0") == 2026);
 
-    auto nowhere = recordReading(db, "nobody", 5, 1);
+    auto nowhere = recordReading(db, "nobody", 5, 2000, 1);
     assert(!nowhere.ok, "a reading for an org never claimed lands nowhere");
     assert(nowhere.noRow, "and that is said as no row, not as a lock");
     sqlite3_close(db);
@@ -122,12 +139,12 @@ unittest {
     assert(sqlite3_open(path.ptr, &b) == SQLITE_OK);
 
     assert(sqlite3_exec(a, "BEGIN IMMEDIATE\0".ptr, null, null, null) == SQLITE_OK);
-    auto held = recordReading(b, "abcd-nl", 1020, 10_001);
+    auto held = recordReading(b, "abcd-nl", 1020, 2000, 10_001);
     assert(!held.ok);
     assert(held.rc == SQLITE_BUSY, "a lock that outlasted the wait is said to be a lock");
 
     assert(sqlite3_exec(a, "COMMIT\0".ptr, null, null, null) == SQLITE_OK);
-    auto free = recordReading(b, "abcd-nl", 1020, 10_001);
+    auto free = recordReading(b, "abcd-nl", 1020, 2000, 10_001);
     assert(free.ok);
 
     sqlite3_close(a);

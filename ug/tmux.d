@@ -49,7 +49,7 @@ size_t weekLabelInto(const(char)[] plan, char[] dest) {
     return o;
 }
 
-// `ccMAX 71%`, coloured inside the same bands. A window that has already
+// 「[Opus 5.5] `ccMAX 71%`, coloured inside the same bands. A window that has already」
 // reset says nothing about the one running now. The label names the window:
 // the account's week, or Fable's. How long until it resets is leftInto's, and
 // the row draws that once for both.
@@ -109,7 +109,7 @@ size_t leftInto(long resetsAt, long now, char[] dest) {
     return o;
 }
 
-// `<org> actions 51% 1020/2000`, coloured inside a band.
+// 「[Opus 5.5] `<org> actions 51% 1020/2000`, coloured inside a band.」
 size_t minutesInto(const(char)[] org, long used, long quota, char[] dest) {
     if (used < 0 || quota <= 0) return 0;
     // 「[Opus 5.5] Outside a band they are drawn in the row's own colour: they never disappear.」
