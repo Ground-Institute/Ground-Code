@@ -38,12 +38,12 @@ unittest {
     assert(uncharged.minutes == 1000);
     assert(uncharged.free == 0);
 
-    // A month nothing ran in is zero minutes, which is an answer.
+    // 「[Fable 5.2] A month nothing ran in is zero minutes, which is an answer.」
     assert(usedMinutes(`{"usageItems":[]}`).ok);
     assert(usedMinutes(`{"usageItems":[]}`).minutes == 0);
 
-    // What is not the list is not zero minutes. GitHub's refusal is a body too,
-    // and reading it as a quiet month would draw an all-clear nobody measured.
+    // 「[Fable 5.2] What is not the list is not zero minutes. GitHub's refusal is a body too,」
+    // 「[Fable 5.2] and reading it as a quiet month would draw an all-clear nobody measured.」
     assert(!usedMinutes(`{"message":"Not Found","status":"404"}`).ok);
     assert(!usedMinutes("").ok);
 }
