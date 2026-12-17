@@ -424,10 +424,10 @@ void cameFrom(const(char)[] sessionId, const(char)[] transcriptPath, ref ZBuf sa
         char[36] first, last;
         auto f = firstUuid(partOf(at.ptr(), buf, false));
         if (f.length != first.length) return;
-        first[] = f[];
+        foreach (i, c; f) first[i] = c;
         auto l = lastUuid(partOf(at.ptr(), buf, true));
         if (l.length != last.length) return;
-        last[] = l[];
+        foreach (i, c; l) last[i] = c;
 
         size_t slash = transcriptPath.length;
         while (slash > 0 && transcriptPath[slash - 1] != '/') slash--;
