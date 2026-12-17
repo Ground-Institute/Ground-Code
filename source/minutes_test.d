@@ -102,7 +102,7 @@ unittest {
     assert(column(db, "SELECT quota FROM org_minutes WHERE org = 'abcd-nl'\0") == 2000);
     assert(column(db, "SELECT seen_at FROM org_minutes WHERE org = 'abcd-nl'\0") == 10_601);
 
-    // The quota comes with the reading it belongs to; an asking alone moves neither.
+    // 「[Fable 5.2] The quota comes with the reading it belongs to; an asking alone moves neither.」
     assert(claimAsking(db, "abcd-nl", 3000, 20_000));
     assert(column(db, "SELECT quota FROM org_minutes WHERE org = 'abcd-nl'\0") == 2000);
     assert(recordReading(db, "abcd-nl", 2410, 2026, 20_001).ok);
