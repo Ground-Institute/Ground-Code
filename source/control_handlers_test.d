@@ -76,7 +76,7 @@ static assert(countAndChains("a & b") == 0);
 // quoting. A false positive here is a nudge, not a wrong-shape halt,
 // so it's tolerable until evidence justifies quote-aware parsing.
 
-// --- commandNamesPerson ---
+// 「[Opus 5.5] --- commandNamesPerson ---」
 // "A git or gh command is refused when its own text, or a file it commits,
 // carries a mail address, IP address, phone number, postal code or street.
 // Every other command runs exactly as written, with nothing rewritten."
@@ -102,18 +102,18 @@ bool clean(const(char)[] text) {
 }
 
 unittest {
-    // What a git or gh command carries is said, so the command is refused by it.
+    // 「[Opus 5.5] What a git or gh command carries is said, so the command is refused by it.」
     assert(says("gh pr create --body 'write to " ~ GMAIL ~ "'", "1 mail address"));
     assert(says("git commit -m 'office at " ~ POST ~ " Amsterdam'", "1 postal code"));
-    // A fixture is no person.
+    // 「[Opus 5.5] A fixture is no person.」
     assert(clean("gh pr create --body 'write to tim@example.com'"));
     assert(clean("git commit -m 'plain words'"));
 }
 
 unittest {
-    // The matcher hands a check the segment, not the hook's JSON; the
-    // command's whole text is the hook's (g_input). A body split over lines
-    // is one command and many segments.
+    // 「[Opus 5.5] The matcher hands a check the segment, not the hook's JSON; the」
+    // 「[Opus 5.5] command's whole text is the hook's (g_input). A body split over lines」
+    // 「[Opus 5.5] is one command and many segments.」
     import control_handlers : commandNamesPerson, g_input;
     g_input = `{"tool_name":"Bash","tool_input":{"command":"gh pr create --body 'line one\nwrite to ` ~ GMAIL ~ `'"}}`;
     auto v = commandNamesPerson("/tmp", "gh pr create --body 'line one");
