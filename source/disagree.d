@@ -78,8 +78,8 @@ bool disagrees(Json json, Decision ground) {
     }
 }
 
-// Every rule in the settings text that says other than ground's permissions say,
-// for a session in cwd, in mode.
+// 「[Opus 5.5] Every rule in the settings text that says other than ground's permissions say,」
+// 「[Opus 5.5] for a session in cwd, in mode.」
 void disagreementsIn(const(PermissionScope)[] scopes, const(char)[] text, const(char)[] cwd,
         const(char)[] mode, ref FoundIn found) {
     import permissionrequest : permissionFor;
