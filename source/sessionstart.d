@@ -422,6 +422,16 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 ctx.put(forked.slice());
                 any = true;
             }
+        } else {
+            // 「[Fable 5.2] Any other that starts here first may be a copy all the same (pdk fork).」
+            import lineage : cameFrom;
+            __gshared ZBuf copied;
+            cameFrom(sessionId, transcriptPath, copied);
+            if (copied.len > 0) {
+                if (any) ctx.put(" | ");
+                ctx.put(copied.slice());
+                any = true;
+            }
         }
         import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named, attestNamedNow;
         import nodeconfig : nodeHere;
