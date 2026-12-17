@@ -135,8 +135,8 @@ struct ParsedProject {
 struct ParsedOrg {
     string name;
     string github;
-    // The Actions minutes a month includes, in Linux minutes. GitHub says how many
-    // were free only once it charges, so until then the operator's word stands.
+    // 「[Fable 5.2] The Actions minutes a month includes, in Linux minutes. GitHub says how many」
+    // 「[Fable 5.2] were free only once it charges, so until then the operator's word stands.」
     // Zero is none stated, and nothing is measured against it.
     long actionsMinutes;
     ParsedSentry sentry;
