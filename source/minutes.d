@@ -1,6 +1,6 @@
 module minutes;
 
-// The Actions minutes an org has used this month, as GitHub charges them.
+// 「[Fable 5.2] The Actions minutes an org has used this month, as GitHub charges them.」
 // "my own instrumentation lies to me"
 // 「[Fable 5.2] A macOS minute was counted as one minute, and GitHub charges about ten for it.」
 // 「[Fable 5.2] 100% is where GitHub starts charging. Once it has, its answer says how much was」
@@ -87,7 +87,7 @@ private double amountAt(const(char)[] item, const(char)[] key) {
     return v;
 }
 
-// Every item counted in minutes, by what it was charged. Storage shares the list
+// 「[Fable 5.2] Every item counted in minutes, by what it was charged. Storage shares the list」
 // and is counted in gigabyte-hours. A body with no list is not zero minutes.
 Used usedMinutes(const(char)[] json) {
     auto list = find(json, `"usageItems"`);
