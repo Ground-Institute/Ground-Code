@@ -1297,8 +1297,8 @@ const(char)[] addedNamesPerson(const(char)[] patch, char[] saidInto) {
     return namedIn(added[0 .. n], fixtureMail(), saidInto);
 }
 
-// What in a text names a person (pii.d), said in a line into `saidInto`;
-// null when nothing does. A text larger than ground reads is said as that.
+// 「[Opus 5.5] What in a text names a person (pii.d), said in a line into `saidInto`;」
+// 「[Opus 5.5] null when nothing does. A text larger than ground reads is said as that.」
 const(char)[] namedIn(const(char)[] text, const(string)[] allowed, char[] saidInto) {
     import pii : scrub, said;
     __gshared char[1048576] out_ = 0;
@@ -1315,8 +1315,8 @@ const(char)[] namedIn(const(char)[] text, const(string)[] allowed, char[] saidIn
 // "A git or gh command is refused when its own text ... carries a mail
 // address, IP address, phone number, postal code or street."
 CheckResult commandNamesPerson(const(char)[] cwd, const(char)[] input) {
-    // The matcher hands a check its segment; the command's whole text, a body
-    // over many lines included, is the hook's.
+    // 「[Opus 5.5] The matcher hands a check its segment; the command's whole text, a body」
+    // 「[Opus 5.5] over many lines included, is the hook's.」
     import parse : extractCommand;
     auto command = extractCommand(g_input);
     if (command is null) command = input;
