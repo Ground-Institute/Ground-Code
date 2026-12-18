@@ -1274,7 +1274,7 @@ const(string)[] fixtureMail() {
     import controls : parsedOnce;
     foreach (ci; 0 .. parsedOnce.ctrlPoolLen) {
         auto c = &parsedOnce.ctrlPool[ci];
-        if (c.scrub) return c.allowed[0 .. c.allowedCount];
+        if (c.allowedCount > 0) return c.allowed[0 .. c.allowedCount];
     }
     return null;
 }
@@ -1354,16 +1354,51 @@ private CheckResult patchVerdict(const(char)[] patch, const(char)[] unreadable, 
     return CheckResult(true, cast(string) observed.slice());
 }
 
-// Whether what is staged adds a line that names a person.
+// 「[Opus 5.5] Whether what the commit carries adds a line that names a person. A command that」
+// 「[Opus 5.5] stages too, `git add X && git commit` or `git commit -a`, stages after this check」
+// 「[Opus 5.5] runs, so what it may stage, the working tree, is read with what is staged.」
 CheckResult stagedNamesPerson(const(char)[] cwd, const(char)[] input) {
     import libgit2 : Repo;
+    import parse : extractCommand;
     __gshared Repo g;
     __gshared char[1048576] patch = 0;
     if (!g.open(cwd)) return passes();
     scope (exit) g.close();
-    auto p = g.stagedPatch(patch[]);
+    auto command = extractCommand(g_input);
+    if (command is null) command = input;
+    auto p = stagesToo(command, input) ? g.stagingPatch(patch[]) : g.stagedPatch(patch[]);
     if (p !is null && g.overflowed) return patchVerdict(null, "larger than ground reads", "commit");
     return patchVerdict(p, g.why(), "commit");
+}
+
+// 「[Opus 5.5] Whether a command stages besides its commit: a `git add` or `git stage` anywhere in」
+// 「[Opus 5.5] it, or the commit's own -a, --all, or a short cluster holding a, such as -am.」
+bool stagesToo(const(char)[] command, const(char)[] commit) {
+    if (contains(command, " add ") || contains(command, " stage ")) return true;
+    size_t i = 0;
+    while (i < commit.length) {
+        while (i < commit.length && commit[i] == ' ') i++;
+        size_t start = i;
+        while (i < commit.length && commit[i] != ' ') i++;
+        auto word = commit[start .. i];
+        if (word == "--all") return true;
+        if (word.length >= 2 && word[0] == '-' && word[1] != '-')
+            foreach (c; word[1 .. $]) {
+                if (c == 'a') return true;
+                if (c == 'm' || c == 'F' || c == 'C' || c == 'c' || c == 't') break;
+            }
+    }
+    return false;
+}
+
+unittest {
+    assert(stagesToo("git add note.txt && git commit -m x", "git commit -m x"));
+    assert(stagesToo("git commit -am x", "git commit -am x"));
+    assert(stagesToo("git commit --all -m x", "git commit --all -m x"));
+    assert(stagesToo("git -C repo stage . && git commit -m x", "git commit -m x"));
+    assert(!stagesToo("git commit -m x", "git commit -m x"));
+    assert(!stagesToo("git commit -m all", "git commit -m all"));
+    assert(!stagesToo("git commit -C HEAD", "git commit -C HEAD"));
 }
 
 // Whether the commits a push would carry add a line that names a person:
