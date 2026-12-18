@@ -267,11 +267,15 @@ Derived deriveFrom(sqlite3* db, const(char)[] path, long from, const(char)[] ses
                    const(char)[] cwd) {
     import queued : queuedFrom;
     import policy : nestedFrom;
+    import skillload : skillsFrom;
     auto q = queuedFrom(db, path, from, session, cwd);
     if (!q.ok) return q;
     auto n = nestedFrom(db, path, from, session);
     if (!n.ok) return n;
     q.added += n.added;
+    auto l = skillsFrom(db, path, from, session);
+    if (!l.ok) return l;
+    q.added += l.added;
     return q;
 }
 

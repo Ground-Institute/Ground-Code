@@ -345,6 +345,24 @@ private void putContext(ref ZBuf contexts, ref const Touched t) {
     putPath(contexts, t.path());
 }
 
+// 「[Opus 5.5] The row's context for a file whose text is in hand, read out of a transcript after」
+// 「[Opus 5.5] the fact: its repository and commit, when that commit's file holds that text. The tree」
+// 「[Opus 5.5] can have moved on since, and then no commit is named.」
+void putHeld(ref ZBuf contexts, const(char)[] file, scope bool function(const(char)[] atHead, const(char)[] text) same,
+             const(char)[] text) {
+    import libgit2 : Repo;
+    __gshared Touched one;
+    __gshared Repo g;
+    __gshared char[262144] held;
+    if (!touched(file, one)) return;
+    size_t slash = file.length;
+    while (slash > 0 && file[slash - 1] != '/') slash--;
+    if (slash <= 1 || !g.open(file[0 .. slash - 1])) return;
+    scope (exit) g.close();
+    auto whole = g.atHead(one.path(), held[]);
+    if (whole !is null && same(whole, text)) putContext(contexts, one);
+}
+
 // Whether a path names a file that is there.
 private bool isFile(const(char)[] path) {
     import core.sys.posix.sys.stat : stat, stat_t, S_IFMT, S_IFREG;

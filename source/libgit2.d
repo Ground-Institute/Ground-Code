@@ -64,6 +64,9 @@ extern (C) {
     void git_index_free(git_index* index);
 
     int git_revparse_single(git_object** out_, git_repository* repo, const(char)* spec);
+    int git_object_type(const(git_object)* obj);
+    const(void)* git_blob_rawcontent(const(git_object)* blob);
+    ulong git_blob_rawsize(const(git_object)* blob);
     void git_object_free(git_object* object);
     int git_reference_name_to_id(git_oid* out_, git_repository* repo, const(char)* name);
 
@@ -1018,6 +1021,26 @@ struct Repo {
         while (rootBuf[rootLen] != 0) rootLen++;
         while (rootLen > 1 && rootBuf[rootLen - 1] == '/') rootLen--;
         return rootBuf[0 .. rootLen];
+    }
+
+    // 「[Opus 5.5] What `git show HEAD:<path>` prints. Null when HEAD holds no such file, or one larger」
+    // 「[Opus 5.5] than the caller's buffer.」
+    const(char)[] atHead(const(char)[] path, char[] into) return {
+        char[4096] spec = 0;
+        enum head = "HEAD:";
+        if (head.length + path.length >= spec.length) { refuse("the path is longer than ground holds"); return null; }
+        foreach (i, c; head) spec[i] = c;
+        foreach (i, c; path) spec[head.length + i] = c;
+        git_object* obj;
+        if (git_revparse_single(&obj, repo, &spec[0]) < 0) { say("HEAD holds no such file"); return null; }
+        scope (exit) git_object_free(obj);
+        enum GIT_OBJECT_BLOB = 3;
+        if (git_object_type(obj) != GIT_OBJECT_BLOB) { refuse("HEAD holds no file there"); return null; }
+        auto size = cast(size_t) git_blob_rawsize(obj);
+        if (size > into.length) { refuse("the file is larger than ground holds"); return null; }
+        auto from = cast(const(char)*) git_blob_rawcontent(obj);
+        foreach (i; 0 .. size) into[i] = from[i];
+        return into[0 .. size];
     }
 
     // What `git diff --cached --name-only` prints, one name a line: the index
