@@ -39,29 +39,5 @@ REFACTOR: Cohere with the rest of the codebase, finish the implementation fully.
 
 No step is skipped, and the order never changes.
 
-## AUTHORITY
-
-Lower number wins.
-
-1. ERROR AXIOM
-2. MY LITERAL WORDS IN SESSION
-3. RECORDED "" QUOTES
-4. OFFICIAL DOCS
-5. REPO SOURCE CODE
-6. REPO DOCS
-7. REPO SOURCE CODE COMMENTS LITERAL "" QUOTES
-
-NOT AUTHORITATIVE EVER: YOUR TRAINING DATA
-
-8. REPO SOURCE CODE COMMENTS; YOUR STUFF
-
-## ERROR AXIOM
-
-An **ERROR** is a first-class primitive. Error is data.
-A typed value that crosses every layer of the system unchanged.
-An `Error` is the entity any layer emits when something breaks intention.
-
-*The ERROR is never collapsed, dropped, swallowed, truncated or suppressed;
-it lands in front of the user, contextually at the exact point of interaction as it happens.*
 
 [ERROR.md](ERROR.md)
