@@ -805,8 +805,7 @@ unittest {
     }
 
     assert(count("SELECT COUNT(*) FROM outbox\0") == 1, "sentry is told");
-    // "errors should go to sentry as errors"
-    // 「[Opus 5.5] As an event carrying the Error whole, not a log at level error.」
+    // 「[Opus 5.5] Errors go to sentry as errors: an event carrying the Error whole, not a log at level error.」
     assert(count("SELECT COUNT(*) FROM outbox WHERE level = 'event'\0") == 1, "told as an event");
     assert(count("SELECT COUNT(*) FROM outbox WHERE item LIKE '%\"sacred_error\":{\"id\":\"ground-%'\0") == 1,
            "the Error whole, made by ground");

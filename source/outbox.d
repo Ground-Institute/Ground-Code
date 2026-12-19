@@ -201,6 +201,7 @@ unittest {
     assert(claimOutbox(db, "sess-p", 222, 0) == 1);
 
     // "errors should go to sentry as errors"
+    // book: outbox-claimedEvents
     // 「[Opus 5.5] An event is not a log: it is not batched with them, and each is handed out on」
     // 「[Opus 5.5] its own, as Sentry takes one event to an envelope.」
     {

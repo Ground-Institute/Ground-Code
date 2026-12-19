@@ -28,6 +28,12 @@ An ending says what became of the agent. One left running is the failure a perso
 ## sentry-stamped
 An item is closed where it is built and stamped where it is left: the funnel reopens it for the one attribute the builder could not know, the session's model, and closes it again. Stamping an open item is str.
 
+## sentry-nodeDsn
+The node takes errors at a DSN with a path. The last segment is the project and what is before it the mount, which the address keeps: Sentry's own rule.
+
+## outbox-claimedEvents
+An error is an event and not a log. It is left in the outbox as an event, is not batched with the logs, and goes in an envelope of its own, the Error whole in it.
+
 ## hooktiming-sqlite3_open
 One watcher claims; a second finds nothing left to claim. A duration each, and the phases that are not total or exit. A post that did not land hands the rows back; one that did keeps them.
 
