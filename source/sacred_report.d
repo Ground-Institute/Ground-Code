@@ -4,12 +4,15 @@ module sacred_report;
 
 @nogc nothrow:
 
-/// 「[Opus 5.5] A DSN, read: https://<key>@<host>/<project>. All three or it is not one.」
+/// 「[Opus 5.5] A DSN, read: https://<key>@<host>/<project>, or https://<key>@<host>/<mount>/<project>.」
+/// 「[Opus 5.5] Key, host and project, or it is not one.」
 struct Dsn
 {
 @nogc nothrow:
     private const(char)[] whole;
     private const(char)[] at;
+    /// 「[Opus 5.5] What is between the host and the project, its slash at the end; empty for none.」
+    private const(char)[] mount;
     private const(char)[] number;
 
     bool ok() const => number.length > 0;
@@ -23,8 +26,8 @@ struct Dsn
         if (!ok)
             return 0;
         size_t n;
-        return put(into, n, "https://") && put(into, n, at) && put(into, n, "/api/") && put(into, n, number)
-            && put(into, n, "/envelope/") ? n : 0;
+        return put(into, n, "https://") && put(into, n, at) && put(into, n, "/") && put(into, n, mount)
+            && put(into, n, "api/") && put(into, n, number) && put(into, n, "/envelope/") ? n : 0;
     }
 
     /// 「[Opus 5.5] The line that opens an envelope, its newline with it, as `url` writes the address.」
@@ -71,16 +74,22 @@ Dsn readDsn(const(char)[] dsn)
     if (slash == 0 || slash == after.length)
         return Dsn.init;
 
-    auto project = after[slash + 1 .. $];
-    while (project.length > 0 && project[$ - 1] == '/')
-        project = project[0 .. $ - 1];
+    auto path = after[slash + 1 .. $];
+    while (path.length > 0 && path[$ - 1] == '/')
+        path = path[0 .. $ - 1];
+    // 「[Opus 5.5] Sentry's rule: the last segment is the project, and what is before it the mount.」
+    size_t last = 0;
+    foreach (i, c; path)
+        if (c == '/')
+            last = i + 1;
+    auto project = path[last .. $];
     if (project.length == 0)
         return Dsn.init;
     foreach (c; project)
         if (c < '0' || c > '9')
             return Dsn.init;
 
-    return Dsn(dsn, after[0 .. slash], project);
+    return Dsn(dsn, after[0 .. slash], path[0 .. last], project);
 }
 
 private:
