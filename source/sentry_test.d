@@ -242,7 +242,7 @@ static assert(envelopeUrl(parts).text() == "https://o1.ingest.example/api/42/env
 
 static assert(!readDsn("").ok);
 // "Everything that sends to sentry needs to come under centralised management"
-// book: sentry-nodeDsn
+// 「[Opus 5.5] book: sentry-nodeDsn」
 // 「[Opus 5.5] The node's own DSN: the last segment the project, the rest the mount it posts under.」
 enum nodeDsn = "https://ground@node.example/ix/sentry/1";
 static assert(readDsn(nodeDsn).ok);
@@ -613,15 +613,15 @@ static assert(eventLevel("panic") == "fatal");
 static assert(eventLevel("info") == "info");
 static assert(eventLevel("error") == "error");
 
-// The funnel's tags go on before the tags close.
+// 「[Opus 5.5] The funnel's tags go on before the tags close.」
 enum stampedEvent = () { auto ev = shownEvent; ev.stamp("model", "m"); return ev; }();
 static assert(contains(stampedEvent.text(), `"surface":"sky.stream","model":"m"}}`));
 
-// An event too big for its buffer is no event: half of one is not JSON.
+// 「[Opus 5.5] An event too big for its buffer is no event: half of one is not JSON.」
 enum tooBig = eventOf!64(1000, "s", "id", "error", "t", "x", anError);
 static assert(tooBig.text() is null);
 
-// One event to an envelope, typed event, with its length.
+// 「[Opus 5.5] One event to an envelope, typed event, with its length.」
 enum shownEnvelope = eventEnvelope(sendDsn, shownEvent.text());
 static assert(contains(shownEnvelope.text(), "\n{\"type\":\"event\",\"length\":522}\n"));
 static assert(shownEvent.text().length == 522);
