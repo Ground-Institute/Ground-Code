@@ -217,8 +217,8 @@ private ref ErrorEvent errorEvent(const ref GroundError err, const(char)[] resul
     __gshared ErrorEvent ev;
     ev = ErrorEvent.init;
 
-    // A stderr tail, bounded so the event stays an event. The reason is in
-    // the last lines more often than the first.
+    // 「[Opus 5.5] A stderr tail, bounded so the event stays an event. The reason is in」
+    // 「[Opus 5.5] the last lines more often than the first.」
     auto tail = err.stderr.length > 600 ? err.stderr[$ - 600 .. $] : err.stderr;
 
     What what;
@@ -238,7 +238,7 @@ private ref ErrorEvent errorEvent(const ref GroundError err, const(char)[] resul
     return ev;
 }
 
-// Left in the store for the sky to post on its next pass.
+// 「[Opus 5.5] Left in the store for the sky to post on its next pass.」
 private void leaveForSentry(void* db, const ref GroundError err, const(char)[] result) {
     import db : sqlite3;
     import outbox : leave;
