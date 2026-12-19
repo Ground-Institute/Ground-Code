@@ -78,10 +78,15 @@ Dsn readDsn(const(char)[] dsn)
     while (path.length > 0 && path[$ - 1] == '/')
         path = path[0 .. $ - 1];
     // 「[Opus 5.5] Sentry's rule: the last segment is the project, and what is before it the mount.」
+    // 「[Opus 5.5] A query or a fragment is no path: the address would end before the api.」
     size_t last = 0;
     foreach (i, c; path)
+    {
+        if (c == '?' || c == '#')
+            return Dsn.init;
         if (c == '/')
             last = i + 1;
+    }
     auto project = path[last .. $];
     if (project.length == 0)
         return Dsn.init;
