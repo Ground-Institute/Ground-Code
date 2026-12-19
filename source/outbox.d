@@ -1,7 +1,7 @@
 module outbox;
 
-// What a hook has to say to sentry, left in the store as a finished log item,
-// or, for an error, as a finished event (level 'event').
+// 「[Opus 5.5] What a hook has to say to sentry, left in the store as a finished log item,」
+// 「[Opus 5.5] or, for an error, as a finished event (level 'event').」
 // A hook opens no socket: it writes the row and exits, and the watcher of its
 // session posts what is pending in one envelope per pass.
 
@@ -201,7 +201,7 @@ unittest {
     assert(claimOutbox(db, "sess-p", 222, 0) == 1);
 
     // "errors should go to sentry as errors"
-    // book: outbox-claimedEvents
+    // 「[Opus 5.5] book: outbox-claimedEvents」
     // 「[Opus 5.5] An event is not a log: it is not batched with them, and each is handed out on」
     // 「[Opus 5.5] its own, as Sentry takes one event to an envelope.」
     {
