@@ -12,7 +12,7 @@ module errored;
 // 「[Opus 5.5] is ground's own finding, the answer whole as its raw.」
 
 import sacred_error : Origin, SacredError;
-import sentry : ItemOf;
+import sentry : EventOf;
 
 enum BOOK_COMMAND = q"EOS
 # an Error a person was shown, told to Sentry whole: what was drawn, then the
@@ -33,10 +33,10 @@ enum HOP = "ground errored left it for Sentry";
 // 「[Opus 5.5] and exits 0.」
 enum TOLD = "left for Sentry\n\0";
 
-// 「[Opus 5.5] As much as one item holds: an Error with a page in its raw, whole. The batch」
-// 「[Opus 5.5] the courier posts holds 256 KiB (sentry.d, BATCH_CAP).」
-enum ITEM_BYTES = 192 * 1024;
-alias ErrorItem = ItemOf!ITEM_BYTES;
+// 「[Opus 5.5] As much as one event holds: an Error with a page in its raw, whole. The envelope」
+// 「[Opus 5.5] the courier posts it in holds 280 KB (sky.d, shipPass).」
+enum EVENT_BYTES = 192 * 1024;
+alias ErrorEvent = EventOf!EVENT_BYTES;
 
 // 「[Opus 5.5] The time an Error is made, as sacred-error says one: UTC, to the second.」
 size_t clock(char[] into) @nogc nothrow {
@@ -59,18 +59,19 @@ SacredError received(const(char)[] from, const(char)[] handed) {
     return pass(e, HOP);
 }
 
-// 「[Opus 5.5] One log item holding the Error: its title as the body, and its JSON whole.」
-// 「[Opus 5.5] `over` on the item says it did not fit.」
-ref ErrorItem itemOf(ref const SacredError e, const(char)[] json, const(char)[] sessionId) {
+// "errors should go to sentry as errors"
+// 「[Opus 5.5] One event for the Error: its title the message, its JSON whole in contexts as」
+// 「[Opus 5.5] sacred_error, as sacred-error's own report sends one. `over` says it did not fit.」
+ref ErrorEvent eventOf(ref const SacredError e, const(char)[] json, const(char)[] sessionId) {
     import core.stdc.time : time;
-    import sentry : openItemOf;
-    __gshared ErrorItem it;
-    it = openItemOf!ITEM_BYTES(cast(long) time(null), sessionId, "error", e.title);
-    it.str("origin", e.source);
-    it.str("error_id", e.id);
-    it.str("error", json);
-    it.close();
-    return it;
+    import sacred_error : label;
+    static import sentry;
+    __gshared ErrorEvent ev;
+    ev = sentry.eventOf!EVENT_BYTES(cast(long) time(null), sessionId, e.id, label(e.severity),
+                                    e.title, e.context.surface, json);
+    ev.stamp("region", e.context.region);
+    ev.stamp("source", e.source);
+    return ev;
 }
 
 // 「[Opus 5.5] ground errored <from where> <what was handed>: 0 once the Error is left for」
@@ -98,9 +99,9 @@ int handleErrored(int argc, const(char)** argv) {
         return 1;
     }
     scope (exit) free(json.ptr);
-    auto it = &itemOf(e, json, session);
-    if (it.text().length == 0) {
-        fputs("ground errored: the Error is larger than one item holds, so it was not left for Sentry\n", stderr);
+    auto ev = &eventOf(e, json, session);
+    if (ev.text().length == 0) {
+        fputs("ground errored: the Error is larger than one event holds, so it was not left for Sentry\n", stderr);
         return 1;
     }
     auto db = openDb();
@@ -109,7 +110,7 @@ int handleErrored(int argc, const(char)** argv) {
         return 1;
     }
     scope (exit) sqlite3_close(db);
-    if (!leave(cast(sqlite3*) db, session, "error", *it, nowSeconds())) {
+    if (!leave(cast(sqlite3*) db, session, "event", *ev, nowSeconds())) {
         fputs("ground errored: the outbox refused the Error, so it was not left for Sentry\n", stderr);
         return 1;
     }

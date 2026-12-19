@@ -241,6 +241,12 @@ static assert(parts.project == "42");
 static assert(envelopeUrl(parts).text() == "https://o1.ingest.example/api/42/envelope/");
 
 static assert(!readDsn("").ok);
+// "Everything that sends to sentry needs to come under centralised management"
+// book: sentry-nodeDsn
+// 「[Opus 5.5] The node's own DSN: the last segment the project, the rest the mount it posts under.」
+enum nodeDsn = "https://ground@node.example/ix/sentry/1";
+static assert(readDsn(nodeDsn).ok);
+static assert(envelopeUrl(readDsn(nodeDsn)).text() == "https://node.example/ix/sentry/api/1/envelope/");
 static assert(!readDsn("o1.ingest.example/42").ok, "no scheme");
 static assert(!readDsn("https://o1.ingest.example/42").ok, "no key");
 static assert(!readDsn("https://key123" ~ "\x40" ~ "o1.ingest.example/").ok, "no project");
@@ -583,3 +589,42 @@ static assert(contains(stampedOpen.text(), `"attributes":{"model":{"value":"m","
 // A stamp with nothing to say leaves the item as it was.
 enum unstamped = () { auto it = openItem(1000, "s", "warn", "x"); it.close(); it.stamp("model", ""); return it; }();
 static assert(unstamped.text() == plainItem.text());
+
+// "errors should go to sentry as errors"
+// 「[Opus 5.5] An Error is an event: its title the message, the Error whole in contexts as」
+// 「[Opus 5.5] sacred_error, as sacred-error's own report sends one. The node keeps events alone.」
+import sentry : eventOf, eventInto, eventLevel, eventEnvelope;
+
+enum anError = `{"id":"ground-2026-12-19T15:00:00Z-1","severity":"error","context":{"surface":"sky.stream"},"title":"the stream stopped","at":"2026-12-19T15:00:00Z","source":"ground"}`;
+enum shownEvent = eventOf!4096(1000, "sess-1", "ground-2026-12-19T15:00:00Z-1", "error",
+                               "the stream \"stopped\"", "sky.stream", anError);
+static assert(shownEvent.text().length > 0);
+static assert(contains(shownEvent.text(), `"event_id":"` ~ traceId("ground-2026-12-19T15:00:00Z-1").text() ~ `"`),
+              "one Error is one event, wherever it is sent from");
+static assert(contains(shownEvent.text(), `"level":"error"`));
+static assert(contains(shownEvent.text(), `"message":{"formatted":"the stream \"stopped\""}`));
+static assert(contains(shownEvent.text(), `"sacred_error":` ~ anError ~ `}`), "the Error whole");
+static assert(contains(shownEvent.text(), `"trace_id":"` ~ traceId("sess-1").text() ~ `"`));
+static assert(contains(shownEvent.text(), `"tags":{"error_id":"ground-2026-12-19T15:00:00Z-1","surface":"sky.stream"}}`));
+static assert(!contains(shownEvent.text(), `"type":"log"`));
+
+static assert(eventLevel("warn") == "warning");
+static assert(eventLevel("panic") == "fatal");
+static assert(eventLevel("info") == "info");
+static assert(eventLevel("error") == "error");
+
+// The funnel's tags go on before the tags close.
+enum stampedEvent = () { auto ev = shownEvent; ev.stamp("model", "m"); return ev; }();
+static assert(contains(stampedEvent.text(), `"surface":"sky.stream","model":"m"}}`));
+
+// An event too big for its buffer is no event: half of one is not JSON.
+enum tooBig = eventOf!64(1000, "s", "id", "error", "t", "x", anError);
+static assert(tooBig.text() is null);
+
+// One event to an envelope, typed event, with its length.
+enum shownEnvelope = eventEnvelope(sendDsn, shownEvent.text());
+static assert(contains(shownEnvelope.text(), "\n{\"type\":\"event\",\"length\":522}\n"));
+static assert(shownEvent.text().length == 522);
+static assert(contains(shownEnvelope.text(), "\n" ~ shownEvent.text() ~ "\n"));
+static assert(() { char[8] small = 0; return eventInto(sendDsn, shownEvent.text(), small[]); }() == 0);
+static assert(() { char[8192] b = 0; return eventInto(sendDsn, "", b[]); }() == 0);

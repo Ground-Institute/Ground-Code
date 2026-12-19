@@ -53,7 +53,9 @@ unittest {
     e.release();
 }
 
-// 「[Opus 5.5] The Error crosses to Sentry whole: an item holds its JSON, a page in its raw and all.」
+// "errors should go to sentry as errors"
+// 「[Opus 5.5] The Error crosses to Sentry whole, as an event: its title the message, its JSON in」
+// 「[Opus 5.5] contexts as sacred_error, a page in its raw and all.」
 unittest {
     import core.stdc.stdlib : free, malloc;
     enum big = 70_000;
@@ -69,8 +71,14 @@ unittest {
     auto made = ag.make(what);
     auto j = made.json();
     assert(j.length > big);
-    auto it = itemOf(made, j, "sid-1");
-    assert(it.text().length > j.length, "the Error did not fit its item whole");
+    import scan : contains;
+    auto ev = &eventOf(made, j, "sid-1");
+    assert(ev.text().length > j.length, "the Error did not fit its event whole");
+    assert(contains(ev.text(), `"message":{"formatted":"a press was not done"}`));
+    assert(contains(ev.text(), `"level":"error"`));
+    assert(contains(ev.text(), `"surface":"ag"`));
+    assert(contains(ev.text(), `"error_id":"`));
+    assert(contains(ev.text(), `"sacred_error":{"id":"`), "the Error whole, in contexts");
     free(j.ptr);
     made.release();
     free(raw.ptr);
