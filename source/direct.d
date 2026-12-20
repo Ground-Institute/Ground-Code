@@ -657,6 +657,12 @@ const(char)[] directNodeOf(const(char)[] content) {
     return http ? t : "";
 }
 
+// 「[Opus 5.5] Whether a node is kept that this ground's skies send to directly.」
+bool directNodeKept() {
+    __gshared char[512] buf = 0;
+    return directNodeOf(readSmall("direct-node", buf[])).length > 0;
+}
+
 // When a node that was slow or away may be sent to again, kept as direct-rest.
 long restOf(const(char)[] content) {
     long v = 0;
