@@ -88,11 +88,12 @@ Removals removedQuotes(const(char)[] patch) {
 }
 
 // Whether this commit's removals were attested already: a PostToolUse can be heard twice.
+enum REMOVED_SQL = "SELECT 1 FROM attestations WHERE json_extract(predicates, '$[0]') = '" ~ QUOTE_REMOVED ~ "' "
+    ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
 private bool attestedAlready(sqlite3* db, const(char)[] sha) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_stmt, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
-    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"" ~ QUOTE_REMOVED ~ "\"]' "
-        ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
+    alias sql = REMOVED_SQL;
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     sqlite3_bind_text(stmt, 1, sha.ptr, cast(int) sha.length, SQLITE_TRANSIENT);
