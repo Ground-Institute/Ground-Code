@@ -23,7 +23,7 @@ private size_t lengthOf(const(char)* s) {
     return n;
 }
 
-/// The sand at path, opened. False when it did not open, and why says what the one asked said.
+/// 「[Fable 5.2] The sand at path, opened. False when it did not open, and why says what the one asked said.」
 bool openLib(const(char)* path, ref SandLib lib, ref ZBuf why) {
     version (StaticEngine) return openElf(path, lib.held, why);
     else {
@@ -36,7 +36,7 @@ bool openLib(const(char)* path, ref SandLib lib, ref ZBuf why) {
     }
 }
 
-/// What the sand holds by name, or null, and then why says what the one asked said.
+/// 「[Fable 5.2] What the sand holds by name, or null, and then why says what the one asked said.」
 void* symLib(ref SandLib lib, const(char)* name, ref ZBuf why) {
     version (StaticEngine) {
         auto at = symElf(lib.held, name[0 .. lengthOf(name)]);
