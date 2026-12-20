@@ -33,7 +33,7 @@ private size_t lengthOf(const(char)* s) {
 // 「[Fable 5.2] The node the sand at path hands over. Null when nothing is at the path, and when」
 // 「[Fable 5.2] what is there hands none over: then noted says why.」
 private const(ParsedQntx)* nodeOfSand(const(char)* path, ref ZBuf noted) {
-    import core.sys.posix.dlfcn : dlopen, dlsym, dlerror, RTLD_NOW, RTLD_LOCAL;
+    import sand.lib : SandLib, openLib, symLib;
     import core.sys.posix.unistd : access, F_OK;
     if (access(path, F_OK) != 0) return null;
     void about() {
@@ -42,18 +42,19 @@ private const(ParsedQntx)* nodeOfSand(const(char)* path, ref ZBuf noted) {
         noted.put(": ");
     }
     // The library stays open for the life of the process: its node is read until exit.
-    auto lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-    if (lib is null) {
+    __gshared SandLib lib;
+    __gshared ZBuf said;
+    said.reset();
+    if (!openLib(path, lib, said)) {
         about();
         noted.put("the sand did not load: ");
-        auto e = dlerror();
-        if (e !is null) noted.put(e[0 .. lengthOf(e)]);
+        noted.put(said.slice());
         return null;
     }
     alias AbiFn = extern (C) ulong function();
     alias NodeFn = extern (C) const(ParsedQntx)* function();
-    auto abi = cast(AbiFn) dlsym(lib, "ground_sand_node_abi");
-    auto fn = cast(NodeFn) dlsym(lib, "ground_sand_node");
+    auto abi = cast(AbiFn) symLib(lib, "ground_sand_node_abi", said);
+    auto fn = cast(NodeFn) symLib(lib, "ground_sand_node", said);
     if (abi is null || fn is null) {
         about();
         noted.put("the sand hands over no node: it was built by a ground from before a sand did");
