@@ -16,7 +16,7 @@ private void put32(ubyte[] b, size_t at, uint v) { foreach (i; 0 .. 4) b[at + i]
 private void put64(ubyte[] b, size_t at, ulong v) { foreach (i; 0 .. 8) b[at + i] = cast(ubyte)(v >> (8 * i)); }
 private ulong get64(const(ubyte)[] b, size_t at) { ulong v; foreach (i; 0 .. 8) v |= cast(ulong) b[at + i] << (8 * i); return v; }
 
-// Where each part of the written sand is. One segment holds all of it, at the address its offset is.
+// 「[Fable 5.2] Where each part of the written sand is. One segment holds all of it, at the address its offset is.」
 private enum : size_t {
     PHDRS = 64, DYNSYM = 0x100, DYNSTR = 0x180, HASH = 0x1c0, RELA = 0x200, DYNAMIC = 0x280,
     SLOT_RELATIVE = 0x380, SLOT_WEAK = 0x388, SLOT_OWN = 0x390, HANDS_OVER = 0x3a0, SIZE = 0x400,
@@ -30,8 +30,8 @@ private struct Written {
     bool tls;
 }
 
-// A sand of one segment: ground_sand at HANDS_OVER, a slot that points into the sand itself, a slot
-// for a symbol it asks for and does not hold, and a slot for its own ground_sand.
+// 「[Fable 5.2] A sand of one segment: ground_sand at HANDS_OVER, a slot that points into the sand itself, a slot」
+// 「[Fable 5.2] for a symbol it asks for and does not hold, and a slot for its own ground_sand.」
 private void write(ubyte[] b, Written w) {
     b[] = 0;
     b[0 .. 4] = [0x7f, 'E', 'L', 'F'];
@@ -86,8 +86,8 @@ private bool held(ref Written w, ref ubyte[SIZE] image, ref ElfPlan p, ref ZBuf 
     return planElf(file[], w.machine, p, why) && layElf(file[], p, image[], why) && relocateElf(image[], bias, p, why);
 }
 
-// A sand read by the engine is where it was put: what points into the sand points there, what it asks
-// for and may go without is nothing, and ground_sand is found by its name.
+// 「[Fable 5.2] A sand read by the engine is where it was put: what points into the sand points there, what it asks」
+// 「[Fable 5.2] for and may go without is nothing, and ground_sand is found by its name.」
 unittest {
     Written w;
     ubyte[SIZE] image;
@@ -104,7 +104,7 @@ unittest {
     assert(symbolElf(image[], p, "asked") == -1, "a name it only asks for is not one it holds");
 }
 
-// The same sand for the other machine ground is released for.
+// 「[Fable 5.2] The same sand for the other machine ground is released for.」
 unittest {
     Written w;
     w.machine = EM_AARCH64;
@@ -126,7 +126,7 @@ private bool says(ref ZBuf why, const(char)[] words) {
     return false;
 }
 
-// A sand built for another machine is refused, and says for which.
+// 「[Fable 5.2] A sand built for another machine is refused, and says for which.」
 unittest {
     ubyte[SIZE] file;
     Written w;
@@ -137,7 +137,7 @@ unittest {
     assert(says(why, "machine 62") && says(why, "183"), why.slice());
 }
 
-// What is no sand at all says so: a file of another kind, and one cut short.
+// 「[Fable 5.2] What is no sand at all says so: a file of another kind, and one cut short.」
 unittest {
     ubyte[SIZE] file;
     Written w;
@@ -154,7 +154,7 @@ unittest {
 }
 
 // "A sand imports no symbol and links against nothing" (QNTX ADR-050). One that asks for a symbol it
-// cannot go without is refused by the symbol's name: nothing here could give it.
+// 「[Fable 5.2] cannot go without is refused by the symbol's name: nothing here could give it.」
 unittest {
     Written w;
     w.askedBind = 1;   // STB_GLOBAL
@@ -166,7 +166,7 @@ unittest {
     assert(says(why, "links against nothing"), why.slice());
 }
 
-// A sand with storage of its own for every thread is refused: the engine sets none up.
+// 「[Fable 5.2] A sand with storage of its own for every thread is refused: the engine sets none up.」
 unittest {
     Written w;
     w.tls = true;
@@ -177,7 +177,7 @@ unittest {
     assert(says(why, "thread"), why.slice());
 }
 
-// A relocation of a kind the engine does not know is refused by its number, never skipped.
+// 「[Fable 5.2] A relocation of a kind the engine does not know is refused by its number, never skipped.」
 unittest {
     Written w;
     w.globDat = 37;    // R_X86_64_IRELATIVE: asks for code to be run to find the address
@@ -188,7 +188,7 @@ unittest {
     assert(says(why, "relocation of kind 37"), why.slice());
 }
 
-// A relocation that names a place outside the sand is refused, and nothing outside is written.
+// 「[Fable 5.2] A relocation that names a place outside the sand is refused, and nothing outside is written.」
 unittest {
     ubyte[SIZE] file;
     Written w;
@@ -202,8 +202,8 @@ unittest {
     assert(says(why, "outside"), why.slice());
 }
 
-// make sand's library, read by the engine itself, hands over what the loader's hands over: the same
-// engine layout, as many rituals by the same names, as many controls, and the same node.
+// 「[Fable 5.2] make sand's library, read by the engine itself, hands over what the loader's hands over: the same」
+// 「[Fable 5.2] engine layout, as many rituals by the same names, as many controls, and the same node.」
 version (linux) unittest {
     import sand.elf : ElfHeld, openElf, symElf;
     import sand.view : Sand, SAND_ABI;
