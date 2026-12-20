@@ -34,7 +34,7 @@ private struct Written {
 // 「[Fable 5.2] for a symbol it asks for and does not hold, and a slot for its own ground_sand.」
 private void write(ubyte[] b, Written w) {
     b[] = 0;
-    b[0 .. 4] = [0x7f, 'E', 'L', 'F'];
+    b[0] = 0x7f; b[1] = 'E'; b[2] = 'L'; b[3] = 'F';
     b[4] = 2; b[5] = 1; b[6] = 1;        // 64-bit, little-endian, version 1
     put16(b, 16, 3);                     // ET_DYN
     put16(b, 18, w.machine);

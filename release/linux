@@ -125,12 +125,14 @@ done
 # "ritual needs to work for us always"
 # 「[Fable 5.2] An engine that cannot hold a sand is no release either: the one mycelia put on q held」
 # 「[Fable 5.2] the floor alone, and no ritual of its Node Agent's (2026-12-19 to 12-20). The engine built」
-# 「[Fable 5.2] here is given make sand's sand, and then a file that is no sand, which it must refuse.」
-make sand
-printf '%s\n' "$tag" > .version
-said=$(GROUND_SAND="$src/build/libground_sand.so" "$src/$out/ground" ritual no-such-ritual 2>&1 || true)
+# 「[Fable 5.2] here is given a sand built here, and then a file that is no sand, which it must refuse.」
+# 「[Fable 5.2] As the Makefile's sand compiles it: make itself goes through nix, which Alpine has none of.」
+ldc2 -betterC --lowmem -O -release -shared -fvisibility=hidden --function-sections --data-sections \
+  -relocation-model=pic -L--gc-sections -L-zdefs -J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view \
+  $obj -of="$work/libground_sand.so" bin/sand.d
+said=$(GROUND_SAND="$work/libground_sand.so" "$src/$out/ground" ritual no-such-ritual 2>&1 || true)
 case "$said" in
-  *"the sand"*) echo "the engine did not hold make sand's sand: $said" >&2; exit 1 ;;
+  *"the sand"*) echo "the engine did not hold the sand built beside it: $said" >&2; exit 1 ;;
 esac
 said=$(GROUND_SAND=/etc/hostname "$src/$out/ground" ritual no-such-ritual 2>&1 || true)
 case "$said" in
