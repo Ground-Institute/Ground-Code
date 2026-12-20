@@ -108,6 +108,7 @@ private enum TIME_IN = 256 * 1024;
 private bool addFile(ref Behind b, const(char)* path, size_t length, ref Record sent) {
     import core.stdc.stdio : fopen, fread, fclose, fseek, SEEK_SET;
     import core.sys.posix.sys.stat : stat, stat_t;
+    import lineage : mtimeOf;
     stat_t st;
     if (stat(path, &st) != 0) return false;
     auto from = sent.offsetOf(path[0 .. length]);
@@ -119,7 +120,7 @@ private bool addFile(ref Behind b, const(char)* path, size_t length, ref Record 
     auto n = fread(head.ptr, 1, head.length, f);
     fclose(f);
     auto when = firstTime(head[0 .. n]);
-    if (when == 0) when = st.st_mtime;
+    if (when == 0) when = mtimeOf(path);
     b.files++;
     b.bytes += st.st_size - from;
     if (b.oldest == 0 || when < b.oldest) b.oldest = when;
