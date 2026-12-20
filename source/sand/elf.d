@@ -27,8 +27,8 @@ struct ElfSeg {
     uint flags;   // 1 runs, 2 is written, 4 is read
 }
 
-// What a sand's headers say of it, and after relocateElf where its names are. Every address but lo
-// is counted from lo, as a place in the image.
+// 「[Fable 5.2] What a sand's headers say of it, and after relocateElf where its names are. Every address but lo」
+// 「[Fable 5.2] is counted from lo, as a place in the image.」
 struct ElfPlan {
     ElfSeg[MAX_SEGS] segs;
     size_t nsegs;
@@ -53,13 +53,13 @@ private ulong rd64(const(ubyte)[] b, ulong at) {
 }
 private void wr64(ubyte[] b, ulong at, ulong v) { foreach (i; 0 .. 8) b[at + i] = cast(ubyte)(v >> (8 * i)); }
 
-// Whether n bytes at `at` are within len, said without the sum running over.
+// 「[Fable 5.2] Whether n bytes at `at` are within len, said without the sum running over.」
 private bool within(ulong len, ulong at, ulong n) { return at <= len && n <= len - at; }
 
 private bool no(ref ZBuf why, const(char)[] words) { why.put(words); return false; }
 
-/// What the headers of file say of a sand for machine. False, and why says it, when file is no sand
-/// this engine reads.
+/// 「[Fable 5.2] What the headers of file say of a sand for machine. False, and why says it, when file is no sand」
+/// 「[Fable 5.2] this engine reads.」
 bool planElf(const(ubyte)[] file, ushort machine, ref ElfPlan p, ref ZBuf why) {
     p = ElfPlan.init;
     if (file.length < 64) {
@@ -126,10 +126,10 @@ bool planElf(const(ubyte)[] file, ushort machine, ref ElfPlan p, ref ZBuf why) {
     return true;
 }
 
-/// The segments of file, put in image as the plan places them; what no segment covers is zero.
+/// 「[Fable 5.2] The segments of file, put in image as the plan places them; what no segment covers is zero.」
 bool layElf(const(ubyte)[] file, ref const ElfPlan p, ubyte[] image, ref ZBuf why) {
     if (image.length < p.end) return no(why, "the room made for it is smaller than it is");
-    // memset and memcpy, not a slice assigned: that asks druntime for its copy, which the engine does not link.
+    // 「[Fable 5.2] memset and memcpy, not a slice assigned: that asks druntime for its copy, which the engine does not link.」
     import core.stdc.string : memcpy, memset;
     memset(image.ptr, 0, cast(size_t) p.end);
     foreach (ref s; p.segs[0 .. p.nsegs])
@@ -144,8 +144,8 @@ private Kinds kindsOf(ushort machine) {
     return Kinds(8, 6, 7, 1);
 }
 
-// How many symbols the table holds, as the GNU hash beside it tells: the highest a bucket starts at,
-// and on from there to the end of its chain.
+// 「[Fable 5.2] How many symbols the table holds, as the GNU hash beside it tells: the highest a bucket starts at,」
+// 「[Fable 5.2] and on from there to the end of its chain.」
 private bool countByGnuHash(const(ubyte)[] image, ulong end, ulong g, ref ulong n) {
     if (!within(end, g, 16)) return false;
     ulong nbuckets = rd32(image, g), symoffset = rd32(image, g + 4), bloom = rd32(image, g + 8);
@@ -165,8 +165,8 @@ private bool countByGnuHash(const(ubyte)[] image, ulong end, ulong g, ref ulong 
     }
 }
 
-/// What in image points into the sand is pointed at where the sand is: bias is the address its
-/// address 0 stands at. After it the plan says where the names are, for symbolElf.
+/// 「[Fable 5.2] What in image points into the sand is pointed at where the sand is: bias is the address its」
+/// 「[Fable 5.2] address 0 stands at. After it the plan says where the names are, for symbolElf.」
 bool relocateElf(ubyte[] image, ulong bias, ref ElfPlan p, ref ZBuf why) {
     auto end = p.end;
     ulong symtab, strtab, strsz, rela, relasz, jmprel, pltrelsz, relr, relrsz, hash, gnuHash;
@@ -192,7 +192,7 @@ bool relocateElf(ubyte[] image, ulong bias, ref ElfPlan p, ref ZBuf why) {
             default: break;
         }
     }
-    // Every address the dynamic section gives is one in the sand: counted from lo, and within it.
+    // 「[Fable 5.2] Every address the dynamic section gives is one in the sand: counted from lo, and within it.」
     bool placed(ref ulong at, ulong n) {
         if (at < p.lo) return false;
         at -= p.lo;
@@ -239,7 +239,7 @@ bool relocateElf(ubyte[] image, ulong bias, ref ElfPlan p, ref ZBuf why) {
             ulong value;
             if (rd16(image, s + 6) != 0) value = bias + rd64(image, s + 8);
             else if ((image[cast(size_t)(s + 4)] >> 4) != 2) {
-                // Not held and not one it may go without: nothing here could give it.
+                // 「[Fable 5.2] Not held and not one it may go without: nothing here could give it.」
                 why.put("it asks for ");
                 auto name = cast(ulong) rd32(image, s);
                 while (name < strsz && image[cast(size_t)(strtab + name)] != 0)
@@ -253,7 +253,7 @@ bool relocateElf(ubyte[] image, ulong bias, ref ElfPlan p, ref ZBuf why) {
     if (hasRela && !apply(rela, relasz)) return false;
     if (hasJmp && !apply(jmprel, pltrelsz)) return false;
 
-    // Relative relocations packed: an address, then maps of which of the 63 words after it are too.
+    // 「[Fable 5.2] Relative relocations packed: an address, then maps of which of the 63 words after it are too.」
     if (hasRelr) {
         if (!placed(relr, relrsz)) return no(why, "its packed relocations are outside its segments");
         ulong where = 0;
@@ -277,7 +277,7 @@ bool relocateElf(ubyte[] image, ulong bias, ref ElfPlan p, ref ZBuf why) {
     return true;
 }
 
-/// Where in image the symbol the sand holds by name is, or -1 when it holds none by it.
+/// 「[Fable 5.2] Where in image the symbol the sand holds by name is, or -1 when it holds none by it.」
 long symbolElf(const(ubyte)[] image, ref const ElfPlan p, const(char)[] name) {
     foreach (i; 1 .. p.nsyms) {
         auto s = p.symtab + i * 24;
@@ -297,7 +297,7 @@ long symbolElf(const(ubyte)[] image, ref const ElfPlan p, const(char)[] name) {
 }
 
 version (linux) {
-    /// A sand the engine read: where it was put, and where its names are.
+    /// 「[Fable 5.2] A sand the engine read: where it was put, and where its names are.」
     struct ElfHeld {
         ubyte* image;
         size_t span;
@@ -314,8 +314,8 @@ version (linux) {
         why.put(s[0 .. n]);
     }
 
-    /// The sand at path, read into memory of its own and left as its segments ask: what runs may
-    /// run, what is only read is only read. It stays for the life of the process.
+    /// 「[Fable 5.2] The sand at path, read into memory of its own and left as its segments ask: what runs may」
+    /// 「[Fable 5.2] run, what is only read is only read. It stays for the life of the process.」
     bool openElf(const(char)* path, ref ElfHeld h, ref ZBuf why) {
         import core.sys.posix.fcntl : open, O_RDONLY;
         import core.sys.posix.unistd : close, sysconf, _SC_PAGESIZE;
@@ -343,7 +343,7 @@ version (linux) {
             && relocateElf(h.image[0 .. h.span], cast(ulong) h.image - h.plan.lo, h.plan, why);
         if (!laid) { munmap(h.image, h.span); h.image = null; return false; }
 
-        // Each page as the segments on it ask, a run of pages that ask the same at a time.
+        // 「[Fable 5.2] Each page as the segments on it ask, a run of pages that ask the same at a time.」
         int asked(size_t at) {
             int prot = PROT_NONE;
             foreach (ref s; h.plan.segs[0 .. h.plan.nsegs]) {
@@ -371,7 +371,7 @@ version (linux) {
         return true;
     }
 
-    /// The address of the symbol the sand holds by name, or null.
+    /// 「[Fable 5.2] The address of the symbol the sand holds by name, or null.」
     void* symElf(ref ElfHeld h, const(char)[] name) {
         auto at = symbolElf(h.image[0 .. h.span], h.plan, name);
         return at < 0 ? null : h.image + at;
