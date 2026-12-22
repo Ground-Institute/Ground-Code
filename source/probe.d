@@ -244,11 +244,14 @@ void probeDetached(const(char)[] sha, const(char)[] tree, const(char)[] sessionI
 }
 
 // 「[Opus 5.5] Whether this commit was attested as committed already: a PostToolUse can be heard twice.」
+// 「[Opus 5.5] Asked as the index on predicates is written: `predicates = ...` read the whole」
+// 「[Opus 5.5] store at every commit, over 46 s on l on 2026-12-20, and by the index 0.6 s.」
+enum COMMITTED_SQL = "SELECT 1 FROM attestations WHERE json_extract(predicates, '$[0]') = '" ~ COMMITTED ~ "' "
+    ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
 private bool committedAlready(sqlite3* db, const(char)[] sha) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_stmt, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
-    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"" ~ COMMITTED ~ "\"]' "
-        ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
+    alias sql = COMMITTED_SQL;
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     sqlite3_bind_text(stmt, 1, sha.ptr, cast(int) sha.length, SQLITE_TRANSIENT);
@@ -304,11 +307,12 @@ void attestCommitted(const(char)[] sha, const(char)[] tree, const(char)[] sessio
 }
 
 // Whether this commit's prose was scored already: a PostToolUse can be heard twice.
+enum PROBED_SQL = "SELECT 1 FROM attestations WHERE json_extract(predicates, '$[0]') = '" ~ PREDICATE ~ "' "
+    ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
 private bool probedAlready(sqlite3* db, const(char)[] sha) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_stmt, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
-    enum sql = "SELECT 1 FROM attestations WHERE predicates = '[\"" ~ PREDICATE ~ "\"]' "
-        ~ "AND json_extract(attributes, '$.commit') = ?1 LIMIT 1\0";
+    alias sql = PROBED_SQL;
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     sqlite3_bind_text(stmt, 1, sha.ptr, cast(int) sha.length, SQLITE_TRANSIENT);

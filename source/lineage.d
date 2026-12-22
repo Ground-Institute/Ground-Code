@@ -177,7 +177,7 @@ private bool exists(const(char)* path) {
     return stat(path, &st) == 0;
 }
 
-private long mtimeOf(const(char)* path) {
+long mtimeOf(const(char)* path) {
     import core.sys.posix.sys.stat : stat, stat_t;
     stat_t st;
     if (stat(path, &st) != 0) return -1;
