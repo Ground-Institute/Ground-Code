@@ -1160,9 +1160,15 @@ private void lifecycleNote(sqlite3* db, const(char)[] sessionId, const(char)[] l
 // carries that tree's branch and subject.
 private __gshared const(char)[] skyCwd = "";
 
+// 「[Opus 5.5] The dsn of the pass under way, for the post each event is given to.」
+private __gshared const(char)[] skyDsn = "";
+// 「[Fable 5.2] And the node's, where an error goes first (proto.d, ParsedSentry).」
+private __gshared const(char)[] skyNode = "";
+
 // Whatever is pending for this session, posted. False when a post did not
 // land, which is what the caller backs off on. Nothing pending is true.
 private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, int pid, long now) {
+    import http : Http;
     import sentry : Batch, envelopeInto, postText, LOG_TYPE, LOG_CONTENT, METRIC_TYPE, METRIC_CONTENT;
     import outbox;
     import hooktiming;
@@ -1172,15 +1178,39 @@ private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, i
     __gshared char[280_000] envelope = void;
     logs = Batch!().init;
     if (outbox.claimOutbox(db, sessionId, pid, now) > 0) {
-        outbox.claimedInto(db, pid, logs);
-        auto n = envelopeInto(logs, dsn, LOG_CONTENT, LOG_TYPE, envelope[]);
-        auto r = postText(dsn, envelope[0 .. n]);
-        auto landed = r.status == 200;
-        outbox.claimResolved(db, pid, landed, now);
-        if (!landed) {
-            shipFailed(sessionId, "the outbox post", r.status, r.why());
+        // "errors should go to sentry as errors"
+        // 「[Opus 5.5] The claim's events first, each in an envelope of its own, then its logs」
+        // 「[Opus 5.5] in one. The claim is shipped only when all of it landed.」
+        __gshared Http refused;
+        refused = Http.init;
+        static bool postEvent(const(char)[] ev) {
+            import sentry : postOne = postEvent;
+            auto r = postOne(skyNode, skyDsn, ev, envelope[]);
+            if (r.status != 200) refused = r;
+            return r.status == 200;
+        }
+        skyDsn = dsn;
+        {
+            import controls : nodeDsnHere;
+            skyNode = nodeDsnHere();
+        }
+        if (!outbox.claimedEvents!postEvent(db, pid)) {
+            outbox.claimResolved(db, pid, false, now);
+            shipFailed(sessionId, "an error event's post", refused.status, refused.why());
             return false;
         }
+        outbox.claimedInto(db, pid, logs);
+        if (logs.count > 0) {
+            auto n = envelopeInto(logs, dsn, LOG_CONTENT, LOG_TYPE, envelope[]);
+            auto r = postText(dsn, envelope[0 .. n]);
+            auto landed = r.status == 200;
+            if (!landed) {
+                outbox.claimResolved(db, pid, false, now);
+                shipFailed(sessionId, "the outbox post", r.status, r.why());
+                return false;
+            }
+        }
+        outbox.claimResolved(db, pid, true, now);
     }
 
     __gshared Batch!() metrics;

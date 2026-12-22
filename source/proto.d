@@ -288,9 +288,15 @@ struct ParsedModels {
 
 // The one place a dsn is set, at the top level, in a project or in a ritual.
 // A performance reports to the nearest one, and no host is invented for it.
+//
+// "so what if that dsn is our own node, and it forwards?"
+// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+// 「[Fable 5.2] node is that 2nd dsn, the node's own (ix/sentry). An error goes to it, and to dsn when」
+// 「[Fable 5.2] the node did not take it; a log and a metric go to dsn, as the node keeps only errors.」
 struct ParsedSentry {
     bool present;
     string dsn;
+    string node;
 }
 
 // "no double or split config, they all need to go to the same call from the same token"
@@ -1548,7 +1554,7 @@ ParsedLaye parseLaye(ref string input, ref size_t pos) {
     assert(0, "Unterminated laye block");
 }
 
-// A dsn:, and nothing else. An unknown key is refused rather than skipped: a
+// 「[Opus 5.5, Fable 5.2] A dsn:, a node: beside it, and nothing else. An unknown key is refused rather than skipped: a」
 // misspelled one would leave a performance reporting nowhere and saying so
 // nowhere either.
 ParsedSentry parseSentry(ref string input, ref size_t pos) {
@@ -1568,6 +1574,7 @@ ParsedSentry parseSentry(ref string input, ref size_t pos) {
         auto val = readValue(input, pos);
 
         if (key == "dsn") s.dsn = val;
+        else if (key == "node") s.node = val;
         else assert(0, "Unknown sentry field");
     }
     assert(0, "Unterminated sentry block");
