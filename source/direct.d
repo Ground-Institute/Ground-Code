@@ -362,6 +362,26 @@ private void recordSent(const(char)[] path, long offset) {
     fclose(f);
 }
 
+// 「[Opus 5.5] All of the file at `at`, held by malloc for the caller to free; empty when there is」
+// 「[Opus 5.5] none, it would not read, or there is no memory to hold it.」
+const(char)[] readWhole(const(char)* at) {
+    import core.stdc.stdio : fopen, fread, fclose, fseek, ftell, SEEK_END, SEEK_SET;
+    import core.stdc.stdlib : malloc, free;
+    if (at is null) return null;
+    auto f = fopen(at, "rb");
+    if (f is null) return null;
+    scope (exit) fclose(f);
+    fseek(f, 0, SEEK_END);
+    auto size = ftell(f);
+    if (size <= 0) return null;
+    fseek(f, 0, SEEK_SET);
+    auto text = cast(char*) malloc(cast(size_t) size);
+    if (text is null) return null;
+    auto n = fread(text, 1, cast(size_t) size, f);
+    if (n == 0) { free(text); return null; }
+    return text[0 .. n];
+}
+
 // ---- the sending ----
 
 struct Sent {
@@ -610,23 +630,18 @@ private void sendDir(const(char)[] primary, const(char)[] node, const(char)[] di
 // node (…/n/<name>): asked with no path on the node, it signs. `node` is the
 // node itself, reached directly.
 Sent sendDirect(const(char)[] primary, const(char)[] node, const(char)[][] roots, int seconds) {
-    import core.stdc.stdio : fopen, fread, fclose;
+    import core.stdc.stdlib : free;
     import core.stdc.time : time;
     Sent s;
-    __gshared char[4 * 1024 * 1024] sentLines = 0;
-    size_t n = 0;
-    auto at = sentFile();
-    if (at !is null) {
-        auto f = fopen(at, "r");
-        if (f !is null) { n = fread(sentLines.ptr, 1, sentLines.length, f); fclose(f); }
-    }
-    __gshared char[1024 * 1024] stuckLines = 0;
-    size_t sn = 0;
-    auto st = stuckFile();
-    if (st !is null) {
-        auto f = fopen(st, "r");
-        if (f !is null) { sn = fread(stuckLines.ptr, 1, stuckLines.length, f); fclose(f); }
-    }
+    // 「[Opus 5.5] Read whole, as ground behind reads it. Read up to 4 MiB on l on 2026-12-22, a file's」
+    // 「[Opus 5.5] newest offsets stood past what was read: each pass began it again at an older one」
+    // 「[Opus 5.5] and sent the same lines until its time ran out, and no file after it was sent.」
+    auto sentText = readWhole(sentFile());
+    scope (exit) free(cast(void*) sentText.ptr);
+    auto stuckText = readWhole(stuckFile());
+    scope (exit) free(cast(void*) stuckText.ptr);
+    auto sentLines = sentText, stuckLines = stuckText;
+    auto n = sentLines.length, sn = stuckLines.length;
     auto deadline = cast(long) time(null) + seconds;
     // The hook rows set aside first, read from the store without its write
     // lock: 156 MB of them against 2.5 GB of transcript lines on 2026-11-21.
