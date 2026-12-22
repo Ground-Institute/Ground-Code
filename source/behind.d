@@ -9,11 +9,16 @@ module behind;
 // 「[Opus 5.5] said as it stands: what each file holds past what sky's own record says the node」
 // 「[Opus 5.5] took. Sky is asked nothing, so a sky that sends nothing and finds nothing wrong,」
 // 「[Opus 5.5] as from 2 to 19 December 2026, is as plain to see as one that failed.」
+//
+// "on piece 2, sky or ground knows this about itself right?"
+// 「[Fable 5.2] And with the stream (stream.d): how many rows wait in the store, and since when the」
+// 「[Fable 5.2] oldest of them does. In the ritual box on t, 2026-12-22, every row ground wrote waited.」
 
 import zbuf : ZBuf;
 
 enum BOOK_COMMAND = q"EOS
-# how many days of transcripts the node has not been sent, as the data ag draws:
+# how many days of transcripts the node has not been sent, and how many minutes the
+# oldest row of the stream has waited, as the data ag draws:
 ground behind
 EOS";
 
@@ -21,6 +26,8 @@ struct Behind {
     long files;  // 「[Opus 5.5] files holding lines the node did not take」
     long bytes;  // 「[Opus 5.5] how much of them it did not take」
     long oldest; // 「[Opus 5.5] when the oldest of those lines was written, a unix time; 0 for none」
+    long rows;   // 「[Fable 5.2] rows of the stream that wait」
+    long since;  // 「[Fable 5.2] when the oldest of those rows was written, a unix time; 0 for none」
 }
 
 // 「[Opus 5.5] Whole days from the oldest line not taken until now. Under a day is none: a line」
@@ -28,6 +35,13 @@ struct Behind {
 long daysBehind(ref const Behind b, long now) {
     if (b.oldest <= 0 || now <= b.oldest) return 0;
     return (now - b.oldest) / 86_400;
+}
+
+// "Thats like, 40 minutes of knowing its bad"
+// 「[Fable 5.2] Whole minutes from the oldest row that waits until now.」
+long minutesBehind(ref const Behind b, long now) {
+    if (b.since <= 0 || now <= b.since) return 0;
+    return (now - b.since) / 60;
 }
 
 // 「[Opus 5.5] The time the first line here says it was written, as a transcript writes it;」
@@ -169,6 +183,12 @@ void behindInto(ref ZBuf o, ref const Behind b, long now) {
     o.putUint(cast(ulong) b.bytes);
     o.put(`,"oldest":`);
     o.putUint(cast(ulong) b.oldest);
+    o.put(`,"minutes":`);
+    o.putUint(cast(ulong) minutesBehind(b, now));
+    o.put(`,"rows":`);
+    o.putUint(cast(ulong) b.rows);
+    o.put(`,"since":`);
+    o.putUint(cast(ulong) b.since);
     o.put("}");
 }
 
@@ -205,6 +225,15 @@ int handleBehind() {
                 fprintf(stderr, "ground behind: not every transcript under %.*s would read\n", cast(int) root.length, root.ptr);
                 return 1;
             }
+    }
+    {
+        import db : openDb, sqlite3_close;
+        import stream : standing, waitingSince;
+        auto db = openDb();
+        if (db is null) { fputs("ground behind: the store would not open, so what waits in it is not known\n", stderr); return 1; }
+        b.rows = standing(db).pending;
+        b.since = waitingSince(db);
+        sqlite3_close(db);
     }
     __gshared ZBuf o;
     o.reset();

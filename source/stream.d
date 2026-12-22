@@ -399,6 +399,47 @@ Standing standing(sqlite3* db) {
     return s;
 }
 
+// "when we lose T ritual observability."
+// "for long enough, and we know nothing is getting sent to K"
+// 「[Fable 5.2] The time of the oldest row that waits, in unix seconds; 0 where none does. Sky is asked」
+// 「[Fable 5.2] nothing (behind.d): the wait a sky counts goes when the sky does, and a row keeps its time.」
+enum WAITING_SINCE_SQL = "SELECT CAST(strftime('%s', timestamp) AS INTEGER) FROM attestations "
+    ~ "WHERE qntx_at <= 0 AND qntx_at = 0 AND NOT " ~ REFUSED_SQL ~ " ORDER BY rowid LIMIT 1\0";
+
+long waitingSince(sqlite3* db) {
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, WAITING_SINCE_SQL.ptr, -1, &stmt, null) != SQLITE_OK) return 0;
+    long since = 0;
+    if (sqlite3_step(stmt) == SQLITE_ROW) since = sqlite3_column_int64(stmt, 0);
+    sqlite3_finalize(stmt);
+    return since;
+}
+
+unittest {
+    import db : sqlite3_open, sqlite3_close, applySchema, attestEventAt;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    assert(applySchema(db));
+    assert(waitingSince(db) == 0, "nothing waits in a store nothing was written to");
+
+    attestEventAt(db, "Stop", "/tmp", "sess-w", `{"session_id":"sess-w","n":1}`, "2026-12-22T09:00:00Z", 1);
+    attestEventAt(db, "Stop", "/tmp", "sess-w", `{"session_id":"sess-w","n":2}`, "2026-12-22T09:10:00Z", 2);
+    auto first = waitingSince(db);
+    assert(first > 0, "a row that has not left waits since its own time");
+
+    // 「[Fable 5.2] The first row lands: what waits now waits since the second row's time.」
+    rowResolved(db, 1, 201, true, first + 60);
+    assert(waitingSince(db) == first + 600);
+
+    // 「[Fable 5.2] A row the node refused is not waited for.」
+    rowResolved(db, 2, 400, false, first + 60, "bad");
+    assert(waitingSince(db) == 0);
+
+    assert(planUsesIndex(db, WAITING_SINCE_SQL.ptr, "idx_attestations_stream"),
+           "the oldest row that waits must not scan the table");
+    sqlite3_close(db);
+}
+
 // The claimed rows as one list, in rowid order, as far as `into` holds them.
 // A row that would take the list past `into` stops it there: it and the rows
 // after it stay claimed until the pass releases them, and go in a later pass.
