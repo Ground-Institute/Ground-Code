@@ -244,24 +244,29 @@ enum SET_ASIDE_SQL = "SELECT rowid, json_object('id', id, 'subjects', json(subje
 
 // The set-aside rows after rowid `after`, at most `most` and no more once past
 // `mostBytes`, into `b`: starts are their rowids, end the last one taken.
-void rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes) {
+// 「[Fable 5.2] True when the store was read to its end and held no row to take: none is set aside after `after`.」
+bool rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes) {
     import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_bind_int64, sqlite3_step,
-        sqlite3_column_int64, sqlite3_column_text, sqlite3_finalize, SQLITE_OK, SQLITE_ROW;
+        sqlite3_column_int64, sqlite3_column_text, sqlite3_finalize, SQLITE_OK, SQLITE_ROW, SQLITE_DONE;
     b.reset();
     b.end = after;
     b.put("[");
     scope (exit) b.put("]");
     enum sql = SET_ASIDE_SQL;
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     scope (exit) sqlite3_finalize(stmt);
     sqlite3_bind_int64(stmt, 1, after);
     sqlite3_bind_int64(stmt, 2, most);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    bool unread = false;
+    for (;;) {
+        auto step = sqlite3_step(stmt);
+        if (step == SQLITE_DONE) return b.rows == 0 && !unread;
+        if (step != SQLITE_ROW) return false;
         if (b.rows > 0 && b.len >= mostBytes) break;
         auto rowid = sqlite3_column_int64(stmt, 0);
         auto text = sqlite3_column_text(stmt, 1);
-        if (text is null) continue;
+        if (text is null) { unread = true; continue; }
         size_t n = 0;
         while (text[n] != 0) n++;
         auto mark = b.len;
@@ -276,6 +281,17 @@ void rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes
         b.rows++;
         b.end = rowid;
     }
+    return false;
+}
+
+// 「[Fable 5.2] The store's newest rowid, 0 for an empty store or one that would not say.」
+long newestRow(sqlite3* db) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_column_int64, sqlite3_finalize, SQLITE_OK, SQLITE_ROW;
+    enum sql = "SELECT coalesce(max(rowid), 0) FROM attestations\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return 0;
+    scope (exit) sqlite3_finalize(stmt);
+    return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
 }
 
 // ---- a file the node refused a line of ----
@@ -568,9 +584,16 @@ private void sendRows(const(char)[] primary, const(char)[] node, sqlite3* db,
     __gshared Batch b;
     bool any = false;
     while (!s.halt && cast(long) time(null) < deadline) {
-        rowsBatch(db, b, from, s.pace.rows, s.pace.bytes);
+        // "a way to still be able to deal with the situ before i fix it for real ?"
+        // 「[Fable 5.2] A search that found nothing is not made again: the store was read to its end, so the」
+        // 「[Fable 5.2] rows are sent up to the newest it held when the search began. On l on 2026-12-22 nothing」
+        // 「[Fable 5.2] moved them past row 2324941 of 4639521, and every pass read the store from there: the」
+        // 「[Fable 5.2] skies read 11,462 MiB in 90 s.」
+        auto newest = newestRow(db);
+        auto none = rowsBatch(db, b, from, s.pace.rows, s.pace.bytes);
         if (b.rows == 0) {
             if (b.len > 2) { s.ok = false; s.say("a set-aside row larger than the node takes"); }
+            else if (none && newest > from) recordSent(STORE_KEY, newest);
             break;
         }
         auto asked = usecNow();
