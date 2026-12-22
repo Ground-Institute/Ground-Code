@@ -28,6 +28,28 @@ unittest {
     assert(sentUpTo(kept, "/t/c.jsonl") == 0);
 }
 
+unittest {
+    // 「[Opus 5.5] A file's newest offset past 4 MiB of what was sent is the one it is sent on from.」
+    import direct : readWhole;
+    import core.stdc.stdio : fopen, fwrite, fclose, remove;
+    import core.stdc.stdlib : free;
+    enum at = "/tmp/ground-direct-sent-test\0";
+    auto f = fopen(at.ptr, "wb");
+    assert(f !is null);
+    enum other = "/t/other.jsonl\t1234567890\n";
+    foreach (i; 0 .. (5 * 1024 * 1024) / other.length) fwrite(other.ptr, 1, other.length, f);
+    enum first = "/t/a.jsonl\t121645386\n", newest = "/t/a.jsonl\t129061314\n";
+    fwrite(first.ptr, 1, first.length, f);
+    fwrite(newest.ptr, 1, newest.length, f);
+    fclose(f);
+    scope (exit) remove(at.ptr);
+    auto text = readWhole(at.ptr);
+    scope (exit) free(cast(void*) text.ptr);
+    assert(text.length > 5 * 1024 * 1024);
+    assert(sentUpTo(text, "/t/a.jsonl") == 129061314);
+    assert(readWhole("/tmp/ground-direct-sent-none\0".ptr).length == 0);
+}
+
 private const(char)[] asked(sqlite3* db, const(char)[] json, const(char)* q) {
     __gshared char[4096] out_ = 0;
     sqlite3_stmt* s;
