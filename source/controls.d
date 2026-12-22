@@ -66,3 +66,7 @@ const(char)[] dsnHere(const(char)[] cwd) {
     import ritual.resolve : dsnAt;
     return dsnAt(held.parsed, cwd);
 }
+
+// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+// 「[Fable 5.2] The node's dsn, the top level's: an error is ground's own and no project's.」
+const(char)[] nodeDsnHere() { return held.parsed.sentry.node; }

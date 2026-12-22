@@ -154,6 +154,46 @@ sentry {
 static assert(parsePbt(emptySrc).sentry.present);
 static assert(parsePbt(emptySrc).sentry.dsn == "");
 
+// "so what if that dsn is our own node, and it forwards?"
+// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+// 「[Fable 5.2] book: sentry-nodeSrc」
+enum nodeSrc = `
+sentry {
+  dsn: "https://top@o1.ingest.example/1"
+  node: "https://ground@node.example/ix/sentry/1"
+}
+`;
+static assert(parsePbt(nodeSrc).sentry.dsn == "https://top@o1.ingest.example/1");
+static assert(parsePbt(nodeSrc).sentry.node == "https://ground@node.example/ix/sentry/1");
+static assert(parsePbt(globalOnly).sentry.node == "", "none named, none sent to");
+
+// 「[Fable 5.2] An error goes to the node; to sentry when the node did not take it; to sentry alone」
+// 「[Fable 5.2] when no node is named. A node that took it is the only one asked.」
+unittest {
+    import sentry : eventTo;
+    import http : Http;
+    enum node = "https://ground@node.example/ix/sentry/1", dsn = "https://top@o1.ingest.example/1";
+    const(char)[][4] asked;
+    size_t n;
+    int nodeSays;
+    Http post(const(char)[] to) {
+        asked[n++] = to;
+        Http h;
+        h.status = to == node ? nodeSays : 200;
+        return h;
+    }
+    nodeSays = 200; n = 0;
+    assert(eventTo!post(node, dsn).status == 200 && n == 1 && asked[0] == node, "the node took it");
+    nodeSays = 0; n = 0;
+    assert(eventTo!post(node, dsn).status == 200 && n == 2 && asked[1] == dsn, "the node gave no answer: sentry");
+    nodeSays = 503; n = 0;
+    assert(eventTo!post(node, dsn).status == 200 && n == 2 && asked[1] == dsn, "the node refused it: sentry");
+    n = 0;
+    assert(eventTo!post("", dsn).status == 200 && n == 1 && asked[0] == dsn, "no node named");
+    nodeSays = 503; n = 0;
+    assert(eventTo!post(node, "").status == 503 && n == 1, "a node and no sentry: what the node said stands");
+}
+
 // book: sentry-unknownFieldSrc
 enum unknownFieldSrc = `
 sentry {

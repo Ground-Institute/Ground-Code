@@ -1162,12 +1162,14 @@ private __gshared const(char)[] skyCwd = "";
 
 // 「[Opus 5.5] The dsn of the pass under way, for the post each event is given to.」
 private __gshared const(char)[] skyDsn = "";
+// 「[Fable 5.2] And the node's, where an error goes first (proto.d, ParsedSentry).」
+private __gshared const(char)[] skyNode = "";
 
 // Whatever is pending for this session, posted. False when a post did not
 // land, which is what the caller backs off on. Nothing pending is true.
 private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, int pid, long now) {
     import http : Http;
-    import sentry : Batch, envelopeInto, eventInto, postText, LOG_TYPE, LOG_CONTENT, METRIC_TYPE, METRIC_CONTENT;
+    import sentry : Batch, envelopeInto, postText, LOG_TYPE, LOG_CONTENT, METRIC_TYPE, METRIC_CONTENT;
     import outbox;
     import hooktiming;
     import db : versionString;
@@ -1182,12 +1184,16 @@ private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, i
         __gshared Http refused;
         refused = Http.init;
         static bool postEvent(const(char)[] ev) {
-            auto n = eventInto(skyDsn, ev, envelope[]);
-            auto r = postText(skyDsn, envelope[0 .. n]);
+            import sentry : postOne = postEvent;
+            auto r = postOne(skyNode, skyDsn, ev, envelope[]);
             if (r.status != 200) refused = r;
             return r.status == 200;
         }
         skyDsn = dsn;
+        {
+            import controls : nodeDsnHere;
+            skyNode = nodeDsnHere();
+        }
         if (!outbox.claimedEvents!postEvent(db, pid)) {
             outbox.claimResolved(db, pid, false, now);
             shipFailed(sessionId, "an error event's post", refused.status, refused.why());

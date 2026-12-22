@@ -28,6 +28,9 @@ An ending says what became of the agent. One left running is the failure a perso
 ## sentry-stamped
 An item is closed where it is built and stamped where it is left: the funnel reopens it for the one attribute the builder could not know, the session's model, and closes it again. Stamping an open item is str.
 
+## 「[Fable 5.2] sentry-nodeSrc」
+「[Fable 5.2] The node's dsn sits beside sentry's. An error goes to the node, which keeps every one and sends sentry its day's share; when the node did not take it, the error goes to sentry itself. A log and a metric go to sentry: the node keeps only errors.」
+
 ## 「[Opus 5.5] sentry-nodeDsn」
 「[Opus 5.5] The node takes errors at a DSN with a path. The last segment is the project and what is before it the mount, which the address keeps: Sentry's own rule.」
 

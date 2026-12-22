@@ -94,12 +94,12 @@ const(char)[] deliverError(const ref GroundError err) {
     // level's; a store that will not open is nobody's project. A store that
     // opened has the item in its outbox already.
     if (!opened) {
-        import sentry : eventEnvelope, reportDetached;
-        import controls : dsnHere;
-        auto dsn = dsnHere("");
-        if (dsn.length > 0) {
+        import sentry : reportEventDetached;
+        import controls : dsnHere, nodeDsnHere;
+        auto dsn = dsnHere(""), node = nodeDsnHere();
+        if (dsn.length > 0 || node.length > 0) {
             auto ev = &errorEvent(err, formatResult(err));
-            reportDetached(dsn, eventEnvelope(dsn, ev.text()), err.sessionId, err.origin);
+            reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);
         }
     }
 
@@ -134,12 +134,12 @@ void reportQuietly(const ref GroundError err) {
         return;
     }
 
-    import sentry : eventEnvelope, reportDetached;
-    import controls : dsnHere;
-    auto dsn = dsnHere("");
-    if (dsn.length == 0) return;
+    import sentry : reportEventDetached;
+    import controls : dsnHere, nodeDsnHere;
+    auto dsn = dsnHere(""), node = nodeDsnHere();
+    if (dsn.length == 0 && node.length == 0) return;
     auto ev = &errorEvent(err, formatResult(err));
-    reportDetached(dsn, eventEnvelope(dsn, ev.text()), err.sessionId, err.origin);
+    reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);
 }
 
 /// An error of the store itself, with the store refusing: a hook's own row

@@ -543,6 +543,58 @@ Http postText(const(char)[] dsn, const(char)[] envelope) {
     return httpPost(url.text(), envelope, null, 20, "application/x-sentry-envelope");
 }
 
+// "so what if that dsn is our own node, and it forwards?"
+// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+// 「[Fable 5.2] Where one error is posted, in order: the node when one is named, then dsn. post is」
+// 「[Fable 5.2] handed each until one took it; the answer is the last one's.」
+Http eventTo(alias post)(const(char)[] node, const(char)[] dsn) {
+    if (node.length > 0) {
+        auto taken = post(node);
+        if (taken.status == 200 || dsn.length == 0) return taken;
+    }
+    return post(dsn);
+}
+
+// 「[Fable 5.2] One error posted now: to the node, and to dsn when the node did not take it.」
+Http postEvent(const(char)[] node, const(char)[] dsn, const(char)[] event, char[] envelope) {
+    Http one(const(char)[] to) {
+        auto n = eventInto(to, event, envelope);
+        return postText(to, envelope[0 .. n]);
+    }
+    return eventTo!one(node, dsn);
+}
+
+// 「[Fable 5.2] The same from a child that has let go of the hook's pipes, as reportDetached posts:」
+// 「[Fable 5.2] the node first, and what report says of dsn when the node did not take it.」
+void reportEventDetached(const(char)[] node, const(char)[] dsn, const(char)[] event,
+                         const(char)[] owedSession, const(char)[] what) {
+    if (node.length == 0) { reportDetached(dsn, eventEnvelope(dsn, event), owedSession, what); return; }
+
+    import forkguard : forkClean;
+    auto pid = forkClean(what, owedSession);
+    if (pid != 0) {
+        if (pid < 0) {
+            import exec : emitError;
+            emitError("sentry.fork", "could not fork to post, so nothing was sent",
+                      0, -1, cast(string) owedSession, cast(string) what, "", "", "");
+        }
+        return;
+    }
+
+    setsid();
+    {
+        import core.stdc.stdio : freopen, stdin, stdout, stderr;
+        freopen("/dev/null\0".ptr, "r\0".ptr, stdin);
+        freopen("/dev/null\0".ptr, "w\0".ptr, stdout);
+        freopen("/dev/null\0".ptr, "w\0".ptr, stderr);
+    }
+    auto toNode = eventEnvelope(node, event);
+    if (toNode.text().length > 0 && postText(node, toNode.text()).status == 200) _exit(0);
+    if (dsn.length > 0) report(dsn, eventEnvelope(dsn, event), owedSession, what);
+    else report(node, toNode, owedSession, what);
+    _exit(0);
+}
+
 // Posts, and says so when it did not land. No dsn anywhere is nowhere to
 // report, which is a pbt that asked for nothing and not a failure.
 void report(E)(const(char)[] dsn, auto ref const E e, const(char)[] owedSession,
