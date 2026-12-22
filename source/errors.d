@@ -148,7 +148,7 @@ void reportQuietly(const ref GroundError err) {
 /// 「[Fable 5.2] The breadcrumb is what says it was left. Asking the store whether the session had been」
 /// 「[Fable 5.2] told read every row of it on every hook: 103 s on l's 14 GB store, 2026-12-22, and six」
 /// 「[Fable 5.2] hooks of 147 to 180 s while l's engine was ahead of its sand.」
-/// True when it was left now, false when this session's breadcrumb holds it already.
+/// 「[Fable 5.2] True when it was left now, false when this session's breadcrumb holds it already.」
 bool leaveOnce(const ref GroundError err) {
     if (crumbHolds(err.sessionId, err.message)) return false;
     reportQuietly(err);
@@ -156,7 +156,7 @@ bool leaveOnce(const ref GroundError err) {
     return true;
 }
 
-/// Whether the session's breadcrumb, its last CRUMB_TAIL bytes, holds these words.
+/// 「[Fable 5.2] Whether the session's breadcrumb, its last CRUMB_TAIL bytes, holds these words.」
 bool crumbHolds(const(char)[] sessionId, const(char)[] words) {
     import core.stdc.stdio : FILE, fopen, fclose, fread, fseek, ftell, SEEK_END, SEEK_SET;
     if (words.length == 0 || words.length > CRUMB_TAIL) return false;
@@ -181,7 +181,7 @@ bool crumbHolds(const(char)[] sessionId, const(char)[] words) {
     return false;
 }
 
-/// As much of a breadcrumb as is read for a refusal left before.
+/// 「[Fable 5.2] As much of a breadcrumb as is read for a refusal left before.」
 enum CRUMB_TAIL = 64 * 1024;
 
 /// An error of the store itself, with the store refusing: a hook's own row
