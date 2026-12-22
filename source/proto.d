@@ -1554,7 +1554,7 @@ ParsedLaye parseLaye(ref string input, ref size_t pos) {
     assert(0, "Unterminated laye block");
 }
 
-// A dsn:, a node: beside it, and nothing else. An unknown key is refused rather than skipped: a
+// 「[Opus 5.5, Fable 5.2] A dsn:, a node: beside it, and nothing else. An unknown key is refused rather than skipped: a」
 // misspelled one would leave a performance reporting nowhere and saying so
 // nowhere either.
 ParsedSentry parseSentry(ref string input, ref size_t pos) {
