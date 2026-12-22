@@ -142,6 +142,48 @@ void reportQuietly(const ref GroundError err) {
     reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);
 }
 
+/// "probably wrong place to surface it, like it should not wake an agent, it's an ag thing to be seen there if at all"
+/// 「[Fable 5.2] A refusal that is the same on every hook of a session, a sand this engine cannot hold:」
+/// 「[Fable 5.2] sentry and the node are told once, a breadcrumb is left, and no session is handed it.」
+/// 「[Fable 5.2] The breadcrumb is what says it was left. Asking the store whether the session had been」
+/// 「[Fable 5.2] told read every row of it on every hook: 103 s on l's 14 GB store, 2026-12-22, and six」
+/// 「[Fable 5.2] hooks of 147 to 180 s while l's engine was ahead of its sand.」
+/// True when it was left now, false when this session's breadcrumb holds it already.
+bool leaveOnce(const ref GroundError err) {
+    if (crumbHolds(err.sessionId, err.message)) return false;
+    reportQuietly(err);
+    cast(void) writeBreadcrumb(err);
+    return true;
+}
+
+/// Whether the session's breadcrumb, its last CRUMB_TAIL bytes, holds these words.
+bool crumbHolds(const(char)[] sessionId, const(char)[] words) {
+    import core.stdc.stdio : FILE, fopen, fclose, fread, fseek, ftell, SEEK_END, SEEK_SET;
+    if (words.length == 0 || words.length > CRUMB_TAIL) return false;
+    char[512] dirBuf = 0;
+    auto p = breadcrumbDirInto(dirBuf);
+    if (p == 0) return false;
+    char[768] pathBuf = 0;
+    if (crumbPathIn(dirBuf[0 .. p], sessionId, pathBuf) == 0) return false;
+    auto f = cast(FILE*) fopen(&pathBuf[0], "r");
+    if (f is null) return false;
+    scope (exit) fclose(f);
+    if (fseek(f, 0, SEEK_END) != 0) return false;
+    auto size = ftell(f);
+    if (size <= 0) return false;
+    auto from = size > CRUMB_TAIL ? size - CRUMB_TAIL : 0;
+    if (fseek(f, from, SEEK_SET) != 0) return false;
+    __gshared char[CRUMB_TAIL] tail = void;
+    auto n = fread(&tail[0], 1, tail.length, f);
+    if (n < words.length) return false;
+    foreach (i; 0 .. n - words.length + 1)
+        if (tail[i .. i + words.length] == words) return true;
+    return false;
+}
+
+/// As much of a breadcrumb as is read for a refusal left before.
+enum CRUMB_TAIL = 64 * 1024;
+
 /// An error of the store itself, with the store refusing: a hook's own row
 /// refused, or a store that would not open for it. The session's chat is not
 /// where contention lands, and neither is sentry's errors: the breadcrumb is
