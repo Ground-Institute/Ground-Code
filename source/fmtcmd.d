@@ -39,8 +39,8 @@ private bool looksPbt(const(char)[] body_) {
     size_t i = 0;
     while (i < body_.length && isWs(body_[i])) i++;
     auto s = body_[i .. $];
-    static immutable string[7] heads = ["scope", "permission", "control", "project",
-                                        "attestation", "rites", "include"];
+    static immutable string[8] heads = ["scope", "permission", "control", "project",
+                                        "attestation", "rites", "eval", "include"];
     bool headed = false;
     foreach (h; heads) {
         if (!startsWith(s, h)) continue;

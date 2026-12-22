@@ -616,6 +616,11 @@ Brief briefing(const Position p, const Flattened f) {
         b.put(". Ground runs this rite itself: ");
         b.put(r.run);
         b.put(". Nothing is asked of you");
+    } else if (r.description.length > 0 && (r.pass == 0 || r.pass == 1)) {
+        // "like, think of the rituals pbt that was also meant to be digestable for people and not just agents."
+        // 「[Fable 5.2] A named eval is a question and yes is exit 0, so the rite's pass code is the answer it wants.」
+        b.put(r.pass == 0 ? ". It is met when the answer is yes: " : ". It is met when the answer is no: ");
+        b.put(r.description);
     } else {
         // The rite declares its own pass code. Saying 0 when the rite passes on
         // 1 tells the agent the inverse of the condition, and it acts on that.

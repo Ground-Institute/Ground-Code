@@ -127,3 +127,17 @@ enum asWritten = "project {\n  service \"devkq\" {\n    follows [\"dev-qpsk-stac
 static assert(formatPbt(asWritten).text() == asWritten);
 static assert(formatPbt("project {\n  service   \"K\"   {\n    follows   [ \"k-stack\" ,\"main\" ]\n  }\n}\n").text()
     == "project {\n  service \"K\" {\n    follows [\"k-stack\", \"main\"]\n  }\n}\n");
+
+// "and eval eval is also weird"
+// "why not like this"
+// 「[Fable 5.2] An eval's head is its name and its command on one line, the command as written.」
+enum evalHead = q"EOS
+eval   sealed    "git diff --quiet"   { description: "Is nothing left uncommitted?" }
+EOS";
+enum evalHeadSet = q"EOS
+eval sealed "git diff --quiet" {
+  description: "Is nothing left uncommitted?"
+}
+EOS";
+static assert(formatPbt(evalHead).text() == evalHeadSet);
+static assert(formatPbt(evalHeadSet).text() == evalHeadSet);

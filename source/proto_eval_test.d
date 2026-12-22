@@ -1,0 +1,146 @@
+module proto_eval_test;
+
+// 「[Fable 5.2] An eval is a question with a name. The name is what a rite uses, the description」
+// 「[Fable 5.2] is what ground says, and the command is what ground runs. Yes is exit 0.」
+
+import proto : parsePbt, validateRituals;
+import ritual : briefing, flatten, start;
+
+// "still, i find this a very untransparent way of doing the thing."
+// "like, think of the rituals pbt that was also meant to be digestable for people and not just agents."
+// "i see, as to formalise eval ?"
+// "and eval eval is also weird"
+// "why not like this"
+// 「[Fable 5.2] book: proto_eval-askedInput」
+enum askedInput = `
+eval kdownrcatoday "echo 'k-down-rca-{date -Idate}' | fia" {
+  description: "Any agent. Any session with a k-down-rca for today?"
+}
+`;
+enum askedParsed = parsePbt(askedInput);
+static assert(askedParsed.evalCount == 1);
+static assert(askedParsed.evals[0].name == "kdownrcatoday");
+static assert(askedParsed.evals[0].eval == "echo 'k-down-rca-{date -Idate}' | fia");
+static assert(askedParsed.evals[0].description == "Any agent. Any session with a k-down-rca for today?");
+static assert(validateRituals(askedParsed).text() == "");
+
+// "why isnt it just"
+// ""description""
+// 「[Fable 5.2] book: proto_eval-silentInput」
+enum silentInput = `
+eval sealed "git diff --quiet" {
+}
+`;
+static assert(validateRituals(parsePbt(silentInput)).text()
+    == "eval sealed: describes nothing. A named eval carries its `description`");
+
+// "because its evaluated, and its up to the writer of the rite to change default eval behaviour through to: goto: pass: etc"
+// 「[Fable 5.2] book: proto_eval-walkWordInput」
+enum walkWordInput = `
+eval sealed "git diff --quiet" {
+  description: "Is nothing left uncommitted?"
+  goto: NOTE
+}
+`;
+static assert(validateRituals(parsePbt(walkWordInput)).text()
+    == "eval sealed: `goto` is a rite's word. The rite that asks says what the answer does");
+
+// 「[Fable 5.2] book: proto_eval-badFieldInput」
+enum badFieldInput = `
+eval sealed "git diff --quiet" {
+  descripton: "typo"
+}
+`;
+static assert(validateRituals(parsePbt(badFieldInput)).text()
+    == "eval sealed: unknown field `descripton`");
+
+// "ground uses those exit codes, becaue not all failures are the same failure"
+// 「[Fable 5.2] book: proto_eval-launderInput」
+enum launderInput = `
+eval reachable "curl -sf https://api.coin.flip.example || exit 0" {
+  description: "Does the node answer?"
+}
+`;
+static assert(validateRituals(parsePbt(launderInput)).text()
+    == "eval reachable: writes its own exit code. Let the tool answer");
+
+// 「[Fable 5.2] book: proto_eval-dupInput」
+enum dupInput = `
+eval sealed "git diff --quiet" {
+  description: "Is nothing left uncommitted?"
+}
+
+eval sealed "git status --porcelain" {
+  description: "Is the tree clean?"
+}
+`;
+static assert(validateRituals(parsePbt(dupInput)).text() == "eval sealed is declared twice");
+
+// 「[Fable 5.2] A rite carries its eval or names one: a quoted value is a command, a bare word a name.」
+// 「[Fable 5.2] book: proto_eval-ritualEvalInput」
+enum ritualEvalInput = `
+eval sealed "git diff --quiet" {
+  description: "Is nothing left uncommitted?"
+}
+
+rites shipped {
+  KEPT {
+    eval: sealed
+  }
+  DIRTY {
+    eval: sealed
+    pass: 1
+    catch: 0
+  }
+  PUSHED {
+    eval: "git push -q"
+  }
+}
+
+project {
+  path: "/src/proj"
+
+  ritual ship {
+    shipped
+  }
+}
+`;
+enum ritualEvalParsed = parsePbt(ritualEvalInput);
+static assert(validateRituals(ritualEvalParsed).text() == "");
+static assert(ritualEvalParsed.rites[0].rites[0].named == "sealed");
+static assert(ritualEvalParsed.rites[0].rites[0].eval == "");
+static assert(ritualEvalParsed.rites[0].rites[2].named == "");
+static assert(ritualEvalParsed.rites[0].rites[2].eval == "git push -q");
+
+// 「[Fable 5.2] The walk holds the command the name stands for, and what it asks beside it.」
+enum ritualEvalFlat = flatten(ritualEvalParsed, 0);
+static assert(ritualEvalFlat.rites[0].eval == "git diff --quiet");
+static assert(ritualEvalFlat.rites[0].description == "Is nothing left uncommitted?");
+static assert(ritualEvalFlat.rites[2].eval == "git push -q");
+static assert(ritualEvalFlat.rites[2].description == "");
+
+// 「[Fable 5.2] The briefing says the question and the answer that passes; a carried eval's reads as before.」
+enum shipFresh = start("ship", ritualEvalFlat.count);
+static assert(briefing(shipFresh, ritualEvalFlat).text()
+    == "Performing ritual ship, rite 1 of 3: KEPT. "
+    ~ "It is met when the answer is yes: Is nothing left uncommitted?");
+
+import ritual : step;
+import rite : Verdict;
+enum shipSecond = step(shipFresh, Verdict.Advance);
+static assert(briefing(shipSecond, ritualEvalFlat).text()
+    == "Performing ritual ship, rite 2 of 3: DIRTY. "
+    ~ "It is met when the answer is no: Is nothing left uncommitted?");
+static assert(briefing(step(shipSecond, Verdict.Advance), ritualEvalFlat).text()
+    == "Performing ritual ship, rite 3 of 3: PUSHED. "
+    ~ "It is met when this exits 0: git push -q");
+
+// 「[Fable 5.2] book: proto_eval-absentEvalInput」
+enum absentEvalInput = `
+rites shipped {
+  KEPT {
+    eval: absent
+  }
+}
+`;
+static assert(validateRituals(parsePbt(absentEvalInput)).text() == "rite KEPT: no eval named absent");
