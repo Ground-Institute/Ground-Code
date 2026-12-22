@@ -214,9 +214,26 @@ unittest {
     assert(b.rows == 1 && b.starts[0] == 5, "from where they were last sent");
     rowsBatch(db, b, 0, 2, 64 * 1024);
     assert(b.rows == 2 && b.end == 4, "no more rows than asked");
-    rowsBatch(db, b, 5, 16, 64 * 1024);
+    assert(!rowsBatch(db, b, 0, 2, 64 * 1024), "rows taken: the store is not said to hold none");
+    assert(rowsBatch(db, b, 5, 16, 64 * 1024), "read to its end, the store holds none after the last");
     assert(b.rows == 0, "nothing after the last");
     assert(STORE_KEY.length > 0);
+
+    // "a way to still be able to deal with the situ before i fix it for real ?"
+    // 「[Fable 5.2] A search that found nothing is not made again: the rows are sent up to the store's」
+    // 「[Fable 5.2] newest, so the next search begins there and not where the last row set aside stood.」
+    import direct : newestRow;
+    enum later = "INSERT INTO attestations (id, subjects, predicates, contexts, actors, timestamp, source, attributes, qntx_at) VALUES "
+        ~ "('f', '[\"s\"]', '[\"transcript:line\"]', '[\"c\"]', '[\"ground\"]', '2026-10-01T00:00:00Z', 'ground', '{\"line\":\"l\"}', 2),"
+        ~ "('g', '[\"s\"]', '[\"Stop\"]', '[\"c\"]', '[\"ground\"]', '2026-10-01T00:00:00Z', 'ground', '{\"x\":4}', 1797000000)\0";
+    assert(sqlite3_exec(db, later.ptr, null, null, null) == SQLITE_OK);
+    assert(newestRow(db) == 7, "the newest row, whatever it is");
+    assert(rowsBatch(db, b, 5, 16, 64 * 1024) && b.rows == 0, "rows came after, none of them set aside");
+    assert(rowsBatch(db, b, newestRow(db), 16, 64 * 1024), "and from the newest there is nothing to read");
+    enum aside = "INSERT INTO attestations (id, subjects, predicates, contexts, actors, timestamp, source, attributes, qntx_at) VALUES "
+        ~ "('h', '[\"s\"]', '[\"Stop\"]', '[\"c\"]', '[\"ground\"]', '2026-10-01T00:00:00Z', 'ground', '{\"x\":5}', 2)\0";
+    assert(sqlite3_exec(db, aside.ptr, null, null, null) == SQLITE_OK);
+    assert(!rowsBatch(db, b, 7, 16, 64 * 1024) && b.rows == 1 && b.starts[0] == 8, "a row set aside after it is still taken");
     sqlite3_close(db);
 }
 
