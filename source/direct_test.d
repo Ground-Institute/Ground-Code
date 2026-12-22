@@ -219,7 +219,6 @@ unittest {
     assert(b.rows == 0, "nothing after the last");
     assert(STORE_KEY.length > 0);
 
-    // "a way to still be able to deal with the situ before i fix it for real ?"
     // 「[Fable 5.2] A search that found nothing is not made again: the rows are sent up to the store's」
     // 「[Fable 5.2] newest, so the next search begins there and not where the last row set aside stood.」
     import direct : newestRow;
