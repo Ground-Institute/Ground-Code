@@ -17,6 +17,16 @@ unittest {
     assert(daysBehind(b, 10) == 0, "a line from after now is none");
 }
 
+// "Thats like, 40 minutes of knowing its bad"
+unittest {
+    Behind b;
+    assert(minutesBehind(b, 1_000_000) == 0, "no row waiting is no minute");
+    b.since = 1_000_000;
+    assert(minutesBehind(b, 1_000_000 + 59) == 0);
+    assert(minutesBehind(b, 1_000_000 + 40 * 60) == 40);
+    assert(minutesBehind(b, 10) == 0, "a row from after now is none");
+}
+
 unittest {
     assert(firstTime(`{"type":"mode"}` ~ "\n" ~ `{"type":"user","timestamp":"2026-12-02T20:44:39.123Z"}` ~ "\n") == 1_796_244_279);
     assert(firstTime(`{"says":"a \"timestamp\":\"2020-01-01T00:00:00Z"}`) == 0, "words in a message are no time");
@@ -72,7 +82,14 @@ unittest {
     __gshared ZBuf o;
     o.reset();
     behindInto(o, b, b.oldest + 3 * 86_400);
-    assert(o.slice() == `{"days":3,"files":2,"bytes":74,"oldest":1796428800}`, o.slice());
+    assert(o.slice() == `{"days":3,"files":2,"bytes":74,"oldest":1796428800,"minutes":0,"rows":0,"since":0}`, o.slice());
+
+    // 「[Fable 5.2] The stream beside the transcripts: how many rows wait, and since when the oldest does.」
+    b.rows = 12;
+    b.since = b.oldest + 3 * 86_400 - 41 * 60;
+    o.reset();
+    behindInto(o, b, b.oldest + 3 * 86_400);
+    assert(o.slice() == `{"days":3,"files":2,"bytes":74,"oldest":1796428800,"minutes":41,"rows":12,"since":1796685540}`, o.slice());
 
     sent("/p/part.jsonl", 2 * line);
     sent("/p/s/subagents/agent-a.jsonl", line);
