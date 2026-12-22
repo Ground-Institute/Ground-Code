@@ -427,11 +427,11 @@ unittest {
     auto first = waitingSince(db);
     assert(first > 0, "a row that has not left waits since its own time");
 
-    // The first row lands: what waits now waits since the second row's time.
+    // 「[Fable 5.2] The first row lands: what waits now waits since the second row's time.」
     rowResolved(db, 1, 201, true, first + 60);
     assert(waitingSince(db) == first + 600);
 
-    // A row the node refused is not waited for.
+    // 「[Fable 5.2] A row the node refused is not waited for.」
     rowResolved(db, 2, 400, false, first + 60, "bad");
     assert(waitingSince(db) == 0);
 
