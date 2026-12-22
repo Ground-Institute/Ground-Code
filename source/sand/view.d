@@ -7,7 +7,7 @@ module sand.view;
 
 import hooks : Scope, Control;
 import permission : PermissionScope, Permission;
-import proto : ParsedRites, ParsedRitual, ParsedScope, ParsedControl, ParsedPermission,
+import proto : ParsedRites, ParsedEval, ParsedRitual, ParsedScope, ParsedControl, ParsedPermission,
     ParsedProject, ParsedEnv, ParsedRoute, ParsedAttestation, ParsedModels, ParsedSentry,
     ParsedQntx, ParsedOrg, ParsedPerson, ParsedLaye;
 import strop : Strop;
@@ -17,6 +17,8 @@ import backend : Posting;
 struct ParsedView {
     const(ParsedRites)[] rites;
     size_t ritesCount;
+    const(ParsedEval)[] evals;
+    size_t evalCount;
     const(ParsedRitual)[] rituals;
     size_t ritualCount;
     const(ParsedScope)[] scopes;
@@ -48,6 +50,7 @@ struct ParsedView {
 ParsedView viewOf(PR)(ref immutable PR r) {
     return ParsedView(
         r.rites[0 .. r.ritesCount], r.ritesCount,
+        r.evals[0 .. r.evalCount], r.evalCount,
         r.rituals[0 .. r.ritualCount], r.ritualCount,
         r.scopes[0 .. r.scopeCount], r.scopeCount,
         r.ctrlPool[0 .. r.ctrlPoolLen], r.ctrlPoolLen,
@@ -101,7 +104,7 @@ private ulong fnv1a(string s) {
 }
 
 enum SAND_ABI = fnv1a(layoutOf!Sand ~ layoutOf!ParsedView ~ layoutOf!Scope ~ layoutOf!Control
-    ~ layoutOf!PermissionScope ~ layoutOf!Permission ~ layoutOf!ParsedRites ~ layoutOf!ParsedRitual
+    ~ layoutOf!PermissionScope ~ layoutOf!Permission ~ layoutOf!ParsedRites ~ layoutOf!ParsedEval ~ layoutOf!ParsedRitual
     ~ layoutOf!ParsedScope ~ layoutOf!ParsedControl ~ layoutOf!ParsedPermission ~ layoutOf!ParsedProject
     ~ layoutOf!ParsedEnv ~ layoutOf!ParsedRoute ~ layoutOf!ParsedAttestation ~ layoutOf!ParsedModels
     ~ layoutOf!ParsedSentry ~ layoutOf!ParsedQntx ~ layoutOf!ParsedOrg ~ layoutOf!ParsedPerson ~ layoutOf!ParsedLaye
