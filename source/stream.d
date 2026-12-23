@@ -1037,7 +1037,7 @@ unittest {
     auto first = handOut(db, 21, 1000, 10, list[]);
     assert(first.rows == 1 && list[0] == '[' && list[first.len - 1] == ']', "the list a sky would post");
 
-    // Nobody answered: the row waits for the next pass.
+    // 「[Fable 5.2] Nobody answered: the row waits for the next pass.」
     auto unanswered = handBack(db, 21, first.rows, "", 1001);
     assert(unanswered.landed == 0 && unanswered.short_);
     assert(standing(db).pending == 1);
