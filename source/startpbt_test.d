@@ -53,7 +53,7 @@ unittest {
     while (home[hl] != 0) hl++;
     setenv("HOME", home.ptr, 1);
 
-    enum before = "00000000000000aa", after = "00000000000000bb";
+    enum before = "aaaaaaaaaaaaaaaa", after = "bbbbbbbbbbbbbbbb";
     assert(startSpeaks("startup", "s-1", before));
     assert(startSpeaks("clear", "s-1", before));
     assert(startSpeaks(null, "s-1", before));
