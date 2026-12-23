@@ -2,12 +2,12 @@ module handed;
 
 // "can you at least make sure we have K side obs into T rituals ?"
 // "my original ask is still a real ask"
-// 「[Fable 5.2] One pass of the stream for a ground that reaches no node itself: the list on stdout,」
+// 「[Fable 5.2] One pass of the stream for a ground that reaches no node itself: the list as one line on stdout,」
 // 「[Fable 5.2] as a sky would post it to /api/attestations, then the node's answer on stdin, as」
 // 「[Fable 5.2] whoever ran this got it. The one who runs it posts and signs; ground keeps the rows.」
 
 enum BOOK_COMMAND = q"EOS
-# hand out up to 64 waiting rows as the list a node takes, then read the node's answer:
+# hand out up to 64 waiting rows as the list a node takes, on one line, then read the node's answer:
 ground handed
 # up to 256:
 ground handed 256
@@ -41,8 +41,9 @@ int handleHanded(const(char)[] most) {
     __gshared char[NODE_BODY_CAP] list = "";
     auto b = handOut(db, pid, cast(long) time(null), take, list[]);
     auto wrote = fwrite(list.ptr, 1, b.len, stdout);
-    // 「[Fable 5.2] Closed, so the one who reads the list knows it is whole before answering.」
-    auto closed = fclose(stdout);
+    // 「[Fable 5.2] The list is one line, and its line break says it is whole: through ssh (t, 2026-12-23) a」
+    // 「[Fable 5.2] far side that closed its output was not seen to have while it still read.」
+    auto closed = fwrite("\n".ptr, 1, 1, stdout) == 1 ? fflush(stdout) : -1;
     if (b.rows == 0) return 0;
     if (wrote != b.len || closed != 0) {
         handBack(db, pid, b.rows, "", cast(long) time(null));

@@ -122,7 +122,7 @@ ground keep send http://k.tail.sbvh.nl:8770
 # oldest row of the stream has waited, as the data ag draws:
 ground behind
 
-# hand out up to 64 waiting rows as the list a node takes, then read the node's answer:
+# hand out up to 64 waiting rows as the list a node takes, on one line, then read the node's answer:
 ground handed
 # up to 256:
 ground handed 256
