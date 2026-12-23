@@ -606,6 +606,7 @@ Brief briefing(const Position p, const Flattened f) {
         b.put("x");
         b.putNum(p.throws);
     }
+    const(char)[] sep = ". ";
     if (r.dispatch.length > 0) {
         b.put(". Ground is running this rite itself: it dispatches ");
         b.put(r.dispatch);
@@ -621,6 +622,9 @@ Brief briefing(const Position p, const Flattened f) {
         // 「[Fable 5.2] A named eval is a question and yes is exit 0, so the rite's pass code is the answer it wants.」
         b.put(r.pass == 0 ? ". It is met when the answer is yes: " : ". It is met when the answer is no: ");
         b.put(r.description);
+        // 「[Fable 5.2] On l, 2026-12-23, an agent was told "Does named-eval-proof.txt hold anything?. Write one line":」
+        // 「[Fable 5.2] a question ends itself, and what follows it is not joined by a full stop.」
+        if (r.description[$ - 1] == '?') sep = " ";
     } else {
         // The rite declares its own pass code. Saying 0 when the rite passes on
         // 1 tells the agent the inverse of the condition, and it acts on that.
@@ -630,13 +634,14 @@ Brief briefing(const Position p, const Flattened f) {
         b.put(r.eval);
     }
     if (r.msg.length > 0) {
-        b.put(". ");
+        b.put(sep);
         b.put(r.msg);
+        sep = ". ";
     }
     // "if it goes through the mic, it means both the parent and the child
     // agent would be receivers"
     if (r.mic.length > 0) {
-        b.put(". ");
+        b.put(sep);
         b.put(r.mic);
     }
     return b;

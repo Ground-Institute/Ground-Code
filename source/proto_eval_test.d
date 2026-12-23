@@ -91,6 +91,7 @@ rites shipped {
     eval: sealed
     pass: 1
     catch: 0
+    msg: "Commit what you changed."
   }
   PUSHED {
     eval: "git push -q"
@@ -130,7 +131,7 @@ import rite : Verdict;
 enum shipSecond = step(shipFresh, Verdict.Advance);
 static assert(briefing(shipSecond, ritualEvalFlat).text()
     == "Performing ritual ship, rite 2 of 3: DIRTY. "
-    ~ "It is met when the answer is no: Is nothing left uncommitted?");
+    ~ "It is met when the answer is no: Is nothing left uncommitted? Commit what you changed.");
 static assert(briefing(step(shipSecond, Verdict.Advance), ritualEvalFlat).text()
     == "Performing ritual ship, rite 3 of 3: PUSHED. "
     ~ "It is met when this exits 0: git push -q");
