@@ -300,7 +300,6 @@ struct Control {
     size_t stropIdx; // 0 = no strop; else 1-based index into controls.globalStropPool.
     int interval; // minimum seconds between fires (0 = no limit)
     int commentRun; // fire at this many consecutive comment lines (0 = off)
-    bool timing; // the timing regression notice is asked for here (false = silent)
 }
 
 // Whether T holds a function pointer anywhere in it, field by field.

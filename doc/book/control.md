@@ -114,10 +114,5 @@ A scope that says nothing about it stands everywhere, as before.
 
 ## rewrite_scope-keepOneInput
 
-## stop-timingInput
-
-## stop-quietInput
-A scope that says nothing about timing leaves it off, rather than picking a default up from somewhere.
-
 ## 「[Opus 5.5] pii-urlUser」
 "what comes before the at sign is the URL's user, after `://`."
