@@ -18,8 +18,7 @@ scope {
   origin: "Ground-Institute/Ground-Code"
 
   control {
-    name: "ground-timing"
-    timing: "true"
+    name: "ground-own"
   }
 }
 `);
@@ -105,7 +104,6 @@ project {
   control {
     name: "x"
     event: "Stop"
-    timing: "true"
   }
 }
 `);

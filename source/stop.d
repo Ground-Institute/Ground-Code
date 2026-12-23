@@ -67,22 +67,6 @@ bool agentAsked(bool hasEval, bool gated) {
     return hasEval && !gated;
 }
 
-// "i dont expect normal users to drop everything they do and do ground performance work"
-// "could be a global default, but i want it to be opt in, not on by default"
-
-// So a budget breach is told to whoever asked to hear it: a Stop scope naming
-// this place and carrying a control with timing. A scope naming no path names
-// every project, so a global default is expressible without being shipped on.
-bool timingAsked(S)(const(S)[] scopes, const(char)[] cwd, const(char)[] root) {
-    import hooks : scopeMatchesIn;
-    foreach (ref sc; scopes) {
-        if (!scopeMatchesIn(sc, cwd, root)) continue;
-        foreach (ref c; sc.controls)
-            if (c.timing) return true;
-    }
-    return false;
-}
-
 // A live performance with a rite still to meet.
 bool ritualPending(const(char)[] cwd) {
     import db : openDb, sqlite3_close;
@@ -450,88 +434,6 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
     // A deferred control's message is an immediate row with a gate, and sky
     // hands it in when the gate opens. The Stop hook read a second queue here,
     // with a second receipt and a project-scoped path nothing wrote to.
-    auto t6 = usecNow();
-
-    // Per-event-type timing budgets — once per compaction window
-    {
-        import db : attestationExists, sqlite3_prepare_v2, sqlite3_step, sqlite3_column_int64,
-                        sqlite3_bind_text, sqlite3_finalize, sqlite3_stmt, SQLITE_OK, SQLITE_ROW,
-                        SQLITE_TRANSIENT, cwdTail;
-
-        import controls : stopScopes;
-        import git : repoRoot;
-        if (timingAsked(stopScopes, cwd, repoRoot(cwd))
-            && !attestationExists(db, "GroundedStop", "timing-regression", sessionId)) {
-            struct Budget { string event; long thresholdUs; }
-            static immutable budgets = [
-                // "increase the budget alert hit to 60ms"
-                Budget("PreToolUse",       60_000),
-                Budget("PostToolUse",     400_000),
-                Budget("UserPromptSubmit", 60_000),
-                Budget("Stop",            300_000),
-                Budget("SessionStart",  2_000_000),
-            ];
-
-            enum timingSql = "SELECT AVG(duration_us), COUNT(*) FROM (SELECT duration_us FROM timing WHERE hook_event = ?1 AND project = ?2 ORDER BY id DESC LIMIT 20)\0";
-            auto project = cwdTail(cwd);
-
-            foreach (ref b; budgets) {
-                sqlite3_stmt* stmt;
-                if (sqlite3_prepare_v2(db, timingSql.ptr, -1, &stmt, null) != SQLITE_OK)
-                    continue;
-                sqlite3_bind_text(stmt, 1, b.event.ptr, cast(int) b.event.length, SQLITE_TRANSIENT);
-                sqlite3_bind_text(stmt, 2, project.ptr, cast(int) project.length, SQLITE_TRANSIENT);
-                if (sqlite3_step(stmt) == SQLITE_ROW) {
-                    auto avgUs = sqlite3_column_int64(stmt, 0);
-                    auto sampleCount = sqlite3_column_int64(stmt, 1);
-                    if (sampleCount >= 10 && avgUs > b.thresholdUs) {
-                        sqlite3_finalize(stmt);
-                        auto avgMs = avgUs / 1000;
-                        auto budgetMs = b.thresholdUs / 1000;
-                        // The breakdown is the event's own, averaged over the
-                        // rows the average came from. Stop's phases stood here
-                        // and read as this event's.
-                        import phases : PhaseMeans, regressionLine;
-                        import db : sqlite3_column_text;
-                        import profile : cstr;
-                        PhaseMeans means;
-                        enum phasesSql = "SELECT phases FROM timing WHERE hook_event = ?1 AND project = ?2 ORDER BY id DESC LIMIT 20\0";
-                        sqlite3_stmt* ps;
-                        if (sqlite3_prepare_v2(db, phasesSql.ptr, -1, &ps, null) == SQLITE_OK) {
-                            sqlite3_bind_text(ps, 1, b.event.ptr, cast(int) b.event.length, SQLITE_TRANSIENT);
-                            sqlite3_bind_text(ps, 2, project.ptr, cast(int) project.length, SQLITE_TRANSIENT);
-                            while (sqlite3_step(ps) == SQLITE_ROW)
-                                means.add(cstr(sqlite3_column_text(ps, 0)));
-                            sqlite3_finalize(ps);
-                        }
-                        __gshared ZBuf timingMsg;
-                        timingMsg.reset();
-                        enum VERSION = import(".version");
-                        regressionLine(timingMsg, b.event, avgMs, budgetMs, VERSION, means);
-                        attestEvent(db, "GroundedStop", cwd, sessionId, `{"control":"timing-regression"}`);
-
-                        // "it should send to sentry"
-                        // The same numbers, left for the watcher to post. This
-                        // hook is the one being told it is slow.
-                        {
-                            import sentry : budgetItem;
-                            import outbox : leave;
-                            import core.stdc.time : time;
-                            auto now = cast(long) time(null);
-                            auto it = budgetItem(now, sessionId, b.event, avgMs, budgetMs,
-                                                 VERSION, project, means);
-                            cast(void) leave(db, sessionId, "warn", it, now);
-                        }
-                        sqlite3_close(db);
-                        writeStopResponse(timingMsg.slice());
-                        return 0;
-                    }
-                }
-                sqlite3_finalize(stmt);
-            }
-        }
-    }
-
     auto t7 = usecNow();
 
     // Build phases string for persistence and stderr
@@ -544,7 +446,6 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
         prof.put("us branch="); putInt(prof, branchUs);
         prof.put("us triggers="); putInt(prof, t4-t3);
         prof.put("us deliver="); putInt(prof, t5-t4);
-        prof.put("us timing="); putInt(prof, t7-t6);
         prof.put("us total="); putInt(prof, t7-t0);
         prof.put("us");
         setPhases(prof.slice());
