@@ -169,7 +169,7 @@ long-coin knows three rigs: none, heads, tails. Asked to rig an edge, GitHub ref
 The author foresaw the refusal. Caught, it holds and goes to REST, and what is said about it is the author's sentence, not the exit.
 
 ## 「[Fable 5.2] proto_eval-ritualEvalInput」
-「[Fable 5.2] A quoted value after eval: is a command the rite carries; a bare word names an eval. The walk runs the named one's command, and the briefing asks its question: met when the answer is yes, or no for a rite that passes on 1. A carried eval is briefed with its command, as before.」
+「[Fable 5.2] A quoted value after eval: is a command the rite carries; a bare word names an eval. The walk runs the named one's command. Such a rite opens with its msg, which is the work; held, it says the question and the answer that passes: yes, or no for a rite that passes on 1. A carried eval is briefed with its command, as before.」
 
 ## 「[Fable 5.2] proto_eval-absentEvalInput」
 「[Fable 5.2] A rite naming no eval asks nothing anyone wrote, and is refused as a goto into the dark is.」

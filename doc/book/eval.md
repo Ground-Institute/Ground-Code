@@ -1,4 +1,4 @@
-「[Fable 5.2] An eval is a question with a name. The name is what a rite uses, the description is what ground says to whoever is asked, and the command is what ground runs. Yes is exit 0. A rite carries its eval or names one, and one that is named is written once for every ritual that asks it.」
+「[Fable 5.2] An eval is a question with a name. The name is what a rite uses, the description is what ground says to whoever it holds, and the command is what ground runs. Yes is exit 0. A rite carries its eval or names one, and one that is named is written once for every ritual that asks it.」
 
 ## 「[Fable 5.2] proto_eval-askedInput」
 「[Fable 5.2] The name and the command stand on one line, and the block holds what is said about them. The description is the question as a person would ask it.」

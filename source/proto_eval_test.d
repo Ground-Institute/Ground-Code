@@ -76,6 +76,9 @@ eval sealed "git status --porcelain" {
 `;
 static assert(validateRituals(parsePbt(dupInput)).text() == "eval sealed is declared twice");
 
+// "well, the eval description isnt the work right?"
+// "but when it blocks the agent could be told simply what the description is, but you dont start with it."
+// "that is what msg in a rite is for."
 // 「[Fable 5.2] A rite carries its eval or names one: a quoted value is a command, a bare word a name.」
 // 「[Fable 5.2] book: proto_eval-ritualEvalInput」
 enum ritualEvalInput = `
@@ -91,7 +94,8 @@ rites shipped {
     eval: sealed
     pass: 1
     catch: 0
-    msg: "Commit what you changed."
+    msg: "Commit what you changed"
+    mic: "Still dirty."
   }
   PUSHED {
     eval: "git push -q"
@@ -120,9 +124,11 @@ static assert(ritualEvalFlat.rites[0].description == "Is nothing left uncommitte
 static assert(ritualEvalFlat.rites[2].eval == "git push -q");
 static assert(ritualEvalFlat.rites[2].description == "");
 
-// 「[Fable 5.2] The briefing says the question and the answer that passes; a carried eval's reads as before.」
+// 「[Fable 5.2] A rite that names an eval opens with its msg. Held, it says the question and the answer that passes.」
 enum shipFresh = start("ship", ritualEvalFlat.count);
 static assert(briefing(shipFresh, ritualEvalFlat).text()
+    == "Performing ritual ship, rite 1 of 3: KEPT");
+static assert(briefing(shipFresh, ritualEvalFlat, true).text()
     == "Performing ritual ship, rite 1 of 3: KEPT. "
     ~ "It is met when the answer is yes: Is nothing left uncommitted?");
 
@@ -130,11 +136,18 @@ import ritual : step;
 import rite : Verdict;
 enum shipSecond = step(shipFresh, Verdict.Advance);
 static assert(briefing(shipSecond, ritualEvalFlat).text()
+    == "Performing ritual ship, rite 2 of 3: DIRTY. Commit what you changed. Still dirty.");
+static assert(briefing(shipSecond, ritualEvalFlat, true).text()
     == "Performing ritual ship, rite 2 of 3: DIRTY. "
-    ~ "It is met when the answer is no: Is nothing left uncommitted? Commit what you changed.");
-static assert(briefing(step(shipSecond, Verdict.Advance), ritualEvalFlat).text()
+    ~ "It is met when the answer is no: Is nothing left uncommitted? Still dirty.");
+
+// 「[Fable 5.2] A carried eval reads as it did, fresh and held.」
+enum shipThird = step(shipSecond, Verdict.Advance);
+static assert(briefing(shipThird, ritualEvalFlat).text()
     == "Performing ritual ship, rite 3 of 3: PUSHED. "
     ~ "It is met when this exits 0: git push -q");
+static assert(briefing(shipThird, ritualEvalFlat, true).text()
+    == briefing(shipThird, ritualEvalFlat).text());
 
 // 「[Fable 5.2] book: proto_eval-absentEvalInput」
 enum absentEvalInput = `
