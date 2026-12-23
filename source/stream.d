@@ -994,3 +994,61 @@ unittest {
     remove(p.ptr);
     assert(!streamHeld(), "taken away, it streams");
 }
+
+// "can you at least make sure we have K side obs into T rituals ?"
+// "my original ask is still a real ask"
+// 「[Fable 5.2] On t, 2026-12-23, the store in the ritual box held 774 rows and its ground no node it」
+// 「[Fable 5.2] could reach: the box opens nothing on T and holds no key. A pass is handed to whoever」
+// 「[Fable 5.2] runs ground instead (handed.d): the list as a sky would post it, and the node's answer」
+// 「[Fable 5.2] taken back. A row waits until the node answered it, as under a sky.」
+Built handOut(sqlite3* db, long pid, long now, long take, char[] into) {
+    Built b;
+    if (claimStream(db, pid, take) > 0) b = buildBatch(db, pid, now, into);
+    if (b.rows == 0) {
+        claimReleased(db, pid);
+        if (into.length >= 2) {
+            into[0] = '[';
+            into[1] = ']';
+            b.len = 2;
+        }
+    }
+    return b;
+}
+
+// 「[Fable 5.2] The answer to a list handed out, row by row as a sky reads it. No answer at all is」
+// 「[Fable 5.2] short of every row, and they wait.」
+Resolved handBack(sqlite3* db, long pid, long rows, const(char)[] reply, long now) {
+    Resolved r;
+    if (reply.length > 0) r = resolveBatch(db, pid, rows, reply, now);
+    else r.short_ = rows > 0;
+    claimReleased(db, pid);
+    return r;
+}
+
+unittest {
+    import db : sqlite3_open, sqlite3_close, applySchema, attestEventAt;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    assert(applySchema(db));
+    attestEventAt(db, "Stop", "/tmp", "sess-h", `{"session_id":"sess-h","stop_hook_active":false}`,
+        "2026-12-23T09:03:26Z", 34349);
+
+    __gshared char[65536] list = "";
+    auto first = handOut(db, 21, 1000, 10, list[]);
+    assert(first.rows == 1 && list[0] == '[' && list[first.len - 1] == ']', "the list a sky would post");
+
+    // 「[Fable 5.2] Nobody answered: the row waits for the next pass.」
+    auto unanswered = handBack(db, 21, first.rows, "", 1001);
+    assert(unanswered.landed == 0 && unanswered.short_);
+    assert(standing(db).pending == 1);
+
+    auto again = handOut(db, 22, 1002, 10, list[]);
+    assert(again.rows == 1, "it is handed out again");
+    auto took = handBack(db, 22, again.rows, `{"results":[{"status":201,"answer":{"id":"a","status":"created"}}]}`, 1003);
+    assert(took.landed == 1 && !took.retry && !took.short_);
+    assert(standing(db).pending == 0);
+
+    auto nothing = handOut(db, 23, 1004, 10, list[]);
+    assert(nothing.rows == 0 && list[0 .. nothing.len] == "[]", "nothing waits, and the list says so");
+    sqlite3_close(db);
+}
