@@ -25,15 +25,15 @@ unittest {
     static immutable one = [says("garden", "water it")];
     static immutable two = [says("garden", "water it twice")];
     static immutable moved = [says("gardenw", "ater it")];
-    const(Scope)[] first = [at("/garden/", one)];
-    const(Scope)[] second = [at("/garden/", two)];
-    const(Scope)[] third = [at("/garden/", moved)];
+    const(Scope)[1] first = [at("/garden/", one)];
+    const(Scope)[1] second = [at("/garden/", two)];
+    const(Scope)[1] third = [at("/garden/", moved)];
     char[16] a = 0, b = 0, c = 0;
-    assert(startDigest(first, "/agents/orchard/work", a) == "", "pbt for elsewhere is nothing here");
-    assert(startDigest(first, "/agents/garden/work", a).length == 16);
-    assert(startDigest(first, "/agents/garden/work", b) == a);
-    assert(startDigest(second, "/agents/garden/work", b) != a, "other words are other pbt");
-    assert(startDigest(third, "/agents/garden/work", c) != a, "a name's end is not its words' start");
+    assert(startDigest(first[], "/agents/orchard/work", a) == "", "pbt for elsewhere is nothing here");
+    assert(startDigest(first[], "/agents/garden/work", a).length == 16);
+    assert(startDigest(first[], "/agents/garden/work", b) == a);
+    assert(startDigest(second[], "/agents/garden/work", b) != a, "other words are other pbt");
+    assert(startDigest(third[], "/agents/garden/work", c) != a, "a name's end is not its words' start");
 }
 
 // 「[Opus 5.6] A new session is always spoken to. One that goes on is spoken to where the pbt is other than」
