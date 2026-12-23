@@ -515,7 +515,7 @@ int handleDrive(int argc, const(char)** argv) {
             // every fifteen seconds and tells nobody.
             if (opensRite(res) && found.p.agentSession.length > 0)
                 writeNote(db, found.p.agentSession, "rite-open",
-                          briefing(found.p, flat).text());
+                          briefing(found.p, flat, true).text());
 
             if (movesWalk(res, found.p)) {
                 moved = true;

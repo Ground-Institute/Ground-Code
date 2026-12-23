@@ -168,6 +168,8 @@ struct FlatRite {
     string group;
     string name;
     string eval;
+    // 「[Fable 5.2] What a named eval asks, in words. Empty for an eval the rite carries.」
+    string description;
     // Run before the agent has the mic, once per entry into the rite.
     string run;
     // "<owner>/<repo> <workflow>", and the fragment whose lines become -f.
@@ -341,6 +343,14 @@ Flattened flatten(PR)(auto ref const PR r, size_t ritualIdx) {
                 fr.group = grp.name;
                 fr.name = src.name;
                 fr.eval = src.eval;
+                // 「[Fable 5.2] A rite that names an eval walks with that eval's command and question.」
+                if (src.named.length > 0)
+                    foreach (ei; 0 .. r.evalCount) {
+                        if (r.evals[ei].name != src.named) continue;
+                        fr.eval = r.evals[ei].eval;
+                        fr.description = r.evals[ei].description;
+                        break;
+                    }
                 fr.run = src.run;
                 fr.dispatch = src.dispatch;
                 fr.inputs = src.inputs;
