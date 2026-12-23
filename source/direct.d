@@ -244,24 +244,29 @@ enum SET_ASIDE_SQL = "SELECT rowid, json_object('id', id, 'subjects', json(subje
 
 // The set-aside rows after rowid `after`, at most `most` and no more once past
 // `mostBytes`, into `b`: starts are their rowids, end the last one taken.
-void rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes) {
+// 「[Fable 5.2] True when the store was read to its end and held no row to take: none is set aside after `after`.」
+bool rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes) {
     import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_bind_int64, sqlite3_step,
-        sqlite3_column_int64, sqlite3_column_text, sqlite3_finalize, SQLITE_OK, SQLITE_ROW;
+        sqlite3_column_int64, sqlite3_column_text, sqlite3_finalize, SQLITE_OK, SQLITE_ROW, SQLITE_DONE;
     b.reset();
     b.end = after;
     b.put("[");
     scope (exit) b.put("]");
     enum sql = SET_ASIDE_SQL;
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     scope (exit) sqlite3_finalize(stmt);
     sqlite3_bind_int64(stmt, 1, after);
     sqlite3_bind_int64(stmt, 2, most);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    bool unread = false;
+    for (;;) {
+        auto step = sqlite3_step(stmt);
+        if (step == SQLITE_DONE) return b.rows == 0 && !unread;
+        if (step != SQLITE_ROW) return false;
         if (b.rows > 0 && b.len >= mostBytes) break;
         auto rowid = sqlite3_column_int64(stmt, 0);
         auto text = sqlite3_column_text(stmt, 1);
-        if (text is null) continue;
+        if (text is null) { unread = true; continue; }
         size_t n = 0;
         while (text[n] != 0) n++;
         auto mark = b.len;
@@ -276,6 +281,17 @@ void rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes
         b.rows++;
         b.end = rowid;
     }
+    return false;
+}
+
+// 「[Fable 5.2] The store's newest rowid, 0 for an empty store or one that would not say.」
+long newestRow(sqlite3* db) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_column_int64, sqlite3_finalize, SQLITE_OK, SQLITE_ROW;
+    enum sql = "SELECT coalesce(max(rowid), 0) FROM attestations\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return 0;
+    scope (exit) sqlite3_finalize(stmt);
+    return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
 }
 
 // ---- a file the node refused a line of ----
@@ -360,6 +376,26 @@ private void recordSent(const(char)[] path, long offset) {
     if (f is null) return;
     fprintf(f, "%.*s\t%lld\n", cast(int) path.length, path.ptr, offset);
     fclose(f);
+}
+
+// 「[Opus 5.5] All of the file at `at`, held by malloc for the caller to free; empty when there is」
+// 「[Opus 5.5] none, it would not read, or there is no memory to hold it.」
+const(char)[] readWhole(const(char)* at) {
+    import core.stdc.stdio : fopen, fread, fclose, fseek, ftell, SEEK_END, SEEK_SET;
+    import core.stdc.stdlib : malloc, free;
+    if (at is null) return null;
+    auto f = fopen(at, "rb");
+    if (f is null) return null;
+    scope (exit) fclose(f);
+    fseek(f, 0, SEEK_END);
+    auto size = ftell(f);
+    if (size <= 0) return null;
+    fseek(f, 0, SEEK_SET);
+    auto text = cast(char*) malloc(cast(size_t) size);
+    if (text is null) return null;
+    auto n = fread(text, 1, cast(size_t) size, f);
+    if (n == 0) { free(text); return null; }
+    return text[0 .. n];
 }
 
 // ---- the sending ----
@@ -548,9 +584,16 @@ private void sendRows(const(char)[] primary, const(char)[] node, sqlite3* db,
     __gshared Batch b;
     bool any = false;
     while (!s.halt && cast(long) time(null) < deadline) {
-        rowsBatch(db, b, from, s.pace.rows, s.pace.bytes);
+        // "a way to still be able to deal with the situ before i fix it for real ?"
+        // 「[Fable 5.2] A search that found nothing is not made again: the store was read to its end, so the」
+        // 「[Fable 5.2] rows are sent up to the newest it held when the search began. On l on 2026-12-22 nothing」
+        // 「[Fable 5.2] moved them past row 2324941 of 4639521, and every pass read the store from there: the」
+        // 「[Fable 5.2] skies read 11,462 MiB in 90 s.」
+        auto newest = newestRow(db);
+        auto none = rowsBatch(db, b, from, s.pace.rows, s.pace.bytes);
         if (b.rows == 0) {
             if (b.len > 2) { s.ok = false; s.say("a set-aside row larger than the node takes"); }
+            else if (none && newest > from) recordSent(STORE_KEY, newest);
             break;
         }
         auto asked = usecNow();
@@ -610,23 +653,18 @@ private void sendDir(const(char)[] primary, const(char)[] node, const(char)[] di
 // node (…/n/<name>): asked with no path on the node, it signs. `node` is the
 // node itself, reached directly.
 Sent sendDirect(const(char)[] primary, const(char)[] node, const(char)[][] roots, int seconds) {
-    import core.stdc.stdio : fopen, fread, fclose;
+    import core.stdc.stdlib : free;
     import core.stdc.time : time;
     Sent s;
-    __gshared char[4 * 1024 * 1024] sentLines = 0;
-    size_t n = 0;
-    auto at = sentFile();
-    if (at !is null) {
-        auto f = fopen(at, "r");
-        if (f !is null) { n = fread(sentLines.ptr, 1, sentLines.length, f); fclose(f); }
-    }
-    __gshared char[1024 * 1024] stuckLines = 0;
-    size_t sn = 0;
-    auto st = stuckFile();
-    if (st !is null) {
-        auto f = fopen(st, "r");
-        if (f !is null) { sn = fread(stuckLines.ptr, 1, stuckLines.length, f); fclose(f); }
-    }
+    // 「[Opus 5.5] Read whole, as ground behind reads it. Read up to 4 MiB on l on 2026-12-22, a file's」
+    // 「[Opus 5.5] newest offsets stood past what was read: each pass began it again at an older one」
+    // 「[Opus 5.5] and sent the same lines until its time ran out, and no file after it was sent.」
+    auto sentText = readWhole(sentFile());
+    scope (exit) free(cast(void*) sentText.ptr);
+    auto stuckText = readWhole(stuckFile());
+    scope (exit) free(cast(void*) stuckText.ptr);
+    auto sentLines = sentText, stuckLines = stuckText;
+    auto n = sentLines.length, sn = stuckLines.length;
     auto deadline = cast(long) time(null) + seconds;
     // The hook rows set aside first, read from the store without its write
     // lock: 156 MB of them against 2.5 GB of transcript lines on 2026-11-21.
@@ -655,6 +693,12 @@ const(char)[] directNodeOf(const(char)[] content) {
     auto t = content[a .. e];
     bool http = (t.length > 7 && t[0 .. 7] == "http://") || (t.length > 8 && t[0 .. 8] == "https://");
     return http ? t : "";
+}
+
+// 「[Opus 5.5] Whether a node is kept that this ground's skies send to directly.」
+bool directNodeKept() {
+    __gshared char[512] buf = 0;
+    return directNodeOf(readSmall("direct-node", buf[])).length > 0;
 }
 
 // When a node that was slow or away may be sent to again, kept as direct-rest.

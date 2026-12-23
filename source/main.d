@@ -120,6 +120,10 @@ extern (C) int main(int argc, const(char)** argv) {
             }
             return handleKeep();
         }
+        if (cmd == "behind") {
+            import behind : handleBehind;
+            return handleBehind();
+        }
         if (cmd == "decay") {
             import decay : decayDb;
             import db : openDb, sqlite3_close;

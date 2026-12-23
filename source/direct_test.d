@@ -28,6 +28,28 @@ unittest {
     assert(sentUpTo(kept, "/t/c.jsonl") == 0);
 }
 
+unittest {
+    // 「[Opus 5.5] A file's newest offset past 4 MiB of what was sent is the one it is sent on from.」
+    import direct : readWhole;
+    import core.stdc.stdio : fopen, fwrite, fclose, remove;
+    import core.stdc.stdlib : free;
+    enum at = "/tmp/ground-direct-sent-test\0";
+    auto f = fopen(at.ptr, "wb");
+    assert(f !is null);
+    enum other = "/t/other.jsonl\t1234567890\n";
+    foreach (i; 0 .. (5 * 1024 * 1024) / other.length) fwrite(other.ptr, 1, other.length, f);
+    enum first = "/t/a.jsonl\t121645386\n", newest = "/t/a.jsonl\t129061314\n";
+    fwrite(first.ptr, 1, first.length, f);
+    fwrite(newest.ptr, 1, newest.length, f);
+    fclose(f);
+    scope (exit) remove(at.ptr);
+    auto text = readWhole(at.ptr);
+    scope (exit) free(cast(void*) text.ptr);
+    assert(text.length > 5 * 1024 * 1024);
+    assert(sentUpTo(text, "/t/a.jsonl") == 129061314);
+    assert(readWhole("/tmp/ground-direct-sent-none\0".ptr).length == 0);
+}
+
 private const(char)[] asked(sqlite3* db, const(char)[] json, const(char)* q) {
     __gshared char[4096] out_ = 0;
     sqlite3_stmt* s;
@@ -192,9 +214,25 @@ unittest {
     assert(b.rows == 1 && b.starts[0] == 5, "from where they were last sent");
     rowsBatch(db, b, 0, 2, 64 * 1024);
     assert(b.rows == 2 && b.end == 4, "no more rows than asked");
-    rowsBatch(db, b, 5, 16, 64 * 1024);
+    assert(!rowsBatch(db, b, 0, 2, 64 * 1024), "rows taken: the store is not said to hold none");
+    assert(rowsBatch(db, b, 5, 16, 64 * 1024), "read to its end, the store holds none after the last");
     assert(b.rows == 0, "nothing after the last");
     assert(STORE_KEY.length > 0);
+
+    // 「[Fable 5.2] A search that found nothing is not made again: the rows are sent up to the store's」
+    // 「[Fable 5.2] newest, so the next search begins there and not where the last row set aside stood.」
+    import direct : newestRow;
+    enum later = "INSERT INTO attestations (id, subjects, predicates, contexts, actors, timestamp, source, attributes, qntx_at) VALUES "
+        ~ "('f', '[\"s\"]', '[\"transcript:line\"]', '[\"c\"]', '[\"ground\"]', '2026-10-01T00:00:00Z', 'ground', '{\"line\":\"l\"}', 2),"
+        ~ "('g', '[\"s\"]', '[\"Stop\"]', '[\"c\"]', '[\"ground\"]', '2026-10-01T00:00:00Z', 'ground', '{\"x\":4}', 1797000000)\0";
+    assert(sqlite3_exec(db, later.ptr, null, null, null) == SQLITE_OK);
+    assert(newestRow(db) == 7, "the newest row, whatever it is");
+    assert(rowsBatch(db, b, 5, 16, 64 * 1024) && b.rows == 0, "rows came after, none of them set aside");
+    assert(rowsBatch(db, b, newestRow(db), 16, 64 * 1024), "and from the newest there is nothing to read");
+    enum aside = "INSERT INTO attestations (id, subjects, predicates, contexts, actors, timestamp, source, attributes, qntx_at) VALUES "
+        ~ "('h', '[\"s\"]', '[\"Stop\"]', '[\"c\"]', '[\"ground\"]', '2026-10-01T00:00:00Z', 'ground', '{\"x\":5}', 2)\0";
+    assert(sqlite3_exec(db, aside.ptr, null, null, null) == SQLITE_OK);
+    assert(!rowsBatch(db, b, 7, 16, 64 * 1024) && b.rows == 1 && b.starts[0] == 8, "a row set aside after it is still taken");
     sqlite3_close(db);
 }
 

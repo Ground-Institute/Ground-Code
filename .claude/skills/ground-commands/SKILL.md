@@ -33,8 +33,15 @@ ground laye
 # what this ground's pbt says of its laye, as the data that laye reads:
 ground laye json
 
+# the name each node this ground names says of itself, on the card its key signed:
+ground node
+
 # say something to the session that holds a name, as this session, by its own key:
 ground say Slate "the build on k is red"
+
+# say it with an A2UI v1.0 surface beside the words: the file holds one A2UI
+# message, or a list of them, each with "version": "1.0":
+ground say Slate --a2ui which-first.json "Which do I do first?"
 
 # whether what was said was received, by the Task the saying answered with:
 ground heard Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
@@ -45,6 +52,12 @@ ground received 01a1d0c3-0922-759f-a495-a1e92e3a6851
 
 # bring this session's memory in step with its Memory Store at its node, both ways:
 ground memory
+
+# an Error a person was shown, told to Sentry whole: what was drawn, then the
+# Error as sacred-error writes it, as the last line. ag hands it so; prints
+# "left for Sentry" once it is left, and why not otherwise:
+ground errored ag "a press errored: /api/collected/release answered 502
+{\"id\":\"ag-2026-11-28T10:42:32Z-1\",\"severity\":\"error\",\"context\":{\"surface\":\"ag\"},\"title\":\"a press was not done\",\"at\":\"2026-11-28T10:42:32Z\",\"source\":\"ag\"}"
 
 # what waits for this session, and what it said that waits for another, as mycelia kept them:
 ground collected
@@ -104,6 +117,9 @@ ground scrub < text
 ground keep
 # what is kept sent to a node reached directly, the primary signing and carrying none of it:
 ground keep send http://k.tail.sbvh.nl:8770
+
+# how many days of transcripts the node has not been sent, as the data ag draws:
+ground behind
 
 # strip the bulk out of the db (make install does):
 ground decay

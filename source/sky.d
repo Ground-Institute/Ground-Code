@@ -87,11 +87,11 @@ private bool receipt(sqlite3* db, const(char)[] msgId, const(char)[] projectCont
         // this is what completes it.
         import say : NEWS_ROW, toldTheNode;
         if (sessionId.length > 0 && msgId.length > NEWS_ROW.length && msgId[0 .. NEWS_ROW.length] == NEWS_ROW) {
-            // Said apart from the hand-over, and again when the node does not
-            // answer: a node still answering the saying itself answered no
-            // receipt sent four seconds after it, and the Task of what the
-            // session had in hand ended as not received. The session is not
-            // kept waiting on the node for it.
+            // 「[Fable 5.2] Said apart from the hand-over, and again when the node does not」
+            // 「[Fable 5.2] answer: a node still answering the saying itself answered no」
+            // 「[Fable 5.2] receipt sent four seconds after it, and the Task of what the」
+            // 「[Fable 5.2] session had in hand ended as not received. The session is not」
+            // 「[Fable 5.2] kept waiting on the node for it.」
             import core.sys.posix.unistd : fork, _exit, sleep;
             import core.sys.posix.signal : signal, SIGCHLD, SIG_IGN;
             signal(SIGCHLD, SIG_IGN);
@@ -656,7 +656,10 @@ int handleSky(int argc, const(char)** argv) {
                     auto done = carry(sessionId);
                     // 「[Fable 5.2] A session with no name, or a node that keeps no memory,」
                     // 「[Fable 5.2] carries nothing and is no failure of the carrying.」
-                    if (!done.ok && !done.nothingToCarry)
+                    // "Error is the wrong category here"
+                    // 「[Opus 5.5] Nor is a node that did not serve the memory: its outage is its own (failedCarrying).」
+                    import memory : failedCarrying;
+                    if (failedCarrying(done))
                         toSentry("sky.memory", "a memory was not brought in step with the node", 1, sessionId, done.why.slice());
                     _exit(0);
                 }
@@ -800,14 +803,14 @@ int handleSky(int argc, const(char)** argv) {
             // Held while stream.hold stands beside the store (stream.d).
             import stream : streamHeld;
             if (node.url.length > 0 && now >= streamBackoffUntil && !streamHeld()) {
-                import stream : streamPass, paceLanded, paceFailed;
+                import stream : streamPass, paceLanded, paceFailed, saidToSentry;
                 auto pass = streamPass(db, node.url, myPid, now, pace.take, streamed);
                 if (pass.ok) {
                     if (pass.sent) paceLanded(pace, pass.grow);
                 } else {
-                    auto atMost = paceFailed(pace);
+                    paceFailed(pace);
                     streamBackoffUntil = now + pace.wait;
-                    if (atMost || pass.odd) streamFailed(sessionId, pass, pace.wait);
+                    if (saidToSentry(pass)) streamFailed(sessionId, pass, pace.wait);
                 }
             }
             // "claude sessions should no longer be allowed to edit their own governance"
@@ -874,10 +877,12 @@ int handleSky(int argc, const(char)** argv) {
             if (node.sandUrl.length > 0 && originLen > 0 && now >= cometBackoffUntil) {
                 import comet : land, Landed;
                 auto landing = land(node.sandUrl, getHome(), originBuf[0 .. originLen]);
-                if (landing.what == Landed.failed) {
+                if (landing.what == Landed.failed || landing.what == Landed.unserved)
                     cometBackoffUntil = now + SHIP_BACKOFF_SEC;
+                // "Error is the wrong category here"
+                // 「[Opus 5.5] Only a landing that failed is ground's to say; a node that did not serve is the node's.」
+                if (landing.what == Landed.failed)
                     toSentry("sky.comet", cast(string) landing.why(), -1, sessionId, "");
-                }
                 // 「[Opus 5.5] A comet the node does not keep is asked for again when the node says it could be.」
                 if (landing.wait > 0 && now + landing.wait > cometBackoffUntil)
                     cometBackoffUntil = now + landing.wait;
@@ -1155,9 +1160,15 @@ private void lifecycleNote(sqlite3* db, const(char)[] sessionId, const(char)[] l
 // carries that tree's branch and subject.
 private __gshared const(char)[] skyCwd = "";
 
+// 「[Opus 5.5] The dsn of the pass under way, for the post each event is given to.」
+private __gshared const(char)[] skyDsn = "";
+// 「[Fable 5.2] And the node's, where an error goes first (proto.d, ParsedSentry).」
+private __gshared const(char)[] skyNode = "";
+
 // Whatever is pending for this session, posted. False when a post did not
 // land, which is what the caller backs off on. Nothing pending is true.
 private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, int pid, long now) {
+    import http : Http;
     import sentry : Batch, envelopeInto, postText, LOG_TYPE, LOG_CONTENT, METRIC_TYPE, METRIC_CONTENT;
     import outbox;
     import hooktiming;
@@ -1167,15 +1178,39 @@ private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, i
     __gshared char[280_000] envelope = void;
     logs = Batch!().init;
     if (outbox.claimOutbox(db, sessionId, pid, now) > 0) {
-        outbox.claimedInto(db, pid, logs);
-        auto n = envelopeInto(logs, dsn, LOG_CONTENT, LOG_TYPE, envelope[]);
-        auto r = postText(dsn, envelope[0 .. n]);
-        auto landed = r.status == 200;
-        outbox.claimResolved(db, pid, landed, now);
-        if (!landed) {
-            shipFailed(sessionId, "the outbox post", r.status, r.why());
+        // "errors should go to sentry as errors"
+        // 「[Opus 5.5] The claim's events first, each in an envelope of its own, then its logs」
+        // 「[Opus 5.5] in one. The claim is shipped only when all of it landed.」
+        __gshared Http refused;
+        refused = Http.init;
+        static bool postEvent(const(char)[] ev) {
+            import sentry : postOne = postEvent;
+            auto r = postOne(skyNode, skyDsn, ev, envelope[]);
+            if (r.status != 200) refused = r;
+            return r.status == 200;
+        }
+        skyDsn = dsn;
+        {
+            import controls : nodeDsnHere;
+            skyNode = nodeDsnHere();
+        }
+        if (!outbox.claimedEvents!postEvent(db, pid)) {
+            outbox.claimResolved(db, pid, false, now);
+            shipFailed(sessionId, "an error event's post", refused.status, refused.why());
             return false;
         }
+        outbox.claimedInto(db, pid, logs);
+        if (logs.count > 0) {
+            auto n = envelopeInto(logs, dsn, LOG_CONTENT, LOG_TYPE, envelope[]);
+            auto r = postText(dsn, envelope[0 .. n]);
+            auto landed = r.status == 200;
+            if (!landed) {
+                outbox.claimResolved(db, pid, false, now);
+                shipFailed(sessionId, "the outbox post", r.status, r.why());
+                return false;
+            }
+        }
+        outbox.claimResolved(db, pid, true, now);
     }
 
     __gshared Batch!() metrics;
@@ -1233,8 +1268,9 @@ private void storeRefused(const(char)[] sessionId, const(char)[] what, int code)
 }
 
 // A pass the node did not take. Sentry is told and no session is: the retry
-// is the design, and a step inside it was never a failure of intention. Told
-// when the wait reaches 5m, and at once for a reply that is not an outage.
+// 「[Opus 5.5] is the design, and a step inside it was never a failure of intention.」
+// 「[Opus 5.5] Told only for a reply that is not an outage (stream.d saidToSentry): the node's own」
+// 「[Opus 5.5] outage is the node's, however long it lasts.」
 private void streamFailed(const(char)[] sessionId, const ref Pass pass, long wait) {
     __gshared char[600] said = 0;
     size_t n;

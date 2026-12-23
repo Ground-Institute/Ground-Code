@@ -26,5 +26,10 @@ extern (C) int main(int argc, char** argv) {
             return clickMain(home, which);
         }
     }
-    return tmuxMain(home, cast(long) time(null));
+    // 「[Opus 5.5] tmux gives the width it draws the row in: ground_tmux #{client_width}.」
+    size_t width = 0;
+    if (argc >= 2 && argv[1] !is null)
+        for (size_t k = 0; argv[1][k] >= '0' && argv[1][k] <= '9'; k++)
+            width = width * 10 + (argv[1][k] - '0');
+    return tmuxMain(home, cast(long) time(null), width);
 }

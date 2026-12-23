@@ -138,7 +138,7 @@ void holdLandedHere() {
 // The Sand the library at path hands over when its ABI is the engine's, else null and r says why.
 // 「[Opus 5.5] Each sand refused is its own reason, after the one before it, and names its file.」
 private const(Sand)* openSand(const(char)* path, ref SandLoad r) {
-    import core.sys.posix.dlfcn : dlopen, dlsym, dlerror, RTLD_NOW, RTLD_LOCAL;
+    import sand.lib : SandLib, openLib, symLib;
     import core.sys.posix.unistd : access, F_OK;
     if (access(path, F_OK) != 0) return null;
     void about() {
@@ -146,11 +146,13 @@ private const(Sand)* openSand(const(char)* path, ref SandLoad r) {
         r.said.put(path[0 .. lengthOf(path)]);
         r.said.put(": ");
     }
-    auto lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-    if (lib is null) { about(); refuse(r, "the sand did not load: ", dlerror()); return null; }
+    __gshared SandLib lib;
+    __gshared ZBuf said;
+    said.reset();
+    if (!openLib(path, lib, said)) { about(); refuse(r, "the sand did not load: ", said.slice()); return null; }
     alias SandFn = extern (C) const(Sand)* function();
-    auto fn = cast(SandFn) dlsym(lib, "ground_sand");
-    if (fn is null) { about(); refuse(r, "the sand hands over nothing: ", dlerror()); return null; }
+    auto fn = cast(SandFn) symLib(lib, "ground_sand", said);
+    if (fn is null) { about(); refuse(r, "the sand hands over nothing: ", said.slice()); return null; }
     auto s = fn();
     if (s is null) { about(); refuse(r, "the sand handed over null", null); return null; }
     if (s.abi != SAND_ABI) {
@@ -167,7 +169,7 @@ private const(Sand)* openSand(const(char)* path, ref SandLoad r) {
 
 // The library stays open for the life of the process: the engine reads its data until exit.
 SandLoad loadSand(const(char)* path) {
-    import core.sys.posix.dlfcn : dlopen, dlsym, dlerror, RTLD_NOW, RTLD_LOCAL;
+    import sand.lib : SandLib, openLib, symLib;
     import core.sys.posix.unistd : access, F_OK;
     import controls : holdSand;
 
@@ -175,12 +177,14 @@ SandLoad loadSand(const(char)* path) {
     holdSand(null);
     if (access(path, F_OK) != 0) return r;
 
-    auto lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-    if (lib is null) return refuse(r, "the sand did not load: ", dlerror());
+    __gshared SandLib lib;
+    __gshared ZBuf said;
+    said.reset();
+    if (!openLib(path, lib, said)) return refuse(r, "the sand did not load: ", said.slice());
 
     alias SandFn = extern (C) const(Sand)* function();
-    auto fn = cast(SandFn) dlsym(lib, "ground_sand");
-    if (fn is null) return refuse(r, "the sand hands over nothing: ", dlerror());
+    auto fn = cast(SandFn) symLib(lib, "ground_sand", said);
+    if (fn is null) return refuse(r, "the sand hands over nothing: ", said.slice());
     return acceptSand(fn());
 }
 
@@ -204,13 +208,9 @@ SandLoad acceptSand(const(Sand)* s) {
     return r;
 }
 
-private SandLoad refuse(ref SandLoad r, const(char)[] what, const(char)* loader) {
+private SandLoad refuse(ref SandLoad r, const(char)[] what, const(char)[] loader) {
     r.what = SandHeld.refused;
     r.said.put(what);
-    if (loader !is null) {
-        size_t n = 0;
-        while (loader[n] != 0) n++;
-        r.said.put(loader[0 .. n]);
-    }
+    r.said.put(loader);
     return r;
 }

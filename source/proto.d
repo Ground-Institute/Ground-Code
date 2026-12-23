@@ -17,6 +17,12 @@ import sand.text : SAND_TEXT;
 private enum _sand = SAND_TEXT;
 enum pbtCounts = countPbt(_sand);
 
+// "Ground ships no controls: they are each user's own"
+// 「[Opus 5.5] A test parses fixtures of its own into a ParseResult whatever the sand holds, and」
+// 「[Opus 5.5] the sand may hold none: under -unittest the pools keep room for them. A built」
+// 「[Opus 5.5] sand's pools are sized by its counts alone, as before.」
+version (unittest) enum fixtureRoom = 64; else enum fixtureRoom = 0;
+
 // --- Intermediate structs — sized by pass 1 ---
 
 struct ParsedPermission {
@@ -135,8 +141,8 @@ struct ParsedProject {
 struct ParsedOrg {
     string name;
     string github;
-    // The Actions minutes a month includes. GitHub says how many were used and
-    // never how many were included, so the quota is the operator's to state.
+    // 「[Fable 5.2] The Actions minutes a month includes, in Linux minutes. GitHub says how many」
+    // 「[Fable 5.2] were free only once it charges, so until then the operator's word stands.」
     // Zero is none stated, and nothing is measured against it.
     long actionsMinutes;
     ParsedSentry sentry;
@@ -282,9 +288,15 @@ struct ParsedModels {
 
 // The one place a dsn is set, at the top level, in a project or in a ritual.
 // A performance reports to the nearest one, and no host is invented for it.
+//
+// "so what if that dsn is our own node, and it forwards?"
+// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+// 「[Fable 5.2] node is that 2nd dsn, the node's own (ix/sentry). An error goes to it, and to dsn when」
+// 「[Fable 5.2] the node did not take it; a log and a metric go to dsn, as the node keeps only errors.」
 struct ParsedSentry {
     bool present;
     string dsn;
+    string node;
 }
 
 // "no double or split config, they all need to go to the same call from the same token"
@@ -322,17 +334,17 @@ struct ParseResult {
     size_t ritesCount;
     ParsedRitual[32] rituals;
     size_t ritualCount;
-    ParsedScope[pbtCounts.totalScopes + 1] scopes;
+    ParsedScope[pbtCounts.totalScopes + 1 + fixtureRoom] scopes;
     size_t scopeCount;
-    ParsedControl[pbtCounts.totalControls + 1] ctrlPool;
+    ParsedControl[pbtCounts.totalControls + 1 + fixtureRoom] ctrlPool;
     size_t ctrlPoolLen;
-    ParsedPermission[pbtCounts.totalPerms + 1] permPool;
+    ParsedPermission[pbtCounts.totalPerms + 1 + fixtureRoom] permPool;
     size_t permPoolLen;
-    ParsedProject[pbtCounts.totalProjects + 4] projects;
+    ParsedProject[pbtCounts.totalProjects + 4 + fixtureRoom] projects;
     size_t projectCount;
-    ParsedEnv[pbtCounts.totalEnvs + 4] envs;
+    ParsedEnv[pbtCounts.totalEnvs + 4 + fixtureRoom] envs;
     size_t envCount;
-    ParsedRoute[pbtCounts.totalRoutes + 4] routes;
+    ParsedRoute[pbtCounts.totalRoutes + 4 + fixtureRoom] routes;
     size_t routeCount;
     ParsedAttestation[128] attestations;
     size_t attestationCount;
@@ -395,22 +407,6 @@ Wrong validateOrgs(PR)(const PR r) {
         if (!found) return wrong("project ", r.projects[i].path, ": no org named ", named);
     }
     return Wrong.init;
-}
-
-// 「[Opus 5.5] What the shared reader refuses in the whole of a pbt, which ground refuses too.」
-// 「[Fable 5.2] Found by reading the text the way every other program does.」
-Wrong validateOrigins(size_t room = 256)(string text) {
-    import pbt.common : gather, Project, Reader;
-    import pbt.read : Bad, lineOf;
-    Project[room] kept;
-    size_t n;
-    Bad bad;
-    auto r = Reader(text);
-    if (gather(r, kept[], n, bad)) return Wrong.init;
-    char[20] digits = 0;
-    size_t d = digits.length;
-    for (auto line = lineOf(text, bad.at); line > 0; line /= 10) digits[--d] = cast(char) ('0' + line % 10);
-    return wrong("pbt line ", digits[d .. $], ": ", bad.what);
 }
 
 // What is wrong with a ritual, in a buffer rather than a concatenation. `~`
@@ -751,8 +747,8 @@ private bool holdsNone(string kind, string name) { return false; }
 // Only called at CTFE — local array slices are interned by the compiler.
 
 struct ScopeSet {
-    Scope[pbtCounts.totalScopes + 1] items;
-    Control[pbtCounts.totalControls + 1] ctrlPool;
+    Scope[pbtCounts.totalScopes + 1 + fixtureRoom] items;
+    Control[pbtCounts.totalControls + 1 + fixtureRoom] ctrlPool;
     size_t len;
 
     const(Scope)[] opSlice() const return { return items[0 .. len]; }
@@ -978,11 +974,8 @@ ParseResult parsePbt(string input) {
             skipWS(input, pos);
             // `project { }` and `project <name> { }` both. A word before the
             // brace names the block; several blocks may share one path.
-            string projectName;
-            if (isNameStart(input, pos)) {
-                projectName = readWord(input, pos);
-                skipWS(input, pos);
-            }
+            string projectName = readName(input, pos);
+            skipWS(input, pos);
             expect(input, pos, '{');
             parseProject(input, pos, result, projectName);
         } else if (wm.base == "attestation") {
@@ -1055,10 +1048,10 @@ ParseResult parsePbt(string input) {
 
 private:
 
-import lexer : skipWS, skipLine, expect, splitMode, readWord, readValue, parseInt;
+import lexer : skipWS, skipLine, expect, colon, splitMode, readWord, readName, readValue, parseInt;
 import pbt.read : isNameStart;
 // 「[Opus 5.5] The fields other programs read too.」
-import pbt.common : layeField, orgField, projectField, Serve, serveBlock;
+import pbt.common : layeField, orgField, projectBlock, projectField;
 
 void parseScope(ref string input, ref size_t pos, ref ParseResult result,
     string parentPath, string parentDecision, string parentEvent = "")
@@ -1121,17 +1114,14 @@ void parseScope(ref string input, ref size_t pos, ref ParseResult result,
             result.permPoolLen++;
         } else if (wm.base == "project") {
             skipWS(input, pos);
-            string projectName;
-            if (isNameStart(input, pos)) {
-                projectName = readWord(input, pos);
-                skipWS(input, pos);
-            }
+            string projectName = readName(input, pos);
+            skipWS(input, pos);
             expect(input, pos, '{');
             hasChildren = true;
             parseProject(input, pos, result, projectName);
         } else {
             skipWS(input, pos);
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             auto val = readValue(input, pos);
             switch (key) {
@@ -1216,8 +1206,6 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
                   string projectName = "") {
     static struct Common { string path, origin, org; }
     Common common;
-    // 「[Opus 5.5] Read as every reader reads it, and kept by none of ground's.」
-    Serve serve;
     string projectOpenapi;
     size_t projectMaxGoto;
     ParsedModels projectModels;
@@ -1237,7 +1225,6 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
         if (input[pos] == '#') { skipLine(input, pos); continue; }
         if (input[pos] == '}') {
             pos++;
-            assert(!serve.present || common.origin.length > 0, "a project that serves names its origin");
             assert(result.projectCount < result.projects.length);
             result.projects[result.projectCount].name = projectName;
             // "i dont want the quick fix asshole , i keep pushing for it"
@@ -1321,13 +1308,15 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             bindInlineRituals(result, sc, common.path.length > 0 ? common.path : common.origin);
             result.scopes[result.scopeCount] = sc;
             result.scopeCount++;
-        } else if (wm.base == "serve") {
+        } else if (projectBlock(wm.base)) {
+            // 「[Fable 5.2] Another program's, which reads it and says what is wrong in it.」
+            skipWS(input, pos);
+            readName(input, pos);
             skipWS(input, pos);
             expect(input, pos, '{');
-            assert(!serve.present, "a project serves once");
-            import pbt.read : Bad;
+            import pbt.read : Bad, skip;
             Bad bad;
-            assert(serveBlock(input, pos, serve, pos, bad), bad.what);
+            assert(skip(input, pos, bad), bad.what);
         } else if (wm.base == "models") {
             skipWS(input, pos);
             expect(input, pos, '{');
@@ -1357,7 +1346,7 @@ void parseProject(ref string input, ref size_t pos, ref ParseResult result,
             result.scopeCount++;
         } else {
             skipWS(input, pos);
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             auto val = readValue(input, pos);
             if (projectField(common, key, val)) continue;
@@ -1406,7 +1395,7 @@ void parseRouteBlock(ref string input, ref size_t pos, ref ParseResult result,
         }
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         switch (key) {
@@ -1430,7 +1419,7 @@ void parseEnvBlock(ref string input, ref size_t pos,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         assert(count < 16, "Too many env variables");
@@ -1462,7 +1451,7 @@ ParsedModels parseModels(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1519,7 +1508,7 @@ ParsedOrg parseOrg(ref string input, ref size_t pos, string name) {
             continue;
         }
 
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1556,7 +1545,7 @@ ParsedLaye parseLaye(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1565,7 +1554,7 @@ ParsedLaye parseLaye(ref string input, ref size_t pos) {
     assert(0, "Unterminated laye block");
 }
 
-// A dsn:, and nothing else. An unknown key is refused rather than skipped: a
+// 「[Opus 5.5, Fable 5.2] A dsn:, a node: beside it, and nothing else. An unknown key is refused rather than skipped: a」
 // misspelled one would leave a performance reporting nowhere and saying so
 // nowhere either.
 ParsedSentry parseSentry(ref string input, ref size_t pos) {
@@ -1580,11 +1569,12 @@ ParsedSentry parseSentry(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
         if (key == "dsn") s.dsn = val;
+        else if (key == "node") s.node = val;
         else assert(0, "Unknown sentry field");
     }
     assert(0, "Unterminated sentry block");
@@ -1601,7 +1591,7 @@ void parseHandlerParamsBlock(ref string input, ref size_t pos,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         assert(count < 8, "handler_params: too many pairs (max 8)");
@@ -1623,7 +1613,7 @@ void parseControlEnvBlock(ref string input, ref size_t pos,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
         assert(count < 8, "control env: too many pairs (max 8)");
@@ -1704,7 +1694,7 @@ public ParsedControl parseControl(ref string input, ref size_t pos, ref ParseRes
                 result.ritualCount++;
                 continue;
             }
-            expect(input, pos, ':');
+            colon(input, pos);
             skipWS(input, pos);
             c.ritual = readValue(input, pos);
             continue;
@@ -1722,7 +1712,7 @@ public ParsedControl parseControl(ref string input, ref size_t pos, ref ParseRes
             continue;
         }
 
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -1914,7 +1904,7 @@ ParsedPermission parsePermission(ref string input, ref size_t pos) {
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
         auto val = readValue(input, pos);
 
@@ -2050,7 +2040,7 @@ ParsedRitual parseRitual(ref string input, ref size_t pos, string name, string p
 
                 auto k = readWord(input, pos);
                 skipWS(input, pos);
-                expect(input, pos, ':');
+                colon(input, pos);
                 skipWS(input, pos);
                 assert(rr.valueCount < rr.keys.length, "Ritual value overflow");
                 rr.keys[rr.valueCount] = k;
@@ -2178,7 +2168,7 @@ ParsedRite parseRite(ref string input, ref size_t pos, string name) {
                 if (pos < input.length && input[pos] == '}') { pos++; break; }
                 auto option = readWord(input, pos);
                 skipWS(input, pos);
-                expect(input, pos, ':');
+                colon(input, pos);
                 skipWS(input, pos);
                 assert(r.criteriaCount < r.criteria.length, "Criteria overflow");
                 r.criteriaKeys[r.criteriaCount] = option;
@@ -2188,7 +2178,7 @@ ParsedRite parseRite(ref string input, ref size_t pos, string name) {
             continue;
         }
 
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
 
         // A score's criteria is a list, its levels in order, as Jev's is.
@@ -2282,7 +2272,7 @@ void parseAttestation(ref string input, ref size_t pos, ref ParseResult result,
 
         auto key = readWord(input, pos);
         skipWS(input, pos);
-        expect(input, pos, ':');
+        colon(input, pos);
         skipWS(input, pos);
 
         if (key == "attributes") {

@@ -7,7 +7,13 @@ module usage_test;
 // "once every 4 hours"
 // "and always a fresh one on starting a new session"
 
-import usage : rateLimits, attestationInto, RECORD_EVERY, CLAIM_SQL, UPDATE_SQL;
+import usage : rateLimits, attestationInto, costIn, RECORD_EVERY, CLAIM_SQL, UPDATE_SQL;
+
+// "knowing how much i spend on rituals compared to the rest of the spend is interesting to me"
+// 「[Fable 5.2] What the session has cost so far is read inside cost only, in billionths.」
+static assert(costIn(`{"session_id":"s","cost":{"total_cost_usd":0.01234,"total_duration_ms":45000}}`) == 12_340_000);
+static assert(costIn(`{"cost":{"total_duration_ms":45000}}`) == -1);
+static assert(costIn(`{"session_id":"s"}`) == -1);
 
 enum both = `{"context_window":{"used_percentage":12.5},"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},"seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}`;
 

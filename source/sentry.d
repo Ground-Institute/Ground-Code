@@ -146,6 +146,136 @@ Envelope logEnvelope(const(char)[] dsn, const Item it) {
     return e;
 }
 
+// "errors should go to sentry as errors"
+// "sacred-error should be the main owner of what we see as an error, the way an end user would experience it."
+// 「[Opus 5.5] An Error as Sentry takes one: an event whose message is its title, with the Error whole」
+// 「[Opus 5.5] in contexts as sacred_error, as sacred-error's own report sends it (src/report.ts shown).」
+// 「[Opus 5.5] A log is not an error: the node keeps events alone, and a log of level error is skipped.」
+struct EventOf(size_t N) {
+    char[N] buf = 0;
+    size_t len;
+    bool over;
+    const(char)[] text() const return { return over ? null : buf[0 .. len]; }
+
+    private void put(const(char)[] s) {
+        foreach (c; s) { if (len < buf.length) buf[len++] = c; else over = true; }
+    }
+
+    private void putEscaped(const(char)[] s) {
+        foreach (c; s) {
+            if (c == '"') put(`\"`);
+            else if (c == '\\') put(`\\`);
+            else if (c == '\n') put(`\n`);
+            else if (c == '\r') put(`\r`);
+            else if (c == '\t') put(`\t`);
+            else if (c < 0x20) continue;
+            else { char[1] one = [c]; put(one[]); }
+        }
+    }
+
+    private void putLong(long v) {
+        if (v < 0) { put("-"); v = -v; }
+        char[20] d = 0;
+        size_t n;
+        if (v == 0) d[n++] = '0';
+        while (v > 0 && n < d.length) { d[n++] = cast(char)('0' + v % 10); v /= 10; }
+        foreach (i; 0 .. n) put(d[n - 1 - i .. n - i]);
+    }
+
+    private void tag(const(char)[] k, const(char)[] v) {
+        put(`,"`);
+        putEscaped(k);
+        put(`":"`);
+        putEscaped(v);
+        put(`"`);
+    }
+
+    // 「[Opus 5.5] A tag the funnel the event passes through knows and its maker did not (outbox.d」
+    // 「[Opus 5.5] leave): put on before the tags close, as ItemOf.stamp puts an attribute on.」
+    void stamp(const(char)[] k, const(char)[] v) {
+        if (v.length == 0 || over) return;
+        if (len < 2 || buf[len - 2 .. len] != "}}") return;
+        len -= 2;
+        tag(k, v);
+        put("}}");
+    }
+}
+
+alias Event = EventOf!4096;
+
+// 「[Opus 5.5] Sentry's level for a severity sacred-error says: warn is warning, panic is fatal.」
+const(char)[] eventLevel(const(char)[] severity) {
+    if (severity == "warn") return "warning";
+    if (severity == "panic") return "fatal";
+    if (severity == "info") return "info";
+    return "error";
+}
+
+// 「[Opus 5.5] One event for one Error: `whole` is the Error as sacred-error writes it, and」
+// 「[Opus 5.5] the event's id is the Error's id walked to 32 hex, so an Error sent twice is」
+// 「[Opus 5.5] one event wherever it lands. The session's trace ties it to that session's logs.」
+EventOf!N eventOf(size_t N)(long unixSeconds, const(char)[] traceFor, const(char)[] errorId,
+                            const(char)[] severity, const(char)[] title, const(char)[] surface,
+                            const(char)[] whole) {
+    EventOf!N ev;
+    auto trace = traceId(traceFor);
+    ev.put(`{"event_id":"`);
+    ev.put(traceId(errorId).text());
+    ev.put(`","timestamp":`);
+    ev.putLong(unixSeconds);
+    ev.put(`,"platform":"other","logger":"ground","level":"`);
+    ev.put(eventLevel(severity));
+    ev.put(`","message":{"formatted":"`);
+    ev.putEscaped(title);
+    ev.put(`"},"contexts":{"trace":{"trace_id":"`);
+    ev.put(trace.text());
+    ev.put(`","span_id":"`);
+    ev.put(trace.text()[0 .. 16]);
+    ev.put(`"},"sacred_error":`);
+    ev.put(whole);
+    ev.put(`},"tags":{"error_id":"`);
+    ev.putEscaped(errorId);
+    ev.put(`"`);
+    ev.tag("surface", surface);
+    auto host = hostName();
+    if (host.length > 0) ev.tag("host", host);
+    ev.put("}}");
+    return ev;
+}
+
+// 「[Opus 5.5] One event as an envelope of its own: Sentry takes one event to an envelope.」
+// 「[Opus 5.5] Into dest, as envelopeInto writes a batch; 0 when it did not fit or the dsn is none.」
+size_t eventInto(const(char)[] dsn, const(char)[] event, char[] dest) {
+    if (event.length == 0) return 0;
+    size_t o = readDsn(dsn).header(dest);
+    if (o == 0) return 0;
+    void put(const(char)[] s) { foreach (c; s) if (o < dest.length) dest[o++] = c; }
+    put(`{"type":"event","length":`);
+    char[20] d = 0;
+    size_t n;
+    size_t v = event.length;
+    do { d[n++] = cast(char)('0' + v % 10); v /= 10; } while (v > 0);
+    foreach (i; 0 .. n) put(d[n - 1 - i .. n - i]);
+    put("}\n");
+    put(event);
+    put("\n");
+    return o < dest.length ? o : 0;
+}
+
+// 「[Opus 5.5] The same, as an Envelope report and reportDetached post: room for ground's own」
+// 「[Opus 5.5] (errors.d, ErrorEvent) and its dsn.」
+struct EventEnvelope {
+    char[20_480] buf = 0;
+    size_t len;
+    const(char)[] text() const return { return buf[0 .. len]; }
+}
+
+EventEnvelope eventEnvelope(const(char)[] dsn, const(char)[] event) {
+    EventEnvelope e;
+    e.len = eventInto(dsn, event, e.buf[]);
+    return e;
+}
+
 // The same notice as one envelope of its own, for a caller that posts it.
 Envelope budgetEnvelope(PM)(const(char)[] dsn, long unixSeconds, const(char)[] sessionId,
                             const(char)[] event, long avgMs, long budgetMs,
@@ -183,7 +313,7 @@ const(char)[] hostName() {
 // Posted from a child that has let go of the hook's pipes. A hook is read by
 // Claude Code until its stdout closes, and a post is a network round trip: said
 // inline, the notice about a slow hook would be the slowest thing in it.
-void reportDetached(const(char)[] dsn, const Envelope e, const(char)[] owedSession,
+void reportDetached(E)(const(char)[] dsn, auto ref const E e, const(char)[] owedSession,
                     const(char)[] what) {
     if (dsn.length == 0) return;
 
@@ -413,9 +543,61 @@ Http postText(const(char)[] dsn, const(char)[] envelope) {
     return httpPost(url.text(), envelope, null, 20, "application/x-sentry-envelope");
 }
 
+// "so what if that dsn is our own node, and it forwards?"
+// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
+// 「[Fable 5.2] Where one error is posted, in order: the node when one is named, then dsn. post is」
+// 「[Fable 5.2] handed each until one took it; the answer is the last one's.」
+Http eventTo(alias post)(const(char)[] node, const(char)[] dsn) {
+    if (node.length > 0) {
+        auto taken = post(node);
+        if (taken.status == 200 || dsn.length == 0) return taken;
+    }
+    return post(dsn);
+}
+
+// 「[Fable 5.2] One error posted now: to the node, and to dsn when the node did not take it.」
+Http postEvent(const(char)[] node, const(char)[] dsn, const(char)[] event, char[] envelope) {
+    Http one(const(char)[] to) {
+        auto n = eventInto(to, event, envelope);
+        return postText(to, envelope[0 .. n]);
+    }
+    return eventTo!one(node, dsn);
+}
+
+// 「[Fable 5.2] The same from a child that has let go of the hook's pipes, as reportDetached posts:」
+// 「[Fable 5.2] the node first, and what report says of dsn when the node did not take it.」
+void reportEventDetached(const(char)[] node, const(char)[] dsn, const(char)[] event,
+                         const(char)[] owedSession, const(char)[] what) {
+    if (node.length == 0) { reportDetached(dsn, eventEnvelope(dsn, event), owedSession, what); return; }
+
+    import forkguard : forkClean;
+    auto pid = forkClean(what, owedSession);
+    if (pid != 0) {
+        if (pid < 0) {
+            import exec : emitError;
+            emitError("sentry.fork", "could not fork to post, so nothing was sent",
+                      0, -1, cast(string) owedSession, cast(string) what, "", "", "");
+        }
+        return;
+    }
+
+    setsid();
+    {
+        import core.stdc.stdio : freopen, stdin, stdout, stderr;
+        freopen("/dev/null\0".ptr, "r\0".ptr, stdin);
+        freopen("/dev/null\0".ptr, "w\0".ptr, stdout);
+        freopen("/dev/null\0".ptr, "w\0".ptr, stderr);
+    }
+    auto toNode = eventEnvelope(node, event);
+    if (toNode.text().length > 0 && postText(node, toNode.text()).status == 200) _exit(0);
+    if (dsn.length > 0) report(dsn, eventEnvelope(dsn, event), owedSession, what);
+    else report(node, toNode, owedSession, what);
+    _exit(0);
+}
+
 // Posts, and says so when it did not land. No dsn anywhere is nowhere to
 // report, which is a pbt that asked for nothing and not a failure.
-void report(const(char)[] dsn, const Envelope e, const(char)[] owedSession,
+void report(E)(const(char)[] dsn, auto ref const E e, const(char)[] owedSession,
             const(char)[] ritual) {
     import exec : emitError;
     if (dsn.length == 0) return;
@@ -427,7 +609,7 @@ void report(const(char)[] dsn, const Envelope e, const(char)[] owedSession,
         return;
     }
 
-    auto code = postEnvelope(dsn, e);
+    auto code = postText(dsn, e.text()).status;
     if (code == 200) return;
 
     __gshared char[64] said = 0;

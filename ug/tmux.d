@@ -10,7 +10,8 @@ import statusline : nextObject;
 import qntx : State;
 
 enum GREEN = "#[fg=colour34]";
-enum RED   = "#[fg=colour160]";
+// 「[Opus 5.5] What is wrong is white on bright red: dark red on the row's dark grey was unreadable.」
+enum RED   = "#[fg=colour231,bg=colour196,bold]";
 enum DIM   = "#[fg=colour244]";
 enum PLAIN = "#[default]";
 
@@ -48,14 +49,14 @@ size_t weekLabelInto(const(char)[] plan, char[] dest) {
     return o;
 }
 
-// `ccMAX 71%`, inside the same bands, or nothing. A window that has already
+// 「[Opus 5.5] `ccMAX 71%`, coloured inside the same bands. A window that has already」
 // reset says nothing about the one running now. The label names the window:
 // the account's week, or Fable's. How long until it resets is leftInto's, and
 // the row draws that once for both.
 size_t weekInto(const(char)[] label, long percent, long resetsAt, long now, char[] dest) {
-    if (resetsAt <= now) return 0;
+    if (resetsAt <= now || percent < 0) return 0;
+    // 「[Opus 5.5] Outside a band it is drawn in the row's own colour: it never disappears.」
     auto colour = bandColour(percent, 100);
-    if (colour is null) return 0;
 
     size_t o = 0;
     void put(const(char)[] t) { foreach (c; t) if (o < dest.length) dest[o++] = c; }
@@ -67,12 +68,12 @@ size_t weekInto(const(char)[] label, long percent, long resetsAt, long now, char
         foreach_reverse (i; 0 .. dl) if (o < dest.length) dest[o++] = d[i];
     }
 
-    put(colour);
+    if (colour !is null) put(colour);
     put(label);
     put(" ");
     num(percent);
     put("%");
-    put(PLAIN);
+    if (colour !is null) put(PLAIN);
     return o;
 }
 
@@ -108,10 +109,11 @@ size_t leftInto(long resetsAt, long now, char[] dest) {
     return o;
 }
 
-// `<org> actions 51% 1020/2000`, or nothing when the reading is in no band.
+// 「[Opus 5.5] `<org> actions 51% 1020/2000`, coloured inside a band.」
 size_t minutesInto(const(char)[] org, long used, long quota, char[] dest) {
+    if (used < 0 || quota <= 0) return 0;
+    // 「[Opus 5.5] Outside a band they are drawn in the row's own colour: they never disappear.」
     auto colour = bandColour(used, quota);
-    if (colour is null) return 0;
 
     size_t o = 0;
     void put(const(char)[] t) { foreach (c; t) if (o < dest.length) dest[o++] = c; }
@@ -123,7 +125,7 @@ size_t minutesInto(const(char)[] org, long used, long quota, char[] dest) {
         foreach_reverse (i; 0 .. dl) if (o < dest.length) dest[o++] = d[i];
     }
 
-    put(colour);
+    if (colour !is null) put(colour);
     put(org);
     put(" actions ");
     num(used * 100 / quota);
@@ -131,7 +133,7 @@ size_t minutesInto(const(char)[] org, long used, long quota, char[] dest) {
     num(used);
     put("/");
     num(quota);
-    put(PLAIN);
+    if (colour !is null) put(PLAIN);
     return o;
 }
 
@@ -271,24 +273,81 @@ int clickMain(const(char)[] home, const(char)[] name) {
     return 0;
 }
 
+// 「[Opus 5.5] The most a piece of the node's row may show, in letters, to be read at a glance.」
+enum GLANCE = 40;
+
+// 「[Opus 5.5] The letters tmux draws of t: what is outside #[…].」
+size_t shownLength(const(char)[] t) {
+    size_t n = 0, i = 0;
+    while (i < t.length) {
+        if (t[i] == '#' && i + 1 < t.length && t[i + 1] == '[') {
+            while (i < t.length && t[i] != ']') i++;
+            i++;
+            continue;
+        }
+        n++;
+        i++;
+    }
+    return n;
+}
+
+// 「[Opus 5.5] The row with every piece longer than GLANCE left out, and the gap after it, and」
+// 「[Opus 5.5] ending before the first piece that would draw past room letters. A piece is what」
+// 「[Opus 5.5] the node spells between #[range=…] and #[norange].」
+size_t shortPiecesInto(const(char)[] line, char[] dest, size_t room = size_t.max) {
+    enum OPEN = "#[range=";
+    enum CLOSE = "#[norange]";
+    size_t o = 0;
+    size_t drawn = 0;
+    void put(const(char)[] t) { foreach (c; t) if (o < dest.length) dest[o++] = c; }
+    alias shown = shownLength;
+    size_t i = 0;
+    while (i < line.length) {
+        if (i + OPEN.length <= line.length && line[i .. i + OPEN.length] == OPEN) {
+            size_t e = i;
+            while (e + CLOSE.length <= line.length && line[e .. e + CLOSE.length] != CLOSE) e++;
+            if (e + CLOSE.length > line.length) { put(line[i .. $]); break; }
+            auto piece = line[i .. e + CLOSE.length];
+            i = e + CLOSE.length;
+            auto w = shown(piece);
+            if (w <= GLANCE) {
+                if (drawn + w > room) {
+                    if (o >= SEP.length && dest[o - SEP.length .. o] == SEP) o -= SEP.length;
+                    break;
+                }
+                put(piece);
+                drawn += w;
+                continue;
+            }
+            if (i + SEP.length <= line.length && line[i .. i + SEP.length] == SEP) i += SEP.length;
+            else if (o >= SEP.length && dest[o - SEP.length .. o] == SEP) o -= SEP.length;
+            continue;
+        }
+        if (line[i] == '#' && i + 1 < line.length && line[i + 1] == '[') {
+            auto e = i;
+            while (e < line.length && line[e] != ']') e++;
+            put(line[i .. e < line.length ? e + 1 : $]);
+            i = e + 1;
+            continue;
+        }
+        if (drawn + 1 > room) break;
+        if (o < dest.length) dest[o++] = line[i];
+        drawn++;
+        i++;
+    }
+    return o;
+}
+
 // The whole of ground_tmux: one line on stdout and nothing else. It reads no
 // stdin, because tmux has no session to tell it about, and it asks the node
 // nothing: the row is what mycelia kept.
-int tmuxMain(const(char)[] home, long now) {
+int tmuxMain(const(char)[] home, long now, size_t width = 0) {
     import core.stdc.stdio : stdout, fwrite, fputs;
     import kept : readKept, silentInto, SILENT;
 
     __gshared char[8192] line = void;
     size_t n;
 
-    auto kept = readKept(home);
-    if (kept.at == 0) {
-        n = silentInto(-1, line[]);
-    } else if (now - kept.at > SILENT) {
-        n = silentInto(now - kept.at, line[]);
-    } else {
-        foreach (c; kept.line) if (n < line.length) line[n++] = c;
-    }
 
     // The readings go to the other end of the bar, away from what the node is
     // saying. tmux reads #[align=right] out of a #() exactly as it reads one
@@ -367,6 +426,22 @@ int tmuxMain(const(char)[] home, long now) {
 
             if (ccLen > 0 && fableLen > 0) append(fableSeg[0 .. fableLen]);
         }
+    }
+
+    // 「[Opus 5.5] The meters keep their room: the left side gets what is left of the width tmux」
+    // 「[Opus 5.5] gave, less a gap, and no width given is no limit.」
+    size_t room = size_t.max;
+    if (width > 0) {
+        auto meters = shownLength(right[0 .. r]) + (r > 0 ? SEP.length : 0);
+        room = width > meters ? width - meters : 0;
+    }
+    auto kept = readKept(home);
+    if (kept.at == 0) {
+        n = silentInto(-1, line[]);
+    } else if (now - kept.at > SILENT) {
+        n = silentInto(now - kept.at, line[]);
+    } else {
+        n = shortPiecesInto(kept.line, line[], room);
     }
 
     if (r > 0) {
