@@ -776,7 +776,7 @@ void directPass(const(char)[] streamUrl, const(char)[] sessionId) {
     __gshared char[32] restBuf = 0;
     auto node = directNodeOf(readSmall("direct-node", nodeBuf[]));
     if (node.length == 0 || node == streamUrl) return;
-    if (restOf(readSmall("direct-rest", restBuf[])) > cast(long) time(null)) return;
+    auto resting = restOf(readSmall("direct-rest", restBuf[])) > cast(long) time(null);
     auto roots = transcriptRoots();
     if (roots.length == 0) return;
 
@@ -787,13 +787,158 @@ void directPass(const(char)[] streamUrl, const(char)[] sessionId) {
     scope (exit) close(fd);
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) return;
 
-    auto s = sendDirect(streamUrl, node, roots, DIRECT_SECONDS);
-    if (s.busy || s.halt) restDirect(cast(long) time(null));
-    if (!s.ok && !s.unreachable) {
-        import errors : sayQuietly;
-        sayQuietly("direct.send", "kept lines were not sent to the node directly", -1,
-                   sessionId, "direct", s.why());
+    if (!resting) {
+        auto s = sendDirect(streamUrl, node, roots, DIRECT_SECONDS);
+        if (s.busy || s.halt) restDirect(cast(long) time(null));
+        if (!s.ok && !s.unreachable) {
+            import errors : sayQuietly;
+            sayQuietly("direct.send", "kept lines were not sent to the node directly", -1,
+                       sessionId, "direct", s.why());
+        }
     }
+    letGoPass(sessionId);
+}
+
+// 「[Opus 5.5] The pass's letting go: the store opened, what the node has let go of for at most」
+// 「[Opus 5.5] LET_GO_SECONDS, and a store that refused it said.」
+private void letGoPass(const(char)[] sessionId) {
+    import core.stdc.stdlib : free;
+    import core.stdc.time : time;
+    import db : openDb, sqlite3_close;
+    auto sentText = readWhole(sentFile());
+    scope (exit) free(cast(void*) sentText.ptr);
+    if (sentText.length == 0) return;
+    auto db = openDb();
+    if (db is null) return;
+    scope (exit) sqlite3_close(db);
+    auto gone = letGo(db, sentText, cast(long) time(null) + LET_GO_SECONDS);
+    if (gone.why.length > 0) {
+        import errors : sayQuietly;
+        sayQuietly("direct.letgo", "lines the node has were not let go of", -1,
+                   sessionId, "direct", gone.why);
+    }
+}
+
+// 「[Opus 5.5] How many rows one transaction lets go of, and for how long a pass lets go: a hook」
+// 「[Opus 5.5] waits on the write lock no longer than one transaction holds it.」
+enum LET_GO_ROWS = 500;
+enum LET_GO_SECONDS = 5;
+
+// 「[Opus 5.5] Every kept line of a file the node has, by where the file was sent (direct-sent): a line」
+// 「[Opus 5.5] that ends at or before it. The file's last kept line stays, as the next sweep starts」
+// 「[Opus 5.5] from it (transcript.d, keptUpTo), and keeping the file again would keep it all.」
+enum LET_GO_SQL = "DELETE FROM attestations WHERE rowid IN (SELECT a.rowid FROM temp.let_go_sent s "
+    ~ "CROSS JOIN attestations a INDEXED BY idx_attestations_transcript "
+    ~ "WHERE json_extract(a.predicates, '$[0]') = 'transcript:line' "
+    ~ "AND json_extract(a.attributes, '$.path') = s.path AND json_extract(a.attributes, '$.end') <= s.upto "
+    ~ "AND json_extract(a.attributes, '$.end') < (SELECT max(json_extract(b.attributes, '$.end')) "
+    ~ "FROM attestations b INDEXED BY idx_attestations_transcript "
+    ~ "WHERE json_extract(b.predicates, '$[0]') = 'transcript:line' AND json_extract(b.attributes, '$.path') = s.path) "
+    ~ "LIMIT ?1)\0";
+
+struct LetGo {
+    long rows;              // let go of
+    int transactions;
+    long heldLongestUs;     // the longest one transaction held the write lock
+    const(char)[] why;      // what the store said when it refused, empty otherwise
+}
+
+// 「[Opus 5.5] What the node has, let go of in transactions of LET_GO_ROWS until none is left or」
+// 「[Opus 5.5] `deadline` passed. `sentLines` is direct-sent's text: <path> TAB <offset>, the last said」
+// 「[Opus 5.5] for a file standing.」
+LetGo letGo(sqlite3* db, const(char)[] sentLines, long deadline) {
+    import db : sqlite3_exec, sqlite3_prepare_v2, sqlite3_bind_text, sqlite3_bind_int64, sqlite3_step,
+        sqlite3_reset, sqlite3_finalize, sqlite3_changes, sqlite3_errmsg, sqlite3_stmt,
+        SQLITE_OK, SQLITE_DONE, SQLITE_TRANSIENT;
+    import core.stdc.time : time;
+    import core.sys.posix.unistd : usleep;
+    import hookrun : usecNow;
+    LetGo g;
+
+    const(char)[] said() {
+        auto m = sqlite3_errmsg(db);
+        if (m is null) return "sqlite gave no message";
+        size_t n = 0;
+        while (m[n]) n++;
+        return m[0 .. n];
+    }
+
+    // 「[Opus 5.5] The sent offsets as a table of the connection's own: no lock of the store is taken.」
+    if (sqlite3_exec(db, "CREATE TEMP TABLE IF NOT EXISTS let_go_sent(path TEXT PRIMARY KEY, upto INTEGER NOT NULL)\0".ptr, null, null, null) != SQLITE_OK
+        || sqlite3_exec(db, "DELETE FROM temp.let_go_sent\0".ptr, null, null, null) != SQLITE_OK) {
+        g.why = said();
+        return g;
+    }
+    {
+        sqlite3_stmt* put;
+        if (sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO temp.let_go_sent(path, upto) VALUES (?1, ?2)\0".ptr, -1, &put, null) != SQLITE_OK) {
+            g.why = said();
+            return g;
+        }
+        scope (exit) sqlite3_finalize(put);
+        sqlite3_exec(db, "BEGIN\0".ptr, null, null, null);
+        size_t at = 0;
+        while (at < sentLines.length) {
+            auto end = at;
+            while (end < sentLines.length && sentLines[end] != '\n') end++;
+            auto line = sentLines[at .. end];
+            at = end + 1;
+            size_t tab = line.length;
+            while (tab > 0 && line[tab - 1] != '\t') tab--;
+            if (tab < 2) continue;
+            auto path = line[0 .. tab - 1];
+            if (path.length < 6 || path[$ - 6 .. $] != ".jsonl") continue;
+            long v = 0;
+            bool number = tab < line.length;
+            foreach (c; line[tab .. $]) { if (c < '0' || c > '9') { number = false; break; } v = v * 10 + (c - '0'); }
+            if (!number) continue;
+            sqlite3_bind_text(put, 1, path.ptr, cast(int) path.length, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(put, 2, v);
+            if (sqlite3_step(put) != SQLITE_DONE) {
+                g.why = said();
+                sqlite3_exec(db, "ROLLBACK\0".ptr, null, null, null);
+                return g;
+            }
+            sqlite3_reset(put);
+        }
+        sqlite3_exec(db, "COMMIT\0".ptr, null, null, null);
+    }
+
+    sqlite3_stmt* del;
+    if (sqlite3_prepare_v2(db, LET_GO_SQL.ptr, -1, &del, null) != SQLITE_OK) {
+        g.why = said();
+        return g;
+    }
+    scope (exit) sqlite3_finalize(del);
+    while (cast(long) time(null) < deadline) {
+        auto began = usecNow();
+        if (sqlite3_exec(db, "BEGIN IMMEDIATE\0".ptr, null, null, null) != SQLITE_OK) {
+            g.why = said();
+            break;
+        }
+        sqlite3_bind_int64(del, 1, LET_GO_ROWS);
+        auto rc = sqlite3_step(del);
+        sqlite3_reset(del);
+        if (rc != SQLITE_DONE) {
+            g.why = said();
+            sqlite3_exec(db, "ROLLBACK\0".ptr, null, null, null);
+            break;
+        }
+        auto n = sqlite3_changes(db);
+        if (sqlite3_exec(db, "COMMIT\0".ptr, null, null, null) != SQLITE_OK) {
+            g.why = said();
+            sqlite3_exec(db, "ROLLBACK\0".ptr, null, null, null);
+            break;
+        }
+        auto held = usecNow() - began;
+        if (held > g.heldLongestUs) g.heldLongestUs = held;
+        g.transactions++;
+        g.rows += n;
+        if (n < LET_GO_ROWS) break;
+        // 「[Opus 5.5] Between two transactions the lock is free for as long as the last one held it.」
+        usleep(cast(uint) (held < 1_000_000 ? held : 1_000_000));
+    }
+    return g;
 }
 
 // How long one pass sends for, and how often a sky makes one.

@@ -288,3 +288,51 @@ unittest {
     assert(!endsPass(true, 11_000_000, 256));
     assert(endsPass(false, 0, 256), "a batch that did not land ends the pass");
 }
+
+// 「[Opus 5.5] What the node has of a transcript is let go of, but the file's last kept line, which」
+// 「[Opus 5.5] the next sweep starts from; a file not sent, or sent short of a line, keeps it.」
+unittest {
+    import direct : letGo, LetGo;
+    import transcript : keptUpTo;
+    import db : sqlite3_exec;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    assert(applySchema(db));
+    scope (exit) sqlite3_close(db);
+
+    static void line(sqlite3* db, string path, int end) {
+        import core.stdc.stdio : snprintf;
+        char[512] sql = 0;
+        snprintf(sql.ptr, sql.length,
+            "INSERT INTO attestations (id, subjects, predicates, contexts, actors, timestamp, source, attributes, qntx_at) "
+            ~ "VALUES ('%s:%d', '[\"x\"]', '[\"transcript:line\"]', '[\"session:s\"]', '[\"ground\"]', "
+            ~ "'2026-12-22T00:00:00Z', 'ground', json_object('path', '%s', 'end', %d, 'line', '{}'), 2)",
+            path.ptr, end, path.ptr, end);
+        assert(sqlite3_exec(db, sql.ptr, null, null, null) == SQLITE_OK);
+    }
+    static long count(sqlite3* db, string path) {
+        sqlite3_stmt* st;
+        assert(sqlite3_prepare_v2(db, "SELECT count(*) FROM attestations WHERE json_extract(attributes, '$.path') = ?1".ptr, -1, &st, null) == SQLITE_OK);
+        scope (exit) sqlite3_finalize(st);
+        sqlite3_bind_text(st, 1, path.ptr, cast(int) path.length, SQLITE_TRANSIENT);
+        assert(sqlite3_step(st) == SQLITE_ROW);
+        return sqlite3_column_int64(st, 0);
+    }
+
+    foreach (e; [10, 20, 30, 40]) line(db, "/t/a.jsonl", e);
+    foreach (e; [10, 20]) line(db, "/t/b.jsonl", e);
+    foreach (e; [10, 20]) line(db, "/t/c.jsonl", e);
+
+    // a sent to 30, then to 40: the last said stands. b sent to 15. c not sent.
+    enum sent = "/t/a.jsonl\t30\n/t/b.jsonl\t15\n/t/a.jsonl\t40\nstore:attestations\t99\n";
+    auto g = letGo(db, sent, long.max);
+    assert(g.why.length == 0, g.why);
+    assert(g.rows == 4, "a's 10, 20 and 30, and b's 10");
+    assert(count(db, "/t/a.jsonl") == 1, "a keeps its last line");
+    assert(keptUpTo(db, "/t/a.jsonl") == 40, "and the next sweep starts after it");
+    assert(count(db, "/t/b.jsonl") == 1, "b keeps the line the node does not have");
+    assert(count(db, "/t/c.jsonl") == 2, "a file not sent keeps every line");
+
+    auto again = letGo(db, sent, long.max);
+    assert(again.rows == 0, "nothing more to let go of");
+}
