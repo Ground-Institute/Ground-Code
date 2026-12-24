@@ -9,8 +9,8 @@ import concept : conceptOf, isConcept, chapters, rank, opener, chapterOf, module
 // "Code should be its own Chapter"
 // "and Parity should also be its own Chapter"
 // "can you have a CTFE Chapter with one or two line graphs on ground CTFE"
-static assert(chapters.length == 12);
-static assert(chapters[11] == "ctfe");
+static assert(chapters.length == 13);
+static assert(chapters[12] == "ctfe");
 static assert(opener("ctfe") == "ctfe");
 static assert(chapterOf("ctfe") == "ctfe");
 
@@ -24,15 +24,15 @@ static assert(chapters[2] == "control");
 static assert(chapters[3] == "project");
 static assert(chapters[4] == "permission");
 static assert(chapters[5] == "models");
-static assert(chapters[6] == "ritual");
-static assert(chapters[7] == "attestation");
-static assert(chapters[8] == "sentry");
-static assert(chapters[9] == "code");
+static assert(chapters[7] == "ritual");
+static assert(chapters[8] == "attestation");
+static assert(chapters[9] == "sentry");
+static assert(chapters[10] == "code");
 static assert(opener("parity") == "parity");
 static assert(opener("code") == "code");
 
 // "thats not a scope thing, that belongs to its own Chapter about what is linked into ground"
-static assert(chapters[10] == "linked");
+static assert(chapters[11] == "linked");
 static assert(chapterOf("libgit2") == "linked");
 static assert(chapterOf("http") == "linked");
 
@@ -44,6 +44,19 @@ static assert(isConcept("models"));
 static assert(conceptOf("models {\n  model: \"opus\"\n}") == "models");
 static assert(conceptOf("project {\n  path: \"/x\"\n  models {\n    model: \"opus\"\n  }\n}") == "project");
 static assert(conceptOf("project {\n  ritual r {\n    models {\n      model: \"opus\"\n    }\n  }\n}") == "ritual");
+
+// "ok, so if you read ground docs, show me what the eval book chapter would look like"
+// 「[Fable 5.2] Eval is met before the rituals whose rites name one, as models is.」
+static assert(chapters[6] == "eval");
+static assert(isConcept("eval"));
+static assert(opener("eval") == "proto_eval");
+static assert(chapterOf("proto_eval") == "eval");
+
+// 「[Fable 5.2] An eval standing alone is the eval chapter's own example. Beside the rites that name it,」
+// 「[Fable 5.2] it is the ritual's; and a rite's own eval: field opens no block.」
+static assert(conceptOf("eval sealed \"git diff --quiet\" {\n  description: \"Is nothing left uncommitted?\"\n}") == "eval");
+static assert(conceptOf("eval sealed \"git diff --quiet\" {\n}\n\nrites shipped {\n  KEPT {\n    eval: sealed\n  }\n}") == "ritual");
+static assert(conceptOf("control {\n  eval: \"x\"\n}") == "control");
 
 // The chapter opens on the module that says what models are, and owns its terms.
 static assert(opener("models") == "models");
