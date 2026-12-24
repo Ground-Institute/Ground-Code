@@ -948,8 +948,8 @@ const(char)[] whyLeave(bool replaced, bool orphan, bool behind) {
     return "";
 }
 
-// Nothing at `path`, as the filesystem says it. A path that cannot be read for
-// any other reason is not gone.
+// 「[Opus 5.6] Nothing at `path`, as the filesystem says it. A path that cannot be read for」
+// 「[Opus 5.6] any other reason is not gone.」
 bool folderGone(const(char)[] path) {
     import core.sys.posix.sys.stat : stat_t, stat;
     import core.stdc.errno : errno, ENOENT;
