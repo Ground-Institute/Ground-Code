@@ -1,4 +1,4 @@
-.PHONY: build sand keep-sand test test-tools test-ug test-mcp install install-ug prune-dub-cache wind ug book annot press binder ground_hook ground_code ground_sky ground_drive ground_parity
+.PHONY: build sand sand-for sands keep-sand test test-tools test-ug test-mcp install install-ug prune-dub-cache wind ug book annot press binder ground_hook ground_code ground_sky ground_drive ground_parity
 
 PREFIX ?= $(HOME)/.local
 
@@ -68,14 +68,48 @@ install-parity: ground_parity
 # The sand alone, for an engine to load (ADR-050): its data, and ground_sand to
 # hand it over. The engine's modules are read for their types and never linked.
 SAND_LIB = build/libground_sand.$(if $(filter Darwin,$(shell uname -s)),dylib,so)
+# "isnt hardcoded stuff just like the bane of the existence of the whole comet infrastructure"
+# 「[Fable 5.2] What compiles a sand is said once, here, for this platform and for any other. A node」
+# 「[Fable 5.2] kept its own copy of it for the comets it builds (QNTX server/comet), and from ground」
+# 「[Fable 5.2] 90b98fb, which moved pbt to libpbt, to 2026-12-23 that copy compiled no sand.」
+SAND_FLAGS = -betterC --lowmem -O -release -fvisibility=hidden --function-sections --data-sections \
+	-J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view
 sand: wind
 	tools/wind
 	mkdir -p build
-	ldc2 -betterC --lowmem -O -release -shared -fvisibility=hidden --function-sections --data-sections \
+	ldc2 $(SAND_FLAGS) -shared \
 		$(if $(filter Darwin,$(shell uname -s)),-L-dead_strip,-relocation-model=pic -L--gc-sections -L-zdefs) \
-		-J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view -of=$(SAND_LIB) bin/sand.d
+		-of=$(SAND_LIB) bin/sand.d
 	ldc2 -betterC --lowmem -J=. -I=source -I=libpbt -i=sand.view -of=build/sandabi tools/sandabi.d
 	build/sandabi > build/libground_sand.abi
+
+# "like, the issue will not go away"
+# 「[Fable 5.2] The sand for a platform that is not this one: make sand-for SAND_FOR=aarch64-darwin.」
+# 「[Fable 5.2] A sand imports no symbol, so it is compiled for the platform's triple and linked」
+# 「[Fable 5.2] with nothing, by lld, into build/ under the name that platform loads. CI builds it」
+# 「[Fable 5.2] for each platform a node builds comets for, so a change that breaks it is refused here.」
+SAND_PLATFORMS = aarch64-darwin x86_64-darwin aarch64-linux x86_64-linux
+ifneq ($(filter %-darwin,$(SAND_FOR)),)
+SAND_FOR_ARCH = $(if $(filter aarch64-%,$(SAND_FOR)),arm64,x86_64)
+SAND_FOR_TRIPLE = $(SAND_FOR_ARCH)-apple-macos14.0
+SAND_FOR_LIB = build/libground_sand.dylib
+SAND_FOR_LINK = ld64.lld -dylib -arch $(SAND_FOR_ARCH) -platform_version macos 14.0 14.0 -dead_strip -o $(SAND_FOR_LIB) build/sand.o
+else
+SAND_FOR_TRIPLE = $(SAND_FOR)-gnu
+SAND_FOR_PIC = -relocation-model=pic
+SAND_FOR_LIB = build/libground_sand.so
+SAND_FOR_LINK = ld.lld -shared --gc-sections -z defs -o $(SAND_FOR_LIB) build/sand.o
+endif
+sand-for: wind
+	@test -n "$(filter $(SAND_PLATFORMS),$(SAND_FOR))" || { echo "make sand-for: SAND_FOR names the platform, one of: $(SAND_PLATFORMS); it is '$(SAND_FOR)'" >&2; exit 2; }
+	tools/wind
+	mkdir -p build
+	ldc2 $(SAND_FLAGS) -mtriple=$(SAND_FOR_TRIPLE) $(SAND_FOR_PIC) -c --singleobj -of=build/sand.o bin/sand.d
+	$(SAND_FOR_LINK)
+
+# 「[Fable 5.2] Every one of them, as CI builds them.」
+sands:
+	@for p in $(SAND_PLATFORMS); do $(MAKE) sand-for SAND_FOR=$$p || exit 1; done
 
 # build uses the "production" configuration, which excludes source/*_test.d.
 # Those files are static assert, not unittest, so they evaluate at CTFE in every

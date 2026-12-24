@@ -87,6 +87,51 @@ bool movesWalk(const ref Advanced res, const Position before) {
     return res.applied && (res.after.current != before.current || res.after.state != RitualState.Live);
 }
 
+// "that is what msg in a rite is for."
+// 「[Fable 5.2] The name the driver's word to the agent is kept under. A word is receipted by its name, so one」
+// 「[Fable 5.2] name for a session was one word for a session: in the ritual box on t, 2026-12-24, performance」
+// 「[Fable 5.2] rca-1798122603 moved six times and the agent was owed the first move only.」
+struct NoteKey {
+    char[160] buf = 0;
+    size_t len;
+    const(char)[] text() const return { return buf[0 .. len]; }
+}
+
+private void put(ref NoteKey k, const(char)[] s) {
+    foreach (c; s) { if (k.len < k.buf.length) k.buf[k.len++] = c; }
+}
+
+private void putNum(ref NoteKey k, size_t v) {
+    char[20] d = 0;
+    size_t n;
+    if (v == 0) d[n++] = '0';
+    while (v > 0) { d[n++] = cast(char)('0' + v % 10); v /= 10; }
+    foreach_reverse (i; 0 .. n) k.put(d[i .. i + 1]);
+}
+
+// 「[Fable 5.2] A move is told once: the revision it was written on is its own.」
+NoteKey movedKey(const Position after) {
+    NoteKey k;
+    k.put("ritual-moved:");
+    k.put(after.id);
+    k.put(":");
+    k.putNum(cast(size_t) after.rev);
+    return k;
+}
+
+// 「[Fable 5.2] A rite that holds is asked again every fifteen seconds, and its word is one for the stay:」
+// 「[Fable 5.2] the rite, and the jumps taken before the walk came to it.」
+NoteKey openKey(const Position held) {
+    NoteKey k;
+    k.put("rite-open:");
+    k.put(held.id);
+    k.put(":");
+    k.putNum(held.current);
+    k.put(":");
+    k.putNum(held.gotos);
+    return k;
+}
+
 Advanced advance(DB)(DB db, const(char)[] sessionId, Position p,
                      const Flattened f, long unixSeconds, const(char)[] shell = "") {
     import rite : prepareRite, runRite, classify;
