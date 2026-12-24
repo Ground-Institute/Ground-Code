@@ -50,6 +50,54 @@ unittest {
     assert(readWhole("/tmp/ground-direct-sent-none\0".ptr).length == 0);
 }
 
+// "Software needs to be more lean, more based on what is actually happening."
+// 「[Opus 5.6] Recorded on l, 2026-12-24: 25,576 lines of what was sent, of 494 files, and every」
+// 「[Opus 5.6] file's asking read all of them: 270 ms of every sky, every 30 seconds.」
+unittest {
+    import direct : foldedInto;
+    import core.stdc.stdlib : malloc, free;
+    enum said = "/t/a.jsonl\t120\n/t/b.jsonl\t7\nno tab here\n/t/a.jsonl\t340\n/t/c d.jsonl\t9\n/t/a.jsonl\tnot a number\n/t/b.jsonl\t8\n";
+    auto into = cast(char*) malloc(said.length + 1);
+    scope (exit) free(into);
+    auto folded = into[0 .. foldedInto(said, into[0 .. said.length + 1])];
+    assert(folded == "/t/a.jsonl\t340\n/t/c d.jsonl\t9\n/t/b.jsonl\t8\n", "one line a file, the last said that reads");
+    foreach (path; ["/t/a.jsonl", "/t/b.jsonl", "/t/c d.jsonl", "/t/none.jsonl"])
+        assert(sentUpTo(folded, path) == sentUpTo(said, path), "every file is sent on from where it was");
+    assert(foldedInto("/t/a.jsonl\t5", into[0 .. said.length + 1]) == "/t/a.jsonl\t5\n".length, "a last line without its newline counts");
+    assert(foldedInto("", into[0 .. said.length + 1]) == 0);
+}
+
+unittest {
+    // 「[Opus 5.6] The file itself: folded once it says each file more than twice over, and left as it is below that.」
+    import direct : foldSent, sentFile, readWhole;
+    import core.stdc.stdio : fopen, fclose, fprintf, remove;
+    import core.stdc.stdlib : free;
+    auto f = fopen(sentFile(), "wb");
+    assert(f !is null);
+    foreach (i; 0 .. 5000) fprintf(f, "/t/%d.jsonl\t%d\n", i % 100, i);
+    fclose(f);
+    scope (exit) remove(sentFile());
+    foldSent("");
+    auto text = readWhole(sentFile());
+    size_t lines;
+    foreach (c; text) if (c == '\n') lines++;
+    assert(lines == 100);
+    assert(sentUpTo(text, "/t/0.jsonl") == 4900);
+    assert(sentUpTo(text, "/t/99.jsonl") == 4999);
+    free(cast(void*) text.ptr);
+
+    f = fopen(sentFile(), "ab");
+    fprintf(f, "/t/7.jsonl\t6000\n");
+    fclose(f);
+    foldSent("");
+    text = readWhole(sentFile());
+    scope (exit) free(cast(void*) text.ptr);
+    lines = 0;
+    foreach (c; text) if (c == '\n') lines++;
+    assert(lines == 101, "one line more is no reason to write the file again");
+    assert(sentUpTo(text, "/t/7.jsonl") == 6000);
+}
+
 private const(char)[] asked(sqlite3* db, const(char)[] json, const(char)* q) {
     __gshared char[4096] out_ = 0;
     sqlite3_stmt* s;
