@@ -81,9 +81,9 @@ struct PermissionScope {
 
 struct PermissionSet {
     import count : PbtCounts;
-    import proto : pbtCounts;
-    PermissionScope[pbtCounts.totalScopes + 1] items;
-    Permission[pbtCounts.totalPerms + 1] permPool;
+    import proto : pbtCounts, fixtureRoom;
+    PermissionScope[pbtCounts.totalScopes + 1 + fixtureRoom] items;
+    Permission[pbtCounts.totalPerms + 1 + fixtureRoom] permPool;
     size_t len;
 
     const(PermissionScope)[] opSlice() const return { return items[0 .. len]; }

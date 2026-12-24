@@ -12,7 +12,7 @@ module disagree;
 // shown, with the file it is in, and taken out of the JSON on one word.
 
 import zbuf : ZBuf;
-import permission : Decision;
+import permission : Decision, PermissionScope;
 import effort : rootAt, memberOf, skipSpace, skipString;
 
 enum BOOK_COMMAND = q"EOS
@@ -78,10 +78,10 @@ bool disagrees(Json json, Decision ground) {
     }
 }
 
-// Every rule in the settings text that says other than ground says, for a
-// session in cwd, in mode.
-void disagreementsIn(const(char)[] text, const(char)[] cwd, const(char)[] mode, ref FoundIn found) {
-    import controls : permissionScopes;
+// 「[Opus 5.5] Every rule in the settings text that says other than ground's permissions say,」
+// 「[Opus 5.5] for a session in cwd, in mode.」
+void disagreementsIn(const(PermissionScope)[] scopes, const(char)[] text, const(char)[] cwd,
+        const(char)[] mode, ref FoundIn found) {
     import permissionrequest : permissionFor;
     found.count = 0;
     found.more = 0;
@@ -98,7 +98,7 @@ void disagreementsIn(const(char)[] text, const(char)[] cwd, const(char)[] mode, 
             if (end < i + 2 || end > text.length) break;
             const(char)[] tool, command;
             ruleParts(text[i + 1 .. end - 1], tool, command);
-            auto ground = permissionFor(permissionScopes, cwd, tool, command, mode).decision;
+            auto ground = permissionFor(scopes, cwd, tool, command, mode).decision;
             if (disagrees(cast(Json) k, ground)) {
                 if (found.count < found.all.length) found.all[found.count++] = Found(cast(Json) k, ground, i, end);
                 else found.more++;
@@ -444,7 +444,8 @@ size_t countDisagreements(const(char)[] cwd, const(char)[] mode) {
         while (all[end] != 0) end++;
         auto got = readWhole(&all[at]);
         if (got > 0) {
-            disagreementsIn(fileText[0 .. got], cwd, mode, found);
+            import controls : permissionScopes;
+            disagreementsIn(permissionScopes, fileText[0 .. got], cwd, mode, found);
             total += found.count + found.more;
         }
         at = end + 1;
@@ -487,7 +488,8 @@ private int walk(bool takeOut) {
         if (got <= 0) continue;
         files++;
         auto text = fileText[0 .. got];
-        disagreementsIn(text, cwd, mode, found);
+        import controls : permissionScopes;
+        disagreementsIn(permissionScopes, text, cwd, mode, found);
         foreach (i; 0 .. found.count) {
             auto f = found.all[i];
             const(char)[] tool, command;

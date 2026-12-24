@@ -1350,7 +1350,7 @@ private CheckResult patchVerdict(const(char)[] patch, const(char)[] unreadable, 
     observed.put(what);
     observed.put(" refused: an added line carries ");
     observed.put(named);
-    observed.put("; write the fixture instead (controls/fixtures.pbt).");
+    observed.put("; write the fixture instead.");
     return CheckResult(true, cast(string) observed.slice());
 }
 

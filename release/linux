@@ -95,16 +95,19 @@ links="$links -L-lstdc++ -L-lm -L--end-group"
 
 out=ground-x86_64-linux
 mkdir -p "$out"
+# "Why isn't it the dynamically linked sand that the Node builds? I can hardly believe we need to pay the CTFE tax every single time"
+# 「[Fable 5.2] StaticEngine: a static binary has no loader to ask for a sand, so these read one」
+# 「[Fable 5.2] themselves (source/sand/elf.d). Without it q's Node Agent held the floor alone.」
 # 「[Opus 5.5] ldc writes each object file beside its binary unless told where; they go to $work.」
 obj="-od=$work/obj"
 # 「[Opus 5.5] ground as dub builds it in production: every module but the tests and parity's.」
 sources=$(find source libpbt/pbt -name '*.d' | grep -v -e '^source/[^/]*_test\.d$' -e '^source/parity\.d$' -e '^source/shipped\.d$' | sort)
-ldc2 -betterC --lowmem -O -release -boundscheck=off -d-version=Floor -J=. -I=source -I=libpbt -static $obj \
+ldc2 -betterC --lowmem -O -release -boundscheck=off -d-version=Floor -d-version=StaticEngine -J=. -I=source -I=libpbt -static $obj \
   -of="$out/ground" $sources $links
 for b in ground_hook ground_sky ground_drive; do
-  ldc2 -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -I=libpbt -i -static $obj -of="$out/$b" "bin/$b.d" $links
+  ldc2 -betterC --lowmem -O -release -d-version=Floor -d-version=StaticEngine -J=. -I=source -I=libpbt -i -static $obj -of="$out/$b" "bin/$b.d" $links
 done
-ldc2 --lowmem -release -d-version=Floor -J=. -I=source -I=libpbt -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
+ldc2 --lowmem -release -d-version=Floor -d-version=StaticEngine -J=. -I=source -I=libpbt -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
 
 # 「[Opus 5.5] A file in a release is not a release: one that asks a loader, or names the store, fails here.」
 for b in ground ground_hook ground_sky ground_drive ground_code; do
@@ -118,5 +121,23 @@ for b in ground ground_hook ground_sky ground_drive ground_code; do
     exit 1
   fi
 done
+
+# "ritual needs to work for us always"
+# 「[Fable 5.2] An engine that cannot hold a sand is no release either: the one mycelia put on q held」
+# 「[Fable 5.2] the floor alone, and no ritual of its Node Agent's (2026-12-19 to 12-20). The engine built」
+# 「[Fable 5.2] here is given a sand built here, and then a file that is no sand, which it must refuse.」
+# 「[Fable 5.2] As the Makefile's sand compiles it: make itself goes through nix, which Alpine has none of.」
+ldc2 -betterC --lowmem -O -release -shared -fvisibility=hidden --function-sections --data-sections \
+  -relocation-model=pic -L--gc-sections -L-zdefs -J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view \
+  $obj -of="$work/libground_sand.so" bin/sand.d
+said=$(GROUND_SAND="$work/libground_sand.so" "$src/$out/ground" ritual no-such-ritual 2>&1 || true)
+case "$said" in
+  *"the sand"*) echo "the engine did not hold the sand built beside it: $said" >&2; exit 1 ;;
+esac
+said=$(GROUND_SAND=/etc/hostname "$src/$out/ground" ritual no-such-ritual 2>&1 || true)
+case "$said" in
+  *"the sand did not load"*) ;;
+  *) echo "the engine was named a file that is no sand, and did not say it refused it: $said" >&2; exit 1 ;;
+esac
 tar -czf "$out.tar.gz" "$out"
 ls -l "$out"

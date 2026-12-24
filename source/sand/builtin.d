@@ -126,9 +126,12 @@ static immutable Strop[allParsed.stropPoolLen + 1] globalStropPool = () {
 
 // --- The sand, as the engine and a sand library both hand it over ---
 
-import sand.view : Sand, viewOf, SAND_ABI;
+import sand.view : Sand, ParsedView, viewOf, SAND_ABI;
 
-static immutable Sand builtinSand = Sand(SAND_ABI, viewOf(parsedOnce),
+// 「[Opus 5.5] Built immutable from parts that are: with no controls, a Sand built mutable was」
+// 「[Opus 5.5] refused as immutable(Sand), each of its parts immutable on its own (2026-12-17).」
+private static immutable ParsedView _view = viewOf(parsedOnce);
+static immutable Sand builtinSand = immutable(Sand)(SAND_ABI, _view,
     allScopes, userPromptScopes, stopScopes, sessionStartScopes, postToolUseScopes,
     postToolUseDeferredScopes, postToolUseFailureScopes, preCompactScopes, permissionScopes,
     projectFiles, projectRoutes, postingList, globalStropPool[]);

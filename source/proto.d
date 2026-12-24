@@ -17,6 +17,12 @@ import sand.text : SAND_TEXT;
 private enum _sand = SAND_TEXT;
 enum pbtCounts = countPbt(_sand);
 
+// "Ground ships no controls: they are each user's own"
+// 「[Opus 5.5] A test parses fixtures of its own into a ParseResult whatever the sand holds, and」
+// 「[Opus 5.5] the sand may hold none: under -unittest the pools keep room for them. A built」
+// 「[Opus 5.5] sand's pools are sized by its counts alone, as before.」
+version (unittest) enum fixtureRoom = 64; else enum fixtureRoom = 0;
+
 // --- Intermediate structs — sized by pass 1 ---
 
 struct ParsedPermission {
@@ -343,17 +349,17 @@ struct ParseResult {
     size_t evalCount;
     ParsedRitual[32] rituals;
     size_t ritualCount;
-    ParsedScope[pbtCounts.totalScopes + 1] scopes;
+    ParsedScope[pbtCounts.totalScopes + 1 + fixtureRoom] scopes;
     size_t scopeCount;
-    ParsedControl[pbtCounts.totalControls + 1] ctrlPool;
+    ParsedControl[pbtCounts.totalControls + 1 + fixtureRoom] ctrlPool;
     size_t ctrlPoolLen;
-    ParsedPermission[pbtCounts.totalPerms + 1] permPool;
+    ParsedPermission[pbtCounts.totalPerms + 1 + fixtureRoom] permPool;
     size_t permPoolLen;
-    ParsedProject[pbtCounts.totalProjects + 4] projects;
+    ParsedProject[pbtCounts.totalProjects + 4 + fixtureRoom] projects;
     size_t projectCount;
-    ParsedEnv[pbtCounts.totalEnvs + 4] envs;
+    ParsedEnv[pbtCounts.totalEnvs + 4 + fixtureRoom] envs;
     size_t envCount;
-    ParsedRoute[pbtCounts.totalRoutes + 4] routes;
+    ParsedRoute[pbtCounts.totalRoutes + 4 + fixtureRoom] routes;
     size_t routeCount;
     ParsedAttestation[128] attestations;
     size_t attestationCount;
@@ -796,8 +802,8 @@ private bool holdsNone(string kind, string name) { return false; }
 // Only called at CTFE — local array slices are interned by the compiler.
 
 struct ScopeSet {
-    Scope[pbtCounts.totalScopes + 1] items;
-    Control[pbtCounts.totalControls + 1] ctrlPool;
+    Scope[pbtCounts.totalScopes + 1 + fixtureRoom] items;
+    Control[pbtCounts.totalControls + 1 + fixtureRoom] ctrlPool;
     size_t len;
 
     const(Scope)[] opSlice() const return { return items[0 .. len]; }

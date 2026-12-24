@@ -1,8 +1,8 @@
 module saidonce_test;
 
 // "ALSO, IT SPAMS, ONCE IS FINE"
-// A refusal that is the same on every hook of a session is left once, and no
-// session is handed it.
+// 「[Fable 5.2] A refusal that is the same on every hook of a session is left once, and no」
+// 「[Fable 5.2] session is handed it.」
 
 unittest {
     import errors : GroundError, leaveOnce, crumbHolds;

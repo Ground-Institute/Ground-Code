@@ -219,6 +219,55 @@ unittest {
     assert(!movesWalk(on, p), "a verdict that left the walk where it was moves nothing");
 }
 
+// "that is what msg in a rite is for."
+// 「[Fable 5.2] In the ritual box on t, 2026-12-24, performance rca-1798122603: the driver wrote the word of」
+// 「[Fable 5.2] each rite the walk moved to under one name for the session. The first was receipted at 14:30:34Z,」
+// 「[Fable 5.2] and none of the five after it was read to the agent: a receipt is of a name. The agent drew」
+// 「[Fable 5.2] without what DRAWN's msg said was on the machine. Each move is its own word, and so is each」
+// 「[Fable 5.2] stay on a rite that holds.」
+unittest {
+    import ritual : movedKey, openKey, step;
+    import immediate : writeNote, readImmediateMessage, markImmediateDelivered;
+
+    sqlite3* db;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    assert(applySchema(db));
+
+    auto first = step(seeded(), Verdict.Advance);
+    first.rev = 6;
+    assert(writeNote(db, "sess-moves", movedKey(first).text(), "rite 2 opens"));
+    auto one = readImmediateMessage(db, "/src/proj", "sess-moves");
+    assert(one.message == "rite 2 opens", one.message);
+    assert(markImmediateDelivered(db, one.msgId, one.projectContext, "sess-moves"));
+
+    auto second = first;
+    second.current = first.current + 1;
+    second.rev = 24;
+    assert(writeNote(db, "sess-moves", movedKey(second).text(), "rite 3 opens"));
+    auto two = readImmediateMessage(db, "/src/proj", "sess-moves");
+    assert(two.message == "rite 3 opens", "the second move was not read to the agent");
+    assert(markImmediateDelivered(db, two.msgId, two.projectContext, "sess-moves"));
+
+    // 「[Fable 5.2] A rite that holds is asked every fifteen seconds. Its word is one for the stay.」
+    auto held = second;
+    assert(writeNote(db, "sess-moves", openKey(held).text(), "rite 3 is open"));
+    auto open = readImmediateMessage(db, "/src/proj", "sess-moves");
+    assert(open.message == "rite 3 is open", open.message);
+    assert(markImmediateDelivered(db, open.msgId, open.projectContext, "sess-moves"));
+    held.rev = 25;
+    held.evals = 2;
+    assert(writeNote(db, "sess-moves", openKey(held).text(), "rite 3 is open"));
+    assert(readImmediateMessage(db, "/src/proj", "sess-moves").message is null,
+           "a rite still held was said again");
+
+    auto next = held;
+    next.current = held.current + 1;
+    assert(writeNote(db, "sess-moves", openKey(next).text(), "rite 4 is open"));
+    assert(readImmediateMessage(db, "/src/proj", "sess-moves").message == "rite 4 is open",
+           "the next rite that held was not read to the agent");
+    sqlite3_close(db);
+}
+
 enum runSrc = `
 rites failing {
   ABORTED { run: "python3 abort.py; exit 1" }

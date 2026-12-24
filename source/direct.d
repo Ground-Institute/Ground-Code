@@ -384,7 +384,7 @@ size_t foldedInto(const(char)[] lines, char[] into) {
     import core.stdc.stdlib : calloc, free;
     import core.stdc.string : memcpy;
 
-    // Where a line starts, where its path ends and where it ends; false for one sentUpTo passes over.
+    // 「[Opus 5.6] Where a line starts, where its path ends and where it ends; false for one sentUpTo passes over.」
     static bool readsAt(const(char)[] lines, size_t at, out size_t tab, out size_t end) {
         end = at;
         while (end < lines.length && lines[end] != '\n') end++;
@@ -399,7 +399,7 @@ size_t foldedInto(const(char)[] lines, char[] into) {
     foreach (c; lines) if (c == '\n') count++;
     size_t slots = 16;
     while (slots < (count + 1) * 2) slots *= 2;
-    // Each file's last line, by its path: its start, plus one, so that 0 is an empty slot.
+    // 「[Opus 5.6] Each file's last line, by its path: its start, plus one, so that 0 is an empty slot.」
     auto last = cast(size_t*) calloc(slots, size_t.sizeof);
     if (last is null) return 0;
     scope (exit) free(last);
@@ -474,7 +474,7 @@ void foldSent(const(char)[] sessionId) {
     if (rename(beside.ptr(), at) != 0) refused("the folded list of what was sent did not take its place");
 }
 
-// Below this it is read in no time, folded or not.
+// 「[Opus 5.6] Below this it is read in no time, folded or not.」
 private enum FOLD_FROM = 64 * 1024;
 
 // 「[Opus 5.5] All of the file at `at`, held by malloc for the caller to free; empty when there is」

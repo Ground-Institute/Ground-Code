@@ -6,7 +6,20 @@ module disagree_test;
 version (Posix):
 
 import disagree;
-import permission : Decision;
+import permission : Decision, buildPermissions;
+import proto : parsePbt;
+
+// "Ground ships no controls: they are each user's own"
+// 「[Opus 5.5] ground's word is the permissions these say, not those of whatever sand is built.」
+static immutable GROUND = buildPermissions(parsePbt(`
+scope {
+  path: "/"
+  permission {
+    allow: ["make install*"]
+    deny: ["sed -i*"]
+  }
+}
+`));
 
 enum SETTINGS = `{
   "permissions": {
@@ -40,7 +53,7 @@ unittest {
 // found, and the rule ground agrees with is not.
 unittest {
     FoundIn found;
-    disagreementsIn(SETTINGS, "/tmp/somewhere", "auto", found);
+    disagreementsIn(GROUND[], SETTINGS, "/tmp/somewhere", "auto", found);
     assert(found.count == 2, "two rules say other than ground");
     auto first = SETTINGS[found.all[0].at + 1 .. found.all[0].end - 1];
     auto second = SETTINGS[found.all[1].at + 1 .. found.all[1].end - 1];
@@ -56,7 +69,7 @@ unittest {
 unittest {
     import matcher : indexOf;
     FoundIn found;
-    disagreementsIn(SETTINGS, "/tmp/somewhere", "auto", found);
+    disagreementsIn(GROUND[], SETTINGS, "/tmp/somewhere", "auto", found);
     char[1024] dest;
     auto n = agreed(SETTINGS, found, dest[]);
     assert(n > 0);
@@ -67,7 +80,7 @@ unittest {
     assert(indexOf(now, "\"ask\": []") >= 0, now);
     assert(indexOf(now, "\"defaultMode\": \"auto\"") >= 0, now);
     assert(indexOf(now, "\"model\": \"fable\"") >= 0, now);
-    disagreementsIn(now, "/tmp/somewhere", "auto", found);
+    disagreementsIn(GROUND[], now, "/tmp/somewhere", "auto", found);
     assert(found.count == 0, "what is left agrees with ground");
 }
 
@@ -75,7 +88,7 @@ unittest {
 // nothing and is written back as it is.
 unittest {
     FoundIn found;
-    disagreementsIn(`{"model": "fable"}`, "/tmp/somewhere", "auto", found);
+    disagreementsIn(GROUND[], `{"model": "fable"}`, "/tmp/somewhere", "auto", found);
     assert(found.count == 0);
     char[64] dest;
     auto n = agreed(`{"model": "fable"}`, found, dest[]);
