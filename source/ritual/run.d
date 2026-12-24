@@ -87,6 +87,51 @@ bool movesWalk(const ref Advanced res, const Position before) {
     return res.applied && (res.after.current != before.current || res.after.state != RitualState.Live);
 }
 
+// "that is what msg in a rite is for."
+// 「[Fable 5.2] The name the driver's word to the agent is kept under. A word is receipted by its name, so one」
+// 「[Fable 5.2] name for a session was one word for a session: in the ritual box on t, 2026-12-24, performance」
+// 「[Fable 5.2] rca-1798122603 moved six times and the agent was owed the first move only.」
+struct NoteKey {
+    char[160] buf = 0;
+    size_t len;
+    const(char)[] text() const return { return buf[0 .. len]; }
+}
+
+private void put(ref NoteKey k, const(char)[] s) {
+    foreach (c; s) { if (k.len < k.buf.length) k.buf[k.len++] = c; }
+}
+
+private void putNum(ref NoteKey k, size_t v) {
+    char[20] d = 0;
+    size_t n;
+    if (v == 0) d[n++] = '0';
+    while (v > 0) { d[n++] = cast(char)('0' + v % 10); v /= 10; }
+    foreach_reverse (i; 0 .. n) k.put(d[i .. i + 1]);
+}
+
+// 「[Fable 5.2] A move is told once: the revision it was written on is its own.」
+NoteKey movedKey(const Position after) {
+    NoteKey k;
+    k.put("ritual-moved:");
+    k.put(after.id);
+    k.put(":");
+    k.putNum(cast(size_t) after.rev);
+    return k;
+}
+
+// 「[Fable 5.2] A rite that holds is asked again every fifteen seconds, and its word is one for the stay:」
+// 「[Fable 5.2] the rite, and the jumps taken before the walk came to it.」
+NoteKey openKey(const Position held) {
+    NoteKey k;
+    k.put("rite-open:");
+    k.put(held.id);
+    k.put(":");
+    k.putNum(held.current);
+    k.put(":");
+    k.putNum(held.gotos);
+    return k;
+}
+
 Advanced advance(DB)(DB db, const(char)[] sessionId, Position p,
                      const Flattened f, long unixSeconds, const(char)[] shell = "") {
     import rite : prepareRite, runRite, classify;
@@ -568,7 +613,13 @@ bool briefTruncated(const Brief b) { return b.over; }
 
 // A held rite reads the same as a fresh one: holding is not a failure, and an
 // agent told it failed goes looking for something to fix.
-Brief briefing(const Position p, const Flattened f) {
+//
+// "well, the eval description isnt the work right?"
+// "but when it blocks the agent could be told simply what the description is, but you dont start with it."
+// "that is what msg in a rite is for."
+// 「[Fable 5.2] The one rite that reads otherwise held is one that names an eval: fresh it opens with」
+// 「[Fable 5.2] its msg, and held it says the question and the answer that passes.」
+Brief briefing(const Position p, const Flattened f, bool held = false) {
     Brief b;
     if (p.state == RitualState.Done) {
         b.put("Ritual ");
@@ -606,6 +657,8 @@ Brief briefing(const Position p, const Flattened f) {
         b.put("x");
         b.putNum(p.throws);
     }
+    const(char)[] sep = ". ";
+    bool named;
     if (r.dispatch.length > 0) {
         b.put(". Ground is running this rite itself: it dispatches ");
         b.put(r.dispatch);
@@ -616,6 +669,17 @@ Brief briefing(const Position p, const Flattened f) {
         b.put(". Ground runs this rite itself: ");
         b.put(r.run);
         b.put(". Nothing is asked of you");
+    } else if (r.description.length > 0 && (r.pass == 0 || r.pass == 1)) {
+        named = true;
+        if (held) {
+            // "like, think of the rituals pbt that was also meant to be digestable for people and not just agents."
+            // 「[Fable 5.2] A named eval is a question and yes is exit 0, so the rite's pass code is the answer it wants.」
+            b.put(r.pass == 0 ? ". It is met when the answer is yes: " : ". It is met when the answer is no: ");
+            b.put(r.description);
+            // 「[Fable 5.2] On l, 2026-12-23, an agent was told "Does named-eval-proof.txt hold anything?. Write one line":」
+            // 「[Fable 5.2] a question ends itself, and what follows it is not joined by a full stop.」
+            if (r.description[$ - 1] == '?') sep = " ";
+        }
     } else {
         // The rite declares its own pass code. Saying 0 when the rite passes on
         // 1 tells the agent the inverse of the condition, and it acts on that.
@@ -624,14 +688,15 @@ Brief briefing(const Position p, const Flattened f) {
         b.put(": ");
         b.put(r.eval);
     }
-    if (r.msg.length > 0) {
-        b.put(". ");
+    if (r.msg.length > 0 && !(named && held)) {
+        b.put(sep);
         b.put(r.msg);
+        sep = ". ";
     }
     // "if it goes through the mic, it means both the parent and the child
     // agent would be receivers"
     if (r.mic.length > 0) {
-        b.put(". ");
+        b.put(sep);
         b.put(r.mic);
     }
     return b;

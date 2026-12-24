@@ -73,6 +73,9 @@
         },
         {
           "run": "nix develop .#default --command sh -c 'make press && ./tools/press'"
+        },
+        {
+          "run": "nix develop .#default --command make sands"
         }
       ],
       "strategy": {

@@ -900,7 +900,8 @@ int handleSky(int argc, const(char)** argv) {
         // The session that spawned this watcher is gone, and only that
         // session's Stop ever replaces it. Without this the loop runs until
         // the machine reboots.
-        auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()));
+        auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()),
+                                leftBehind(cwd, sessionId, record));
         if (leaving.length > 0) {
             auto rdb = openDb();
             if (rdb !is null) {
@@ -940,17 +941,63 @@ bool replacedSince(const(char)[] path, ulong started) {
 // 「[Fable 5.2] session is gone. Empty is a courier that stays. Both loops ask it: the tree's」
 // 「[Fable 5.2] courier always did, and a session's own courier never did, so one started on」
 // 「[Fable 5.2] l on 2026-11-26 ran that hour's engine for 9938 passes, the sand no longer its.」
-const(char)[] whyLeave(bool replaced, bool orphan) {
+const(char)[] whyLeave(bool replaced, bool orphan, bool behind) {
     if (replaced) return "replaced: a newer ground was installed";
     if (orphan) return "orphaned: the session is gone";
+    if (behind) return "left behind: its folder is gone and a younger courier carries the session";
     return "";
 }
 
+// 「[Opus 5.6] Nothing at `path`, as the filesystem says it. A path that cannot be read for」
+// 「[Opus 5.6] any other reason is not gone.」
+bool folderGone(const(char)[] path) {
+    import core.sys.posix.sys.stat : stat_t, stat;
+    import core.stdc.errno : errno, ENOENT;
+    import core.stdc.string : memcpy;
+    char[4096] z = 0;
+    if (path.length == 0 || path.length + 1 >= z.length) return false;
+    memcpy(z.ptr, path.ptr, path.length);
+    stat_t st;
+    return stat(z.ptr, &st) != 0 && errno == ENOENT;
+}
+
+// "Software needs to be more lean, more based on what is actually happening."
+// 「[Opus 5.6] Every folder a session stands in starts a courier, and only a Stop in that folder」
+// 「[Opus 5.6] replaces it. A worktree removed has no Stop again: on l on 2026-12-24, 22 of 55」
+// 「[Opus 5.6] couriers watched a folder that was gone. One leaves when a younger one carries」
+// 「[Opus 5.6] its session; the session's only one stays, or nothing would reach it.」
+private bool leftBehind(const(char)[] cwd, const(char)[] sessionId, long record) {
+    import core.stdc.time : time;
+    import lifecycle : youngerLives;
+    static bool answers(long pid) { return pidAlive(pid); }
+    if (!folderGone(cwd)) return false;
+    auto db = openDb();
+    if (db is null) return false;
+    auto younger = youngerLives(db, KIND, sessionId, record, cast(long) time(null), &answers);
+    sqlite3_close(db);
+    return younger;
+}
+
 unittest {
-    assert(whyLeave(false, false) == "", "the same binary and a live session: the courier stays");
-    assert(whyLeave(true, false) == "replaced: a newer ground was installed");
-    assert(whyLeave(false, true) == "orphaned: the session is gone");
-    assert(whyLeave(true, true) == "replaced: a newer ground was installed", "installed over is said first");
+    assert(whyLeave(false, false, false) == "", "the same binary and a live session: the courier stays");
+    assert(whyLeave(true, false, false) == "replaced: a newer ground was installed");
+    assert(whyLeave(false, true, false) == "orphaned: the session is gone");
+    assert(whyLeave(false, false, true) == "left behind: its folder is gone and a younger courier carries the session");
+    assert(whyLeave(true, true, true) == "replaced: a newer ground was installed", "installed over is said first");
+}
+
+unittest {
+    import core.sys.posix.stdlib : mkdtemp;
+    import core.sys.posix.unistd : rmdir;
+    char[32] z = 0;
+    enum t = "/tmp/ground-sky-folder-XXXXXX";
+    z[0 .. t.length] = t;
+    assert(mkdtemp(z.ptr) !is null);
+    auto dir = z[0 .. t.length];
+    assert(!folderGone(dir), "a folder that stands is not gone");
+    assert(rmdir(z.ptr) == 0);
+    assert(folderGone(dir), "a folder nobody finds is gone");
+    assert(!folderGone(""), "no folder named is nothing to say");
 }
 
 // Whether a courier refused the tree carries its own session's messages: only
@@ -1079,7 +1126,8 @@ int handSession(const(char)[] cwd, const(char)[] sessionId, const(char)[] tree,
             sqlite3_close(db);
         }
         // What waits for the session was handed over first; then, as the tree's courier does.
-        auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()));
+        auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()),
+                                leftBehind(cwd, sessionId, record));
         if (leaving.length > 0) {
             auto ldb = openDb();
             if (ldb !is null) {
