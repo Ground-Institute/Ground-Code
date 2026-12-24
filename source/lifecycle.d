@@ -143,6 +143,35 @@ const(char)[] whoOfPid(sqlite3* db, long pid, ref char[128] into) {
     return into[0 .. n];
 }
 
+// 「[Opus 5.6] Whether a process of that kind started after `id` is carrying `who` now: not」
+// 「[Opus 5.6] ended, seen within STALE_SEC, and its pid answering.」
+bool youngerLives(sqlite3* db, const(char)[] kind, const(char)[] who, long id, long now,
+                  scope bool function(long) here) {
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
+                sqlite3_bind_int64, sqlite3_column_int64, sqlite3_stmt, SQLITE_OK, SQLITE_ROW,
+                SQLITE_DONE, SQLITE_TRANSIENT;
+    if (id == 0 || who.length == 0) return false;
+
+    enum sql = "SELECT pid FROM process WHERE id > ?1 AND kind = ?2 AND who = ?3 "
+        ~ "AND ended_at = 0 AND seen_at >= ?4\0";
+    sqlite3_stmt* stmt;
+    auto rc = sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null);
+    if (rc != SQLITE_OK) {
+        processRefused("lifecycle.younger", rc);
+        return false;
+    }
+    sqlite3_bind_int64(stmt, 1, id);
+    sqlite3_bind_text(stmt, 2, kind.ptr, cast(int) kind.length, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, who.ptr, cast(int) who.length, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 4, now - STALE_SEC);
+    bool lives = false;
+    while (!lives && (rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        lives = here(sqlite3_column_int64(stmt, 0));
+    sqlite3_finalize(stmt);
+    if (!lives && rc != SQLITE_DONE) processRefused("lifecycle.younger", rc);
+    return lives;
+}
+
 // What the record says about one party at one moment.
 struct Watching {
     bool alive;        // a process of that kind for `who` was polling then
@@ -247,6 +276,25 @@ unittest {
     char[128] who;
     assert(whoOfPid(db, 4343, who) == "sess-w");
     assert(whoOfPid(db, 9999, who) == "", "never recorded is nobody's");
+
+    // 「[Opus 5.6] A sky whose folder is gone leaves its session to a younger one only while that one lives.」
+    {
+        auto older = processStarted(db, "sky", 5151, 100, "sess-moved", "gone-tree", 4000);
+        static bool here(long pid) { return pid != 5353; }
+        assert(!youngerLives(db, "sky", "sess-moved", older, 4000, &here), "alone, it is the session's only one");
+        auto younger = processStarted(db, "sky", 5252, 100, "sess-moved", "tree", 4001);
+        assert(youngerLives(db, "sky", "sess-moved", older, 4001, &here));
+        assert(!youngerLives(db, "sky", "sess-moved", younger, 4001, &here), "the youngest leaves the session to nobody");
+        assert(!youngerLives(db, "sky", "sess-moved", older, 4001 + STALE_SEC + 1, &here), "unseen is not carrying it");
+        processEnded(db, younger, "delivered 1 and exited 2", 1, 4002);
+        assert(!youngerLives(db, "sky", "sess-moved", older, 4002, &here), "ended is not carrying it");
+        processStarted(db, "sky", 5353, 100, "sess-moved", "tree", 4003);
+        assert(!youngerLives(db, "sky", "sess-moved", older, 4003, &here), "a pid nobody answers at is not carrying it");
+        processStarted(db, "sky", 5454, 100, "sess-other", "tree", 4003);
+        assert(!youngerLives(db, "sky", "sess-moved", older, 4003, &here), "another session's sky is not this one's");
+        assert(!youngerLives(db, "sky", "sess-moved", 0, 4003, &here), "a start the store refused knows no younger");
+        assert(!youngerLives(db, "sky", "", older, 4003, &here), "no session, nobody to leave it to");
+    }
 
     // Another session's watcher is not this one's, and a driver is not a watcher.
     processStarted(db, "watch", 4444, 100, "sess-other", "QNTX", 3000);
