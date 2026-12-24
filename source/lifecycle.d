@@ -143,8 +143,8 @@ const(char)[] whoOfPid(sqlite3* db, long pid, ref char[128] into) {
     return into[0 .. n];
 }
 
-// Whether a process of that kind started after `id` is carrying `who` now: not
-// ended, seen within STALE_SEC, and its pid answering.
+// 「[Opus 5.6] Whether a process of that kind started after `id` is carrying `who` now: not」
+// 「[Opus 5.6] ended, seen within STALE_SEC, and its pid answering.」
 bool youngerLives(sqlite3* db, const(char)[] kind, const(char)[] who, long id, long now,
                   scope bool function(long) here) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
