@@ -378,6 +378,105 @@ private void recordSent(const(char)[] path, long offset) {
     fclose(f);
 }
 
+// 「[Opus 5.6] What was sent grows by a line a batch, and every file asks it how far it got: folded, it says each」
+// 「[Opus 5.6] file once, by the last line of it that reads (sentUpTo). Into `into`, at least lines.length + 1 long.」
+size_t foldedInto(const(char)[] lines, char[] into) {
+    import core.stdc.stdlib : calloc, free;
+    import core.stdc.string : memcpy;
+
+    // 「[Opus 5.6] Where a line starts, where its path ends and where it ends; false for one sentUpTo passes over.」
+    static bool readsAt(const(char)[] lines, size_t at, out size_t tab, out size_t end) {
+        end = at;
+        while (end < lines.length && lines[end] != '\n') end++;
+        tab = end;
+        while (tab > at && lines[tab - 1] != '\t') tab--;
+        if (tab == at) return false;
+        foreach (c; lines[tab .. end]) if (c < '0' || c > '9') return false;
+        return true;
+    }
+
+    size_t count;
+    foreach (c; lines) if (c == '\n') count++;
+    size_t slots = 16;
+    while (slots < (count + 1) * 2) slots *= 2;
+    // 「[Opus 5.6] Each file's last line, by its path: its start, plus one, so that 0 is an empty slot.」
+    auto last = cast(size_t*) calloc(slots, size_t.sizeof);
+    if (last is null) return 0;
+    scope (exit) free(last);
+
+    size_t* slotOf(size_t at, size_t tab) {
+        auto path = lines[at .. tab];
+        ulong h = 14695981039346656037UL;
+        foreach (c; path) { h ^= c; h *= 1099511628211UL; }
+        for (auto i = cast(size_t)(h & (slots - 1));; i = (i + 1) & (slots - 1)) {
+            if (last[i] == 0) return &last[i];
+            size_t t, e;
+            cast(void) readsAt(lines, last[i] - 1, t, e);
+            if (lines[last[i] - 1 .. t] == path) return &last[i];
+        }
+    }
+
+    for (size_t at = 0; at < lines.length;) {
+        size_t tab, end;
+        if (readsAt(lines, at, tab, end)) *slotOf(at, tab) = at + 1;
+        at = end + 1;
+    }
+    size_t n;
+    for (size_t at = 0; at < lines.length;) {
+        size_t tab, end;
+        if (readsAt(lines, at, tab, end) && *slotOf(at, tab) == at + 1) {
+            memcpy(into.ptr + n, lines.ptr + at, end - at);
+            n += end - at;
+            into[n++] = '\n';
+        }
+        at = end + 1;
+    }
+    return n;
+}
+
+// 「[Opus 5.6] The file of what was sent, folded once it is twice what it says. Written beside it and renamed over」
+// 「[Opus 5.6] it, so it is the old one or the new one, whole. Called by the sky that holds its lock; a line another」
+// 「[Opus 5.6] hand (`ground keep send`) adds in between is lost, and its rows are sent again, which are the same rows.」
+void foldSent(const(char)[] sessionId) {
+    import core.stdc.stdio : fopen, fwrite, fclose, rename, remove;
+    import core.stdc.stdlib : malloc, free;
+    import core.stdc.string : strerror;
+    import core.stdc.errno : errno;
+    import errors : sayQuietly;
+
+    auto said = readWhole(sentFile());
+    scope (exit) free(cast(void*) said.ptr);
+    if (said.length < FOLD_FROM) return;
+    __gshared ZBuf beside;
+    beside.reset();
+    auto at = sentFile();
+    size_t l;
+    while (at[l] != 0) l++;
+    beside.put(at[0 .. l]);
+    beside.put(".new");
+    void refused(const(char)[] what) {
+        auto e = strerror(errno);
+        size_t el;
+        while (e !is null && e[el] != 0) el++;
+        remove(beside.ptr());
+        sayQuietly("direct.fold", cast(string) what, -1, sessionId, "direct", e[0 .. el]);
+    }
+    auto into = cast(char*) malloc(said.length + 1);
+    if (into is null) { refused("no memory to fold the list of what was sent"); return; }
+    scope (exit) free(into);
+    auto n = foldedInto(said, into[0 .. said.length + 1]);
+    if (n == 0) { refused("the list of what was sent folded to nothing, and is left as it is"); return; }
+    if (n * 2 > said.length) return;
+    auto f = fopen(beside.ptr(), "wb");
+    if (f is null) { refused("the folded list of what was sent would not open"); return; }
+    auto wrote = fwrite(into, 1, n, f);
+    if (fclose(f) != 0 || wrote != n) { refused("the folded list of what was sent was not written whole"); return; }
+    if (rename(beside.ptr(), at) != 0) refused("the folded list of what was sent did not take its place");
+}
+
+// 「[Opus 5.6] Below this it is read in no time, folded or not.」
+private enum FOLD_FROM = 64 * 1024;
+
 // 「[Opus 5.5] All of the file at `at`, held by malloc for the caller to free; empty when there is」
 // 「[Opus 5.5] none, it would not read, or there is no memory to hold it.」
 const(char)[] readWhole(const(char)* at) {
@@ -787,6 +886,7 @@ void directPass(const(char)[] streamUrl, const(char)[] sessionId) {
     scope (exit) close(fd);
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) return;
 
+    foldSent(sessionId);
     auto s = sendDirect(streamUrl, node, roots, DIRECT_SECONDS);
     if (s.busy || s.halt) restDirect(cast(long) time(null));
     if (!s.ok && !s.unreachable) {
