@@ -8,7 +8,7 @@ module collected;
 // answer under ~/.local/state/ug/collected; this reads it for the session it
 // runs in, by the DID of the session's own key.
 
-import zbuf : ZBuf;
+import zbuf : ZBuf, ZBufOf;
 
 enum BOOK_COMMAND = q"EOS
 # what waits for this session, and what it said that waits for another, as mycelia kept them:
@@ -27,6 +27,28 @@ EOS";
 // minute more, as ground_tmux allows a row (ug/kept.d SILENT).
 enum SILENT = 300 + 60;
 
+// "The ERROR is never collapsed, dropped, swallowed, truncated or suppressed;"
+// "it lands in front of the user, contextually at the exact point of interaction as it happens."
+// 「[Opus 5.6] What did not answer of what laye asked, as it names it beside what did (Ground-Institute/laye」
+// 「[Opus 5.6] cflaye/src/front.ts, notAnswered): a list without it reads as if nothing else waits.」
+// 「[Opus 5.6] Null where all of it answered.」
+private T* notAnswered(T)(T* answer) {
+    import libjsonc : json_type, json_object_get_type, json_object_array_length, jsonField;
+    auto none = jsonField(answer, "not_answered");
+    if (json_object_get_type(none) == json_type.array && json_object_array_length(none) == 0) return null;
+    return none;
+}
+
+// 「[Opus 5.6] A value's own JSON, as it came; the value keeps it until it is put.」
+private const(char)[] asItCame(T)(T* value) {
+    import libjsonc : json_object_to_json_string_ext, JSON_C_TO_STRING_NOSLASHESCAPE;
+    if (value is null) return "null";
+    auto t = json_object_to_json_string_ext(value, JSON_C_TO_STRING_NOSLASHESCAPE);
+    size_t n = 0;
+    while (t[n] != 0) n++;
+    return t[0 .. n];
+}
+
 // What is kept for did, said into out_, one line a message: when it is due
 // on the clock offset seconds from UTC, <-- for what comes in and --> for
 // what goes out, who said it or is to hear it, and what it says. Nothing
@@ -34,7 +56,7 @@ enum SILENT = 300 + 60;
 // is what kept mycelia from one.
 // "18:37 <-- Shiitake: \"the things Shiitake said to us\""
 // "we dont need three lines for 1 message"
-int collectedFor(const(char)[] kept, const(char)[] did, long now, long offset, ref ZBuf out_) {
+int collectedFor(Out)(const(char)[] kept, const(char)[] did, long now, long offset, ref Out out_) {
     import libjsonc : json_object, json_type, json_object_get_type, json_object_array_length,
         json_object_array_get_idx, json_object_get_string, json_object_get_string_len,
         json_object_put, jsonField, parseJson;
@@ -101,6 +123,15 @@ int collectedFor(const(char)[] kept, const(char)[] did, long now, long offset, r
             if (text(jsonField(said, "from_did")) != did) continue;
             line(text(jsonField(one, "due")), " --> ", text(jsonField(one, "to")), text(jsonField(said, "says")));
         }
+    }
+    if (auto none = notAnswered(o)) {
+        void missing(const(char)[] what) {
+            out_.put("did not answer, so what waits there is not shown: ");
+            out_.put(what);
+            out_.put("\n");
+        }
+        if (json_object_get_type(none) != json_type.array) missing(asItCame(none));
+        else foreach (k; 0 .. json_object_array_length(none)) missing(asItCame(json_object_array_get_idx(none, k)));
     }
     return 0;
 }
@@ -190,14 +221,25 @@ int handleCollected(int argc, const(char)** argv) {
         fclose(f);
     }
 
-    __gshared ZBuf said;
+    // "never collapsed, dropped, swallowed, truncated or suppressed;"
+    // 「[Opus 5.6] As large as what is kept, twice over: an Error in it is escaped once more as json.」
+    // 「[Opus 5.6] In a ZBuf, what came after 4 KiB was dropped and nothing said so.」
+    __gshared ZBufOf!(2 * kept.length) said;
+    int over() {
+        fputs("ground collected: what mycelia kept is longer than this holds, so it is not said whole\n".ptr, stderr);
+        return 1;
+    }
     if (verb == "json") {
         auto rc = collectedJson(kept[0 .. got], did.slice(), now, offset, said);
         said.put("\n");
         fputs(said.ptr(), stdout);
-        return rc;
+        return said.over ? over() : rc;
     }
     auto rc = collectedFor(kept[0 .. got], did.slice(), now, offset, said);
+    if (said.over) {
+        fputs(said.ptr(), rc == 0 ? stdout : stderr);
+        return over();
+    }
     if (rc != 0) fputs(`ground collected: `.ptr, stderr);
     fputs(said.ptr(), rc == 0 ? stdout : stderr);
     return rc;
@@ -372,7 +414,7 @@ const(char)[] clockOf(const(char)[] t, long offset) {
     return clock.slice();
 }
 
-private void putString(ref ZBuf out_, const(char)[] s) {
+private void putString(Out)(ref Out out_, const(char)[] s) {
     enum hex = "0123456789abcdef";
     out_.putChar('"');
     foreach (c; s) {
@@ -390,12 +432,12 @@ private void putString(ref ZBuf out_, const(char)[] s) {
 // waits for, and what did said that goes out, each item with its id; times on
 // the clock offset seconds from UTC. 1, with what went wrong as error, when
 // what is kept is no answer of the node's.
-int collectedJson(const(char)[] kept, const(char)[] did, long now, long offset, ref ZBuf out_) {
+int collectedJson(Out)(const(char)[] kept, const(char)[] did, long now, long offset, ref Out out_) {
     import libjsonc : json_object, json_type, json_object_get_type, json_object_array_length,
         json_object_array_get_idx, json_object_get_string, json_object_get_string_len,
         json_object_put, jsonField, parseJson;
 
-    __gshared ZBuf why;
+    __gshared Out why;
     out_.reset();
     void error(const(char)[] said) {
         out_.put(`{"error":`);
@@ -473,7 +515,12 @@ int collectedJson(const(char)[] kept, const(char)[] did, long now, long offset, 
             out_.putChar('}');
         }
     }
-    out_.put("]}");
+    out_.put("]");
+    if (auto none = notAnswered(o)) {
+        out_.put(`,"not_answered":`);
+        out_.put(asItCame(none));
+    }
+    out_.put("}");
     return 0;
 }
 

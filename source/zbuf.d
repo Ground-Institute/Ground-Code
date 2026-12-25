@@ -1,19 +1,27 @@
 module zbuf;
 
-struct ZBuf {
-    char[4096] data = 0;
+// 「[Opus 5.5] N is how much it holds; ZBuf is the 4 KiB one. What does not fit is not」
+// 「[Opus 5.5] put, and `over` says so.」
+struct ZBufOf(size_t N) {
+    char[N] data = 0;
     size_t len;
+    bool over;
 
     void put(const(char)[] s) {
-        foreach (c; s)
+        foreach (c; s) {
             if (len + 1 < data.length) // reserve space for \0
                 data[len++] = c;
+            else
+                over = true;
+        }
         data[len] = '\0';
     }
 
     void putChar(char c) {
         if (len + 1 < data.length)
             data[len++] = c;
+        else
+            over = true;
         data[len] = '\0';
     }
 
@@ -27,6 +35,7 @@ struct ZBuf {
 
     void reset() {
         len = 0;
+        over = false;
         data[0] = '\0';
     }
 
@@ -38,3 +47,5 @@ struct ZBuf {
         return data[0 .. len];
     }
 }
+
+alias ZBuf = ZBufOf!4096;
