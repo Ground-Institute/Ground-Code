@@ -979,6 +979,26 @@ unittest {
     assert(p.take == STREAM_TAKE_MOST, "the claim stops growing at its ceiling");
 }
 
+// 「[Opus 5.6] When a sky sends next, and at what pace.」
+struct Turn {
+    Pace pace;
+    long next;
+}
+
+// 「[Opus 5.6] A sky's turn at the stream: whether it was one, and in `pass` what it came to.」
+bool streamTurn(alias send = streamPass)(sqlite3* db, const(char)[] url, long pid, long now,
+                                         ref Turn turn, ref long posted, ref Pass pass) {
+    if (now < turn.next) return false;
+    pass = send(db, url, pid, now, turn.pace.take, posted);
+    if (pass.ok) {
+        if (pass.sent) paceLanded(turn.pace, pass.grow);
+    } else {
+        paceFailed(turn.pace);
+        turn.next = now + turn.pace.wait;
+    }
+    return true;
+}
+
 // "If you want the stream itself held, say so"
 // "yes"
 // The stream is held while stream.hold stands beside the store: every row stays
