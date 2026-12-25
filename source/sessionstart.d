@@ -427,9 +427,9 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         import nodeconfig : nodeHere, nodesPath;
         import sky : getppid;
         auto here = nodeHere();
-        // What is written into ctx stands inside a JSON string: a quote, a
-        // backslash and every control character of a name, a node's address
-        // or a node's answer is escaped.
+        // 「[Opus 5.6] What is written into ctx stands inside a JSON string: a quote, a」
+        // 「[Opus 5.6] backslash and every control character of a name, a node's address」
+        // 「[Opus 5.6] or a node's answer is escaped.」
         void inJson(const(char)[] s) {
             enum hex = "0123456789abcdef";
             foreach (c; s) {
