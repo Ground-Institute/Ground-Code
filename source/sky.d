@@ -632,6 +632,7 @@ int handleSky(int argc, const(char)** argv) {
     size_t batchLen = 0;
 
     int nextSleep = PASS_SEC;
+    immutable once = runsOnce(myPpid);
     long storeSaidAt = 0;
     long memoryCarriedAt = 0;
 
@@ -895,7 +896,7 @@ int handleSky(int argc, const(char)** argv) {
         // session's Stop ever replaces it. Without this the loop runs until
         // the machine reboots.
         auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()),
-                                leftBehind(cwd, sessionId, record));
+                                leftBehind(cwd, sessionId, record), once);
         if (leaving.length > 0) {
             auto rdb = openDb();
             if (rdb !is null) {
@@ -935,11 +936,77 @@ bool replacedSince(const(char)[] path, ulong started) {
 // 「[Fable 5.2] session is gone. Empty is a courier that stays. Both loops ask it: the tree's」
 // 「[Fable 5.2] courier always did, and a session's own courier never did, so one started on」
 // 「[Fable 5.2] l on 2026-11-26 ran that hour's engine for 9938 passes, the sand no longer its.」
-const(char)[] whyLeave(bool replaced, bool orphan, bool behind) {
+const(char)[] whyLeave(bool replaced, bool orphan, bool behind, bool once = false) {
     if (replaced) return "replaced: a newer ground was installed";
     if (orphan) return "orphaned: the session is gone";
     if (behind) return "left behind: its folder is gone and a younger courier carries the session";
+    if (once) return "one shot: its run ends when the courier does";
     return "";
+}
+
+// 「[Opus 5.6] A claude -p has its answer and then waits for the hooks it started, and a」
+// 「[Opus 5.6] courier waits for its session to end: neither ended. Its courier makes its one」
+// 「[Opus 5.6] pass and leaves. A run whose input is stream-json is spoken to for as long as」
+// 「[Opus 5.6] its input is open, so its courier stays.」
+bool oneShot(const(char)[][] args) {
+    bool prints = false;
+    foreach (i, a; args) {
+        if (a == "-p" || a == "--print") prints = true;
+        if (a == "--input-format=stream-json") return false;
+        if (a == "--input-format" && i + 1 < args.length && args[i + 1] == "stream-json") return false;
+    }
+    return prints;
+}
+
+private bool runsOnce(int pid) {
+    import lockholder : argsOf;
+    // 「[Opus 5.6] A prompt can stand among the arguments, and the environment behind them.」
+    // 「[Opus 5.6] No larger: macOS answers a buffer of 2 MiB with EINVAL, and one of 1 MiB」
+    // 「[Opus 5.6] with the arguments.」
+    __gshared char[1 << 20] area = 0;
+    __gshared const(char)[][256] args;
+    return oneShot(argsOf(pid, area[], args[]));
+}
+
+unittest {
+    const(char)[][3] print = ["claude", "-p", "Answer with the one word: here"];
+    const(char)[][3] behind = ["claude", "say it", "--print"];
+    const(char)[][2] prompted = ["claude", "what does claude -p do"];
+    const(char)[][4] spokenTo = ["claude", "-p", "--input-format", "stream-json"];
+    const(char)[][3] spokenToToo = ["claude", "-p", "--input-format=stream-json"];
+    const(char)[][4] fromText = ["claude", "-p", "--input-format", "text"];
+    assert(oneShot(print[]));
+    assert(oneShot(behind[]));
+    assert(oneShot(fromText[]));
+    assert(!oneShot(prompted[]), "a prompt that speaks of -p is no -p");
+    assert(!oneShot(spokenTo[]), "a run that is still spoken to keeps its courier");
+    assert(!oneShot(spokenToToo[]));
+    assert(!oneShot(print[0 .. 0]), "a process the kernel says nothing of keeps its courier");
+    assert(whyLeave(false, false, false, true) == "one shot: its run ends when the courier does");
+}
+
+// 「[Opus 5.6] The kernel is asked of a process that was started so.」
+unittest {
+    import core.sys.posix.unistd : fork, execv, _exit, usleep;
+    import core.sys.posix.signal : kill, SIGKILL;
+    import core.sys.posix.sys.wait : waitpid;
+    auto child = fork();
+    if (child == 0) {
+        const(char)*[6] argv = ["sh".ptr, "-c".ptr, "sleep 20; :".ptr, "claude".ptr, "-p".ptr, null];
+        execv("/bin/sh".ptr, argv.ptr);
+        _exit(127);
+    }
+    bool said = false;
+    foreach (i; 0 .. 200) {
+        said = runsOnce(child);
+        if (said) break;
+        usleep(10_000);
+    }
+    kill(child, SIGKILL);
+    int status;
+    waitpid(child, &status, 0);
+    assert(said, "the arguments of a running process say it runs once");
+    assert(!runsOnce(child), "a process that is gone says nothing");
 }
 
 // 「[Opus 5.6] Nothing at `path`, as the filesystem says it. A path that cannot be read for」
@@ -1079,6 +1146,7 @@ int handSession(const(char)[] cwd, const(char)[] sessionId, const(char)[] tree,
 
     __gshared char[4 * MESSAGE_CAP] batchBuf = "";
     long polls = 0;
+    immutable once = runsOnce(myPpid);
     while (true) {
         auto db = openDb();
         if (db !is null) {
@@ -1121,7 +1189,7 @@ int handSession(const(char)[] cwd, const(char)[] sessionId, const(char)[] tree,
         }
         // What waits for the session was handed over first; then, as the tree's courier does.
         auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()),
-                                leftBehind(cwd, sessionId, record));
+                                leftBehind(cwd, sessionId, record), once);
         if (leaving.length > 0) {
             auto ldb = openDb();
             if (ldb !is null) {
