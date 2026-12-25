@@ -164,7 +164,7 @@ unittest {
     assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
     assert(applySchema(db));
     enum T = 1_800_000_000L;
-    long n = 0;
+    int n = 0;
     void line(string event, string attributes) {
         n++;
         attestEventAt(db, event, "/tmp", "sess-o", attributes, "2026-12-25T10:00:00Z", n);
