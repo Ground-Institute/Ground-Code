@@ -1021,6 +1021,23 @@ bool turnDue(const ref Turn t, long now) {
     return now >= t.next || t.next - now > STREAM_WAIT_MOST;
 }
 
+// 「[Opus 5.6] Whether a line waits that is not to wait for the next turn: a session's push, or the end」
+// 「[Opus 5.6] of its turn. A push starts QNTX-Provenance's landing on k, which reads what was written up to」
+// 「[Opus 5.6] then and does not look again. Asked of the first lines waiting, by the index the claim reads」
+// 「[Opus 5.6] by, and without the write lock.」
+bool wantedAtOnce(sqlite3* db) {
+    enum COMMAND = "coalesce(json_extract(attributes, '$.tool_input.command'), '')";
+    enum sql = "SELECT 1 FROM (SELECT json_extract(predicates, '$[0]') AS said, attributes FROM attestations "
+        ~ "WHERE qntx_at <= 0 AND qntx_at = 0 AND NOT " ~ REFUSED_SQL ~ " ORDER BY rowid LIMIT 256) "
+        ~ "WHERE said = 'Stop' OR (said = 'PreToolUse' AND (instr(" ~ COMMAND ~ ", 'git push') > 0 "
+        ~ "OR instr(" ~ COMMAND ~ ", 'gh pr ready') > 0 OR instr(" ~ COMMAND ~ ", 'gh pr merge') > 0)) LIMIT 1\0";
+    if (db is null) return false;
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    scope (exit) sqlite3_finalize(stmt);
+    return sqlite3_step(stmt) == SQLITE_ROW;
+}
+
 private extern (C) int flock(int fd, int operation);
 private enum LOCK_EX = 2;
 private enum LOCK_NB = 4;
@@ -1042,7 +1059,9 @@ private int turnTaken() {
 }
 
 // 「[Opus 5.6] A sky's turn at the stream: whether it was one, and in `pass` what it came to. The lock」
-// 「[Opus 5.6] is held through the post, so a second sky sends nothing beside it. A turn that cannot be」
+// 「[Opus 5.6] is held through the post, so a second sky sends nothing beside it, and lines leave in the」
+// 「[Opus 5.6] order they were written: each sky claiming beside the others, 6 of 4498 on l landed after a」
+// 「[Opus 5.6] later line of their own session (2026-12-25, 10:00 to 11:00 UTC). A turn that cannot be」
 // 「[Opus 5.6] kept is said, and the sky goes on by the one it remembers: no line waits on that file.」
 bool streamTurn(alias send = streamPass)(sqlite3* db, const(char)[] url, long pid, long now,
                                          ref Turn turn, ref long posted, ref Pass pass) {
@@ -1058,7 +1077,8 @@ bool streamTurn(alias send = streamPass)(sqlite3* db, const(char)[] url, long pi
         auto n = read(fd, kept.ptr, kept.length);
         turn = n > 0 ? turnOf(kept[0 .. n]) : Turn.init;
     }
-    if (!turnDue(turn, now)) return false;
+    // 「[Opus 5.6] A node that is away is waited for all the same.」
+    if (!turnDue(turn, now) && (turn.pace.wait > 0 || !wantedAtOnce(db))) return false;
 
     pass = send(db, url, pid, now, turn.pace.take, posted);
     if (pass.ok) {

@@ -127,4 +127,87 @@ unittest {
     assert(streamTurn!counted(null, "http://node", 1, 1_800_000_000, turn, posted, pass) && posts == 1);
 }
 
+// 「[Opus 5.6] The rows a post carried, in the order it carried them, claimed and landed as a sky's are.」
+private __gshared long[64] carried;
+private __gshared size_t carriedLen;
+
+private Pass carrying(sqlite3* db, const(char)[], long pid, long now, long take, ref long posted) {
+    import stream : claimStream, nextClaimed, rowResolved, claimReleased, Claimed;
+    Pass p;
+    p.ok = true;
+    auto claimed = claimStream(db, pid, take);
+    if (claimed == 0) return p;
+    p.sent = true;
+    posts++;
+    if (away) {
+        claimReleased(db, pid);
+        p.ok = false;
+        p.status = 502;
+        return p;
+    }
+    __gshared Claimed c;
+    long after = 0;
+    while (nextClaimed(db, pid, after, c)) {
+        after = c.rowid;
+        carried[carriedLen++] = c.rowid;
+        rowResolved(db, c.rowid, 201, true, now);
+    }
+    p.grow = claimed == take;
+    return p;
+}
+
+unittest {
+    import db : sqlite3_open, sqlite3_close, applySchema, attestEventAt, SQLITE_OK;
+    fresh();
+    carriedLen = 0;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    assert(applySchema(db));
+    enum T = 1_800_000_000L;
+    long n = 0;
+    void line(string event, string attributes) {
+        n++;
+        attestEventAt(db, event, "/tmp", "sess-o", attributes, "2026-12-25T10:00:00Z", n);
+    }
+    Turn one, two;
+    long posted;
+    Pass pass;
+    bool sky(long pid, long now) {
+        return streamTurn!carrying(db, "http://node", pid, now, pid == 71 ? one : two, posted, pass);
+    }
+    enum edit = `{"session_id":"sess-o","tool_name":"Edit","tool_input":{"file_path":"/tmp/a"}}`;
+    enum push = `{"session_id":"sess-o","tool_name":"Bash","tool_input":{"command":"git push origin a"}}`;
+
+    // 「[Opus 5.6] A session's lines leave in the order they were written, whichever sky sends them.」
+    foreach (i; 0 .. 9) line("PostToolUse", edit);
+    foreach (s; 0 .. 40) {
+        if (s == 12) foreach (i; 0 .. 4) line("PostToolUse", edit);
+        cast(void) sky(71 + s % 2, T + s);
+    }
+    assert(carriedLen == 13, "all of them landed");
+    foreach (i; 1 .. carriedLen) assert(carried[i] > carried[i - 1], "none before one written earlier");
+
+    // 「[Opus 5.6] A line waits for the turn; a push, or a turn's end, does not, and takes what waits with it.」
+    auto at = T + 100;
+    line("PostToolUse", edit);
+    assert(sky(71, at) && carriedLen == 14);
+    line("PostToolUse", edit);
+    assert(!sky(72, at + 1), "an edit waits");
+    line("PreToolUse", push);
+    assert(sky(72, at + 1) && carriedLen == 16, "a push does not");
+    line("Stop", `{"session_id":"sess-o","stop_hook_active":false}`);
+    assert(sky(71, at + 2) && carriedLen == 17, "nor a turn's end");
+
+    // 「[Opus 5.6] While the node is away a push waits as the rest does.」
+    away = true;
+    line("PreToolUse", push);
+    assert(sky(71, at + 3) && !pass.ok);
+    auto asked = posts;
+    foreach (s; 4 .. 60) assert(!sky(72, at + s));
+    assert(posts == asked, "the node is not asked before the wait is over");
+    away = false;
+    assert(sky(72, at + 63) && carriedLen == 18);
+    sqlite3_close(db);
+}
+
 private extern (C) int flock(int fd, int operation);
