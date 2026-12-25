@@ -120,17 +120,17 @@ unittest {
 // "it lands in front of the user, contextually at the exact point of interaction as it happens."
 // 「[Opus 5.6] laye names what did not answer beside what did (Ground-Institute/laye cflaye/src/front.ts,」
 // 「[Opus 5.6] notAnswered): it is said with the list, as it came, also where nothing else waits.」
-enum HALF = `"not_answered":[{"at":"the laye behind it","status":502}]}`;
+enum HALF = `"not_answered":[{"at":"the laye behind it","status":502,"why":"<html>\n\n</html>"}]}`;
 unittest {
     ZBuf said;
     assert(collectedFor(KEPT[0 .. $ - 1] ~ "," ~ HALF, ME, 1010, 3600, said) == 0, said.slice());
     assert(said.slice() ==
         "05:00 <-- Shiitake: \"the build on k is red\"\n"
         ~ "05:01 --> Shiitake: \"Mycelia here\"\n"
-        ~ "did not answer, so what waits there is not shown: {\"at\":\"the laye behind it\",\"status\":502}\n", said.slice());
+        ~ "did not answer, so what waits there is not shown: {\"at\":\"the laye behind it\",\"status\":502,\"why\":\"<html>\\n\\n</html>\"}\n", said.slice());
     assert(collectedFor("1000\n{\"collected\":[]," ~ HALF, ME, 1010, 3600, said) == 0);
     assert(said.slice() ==
-        "did not answer, so what waits there is not shown: {\"at\":\"the laye behind it\",\"status\":502}\n", said.slice());
+        "did not answer, so what waits there is not shown: {\"at\":\"the laye behind it\",\"status\":502,\"why\":\"<html>\\n\\n</html>\"}\n", said.slice());
     // 「[Opus 5.6] Each that did not answer has its line, and one in a shape not known here is whole too.」
     assert(collectedFor("1000\n{\"collected\":[],\"not_answered\":[{\"at\":\"c\",\"status\":503,\"why\":\"a/b\"},\"q\"]}", ME, 1010, 3600, said) == 0);
     assert(said.slice() ==
@@ -138,6 +138,26 @@ unittest {
         ~ "did not answer, so what waits there is not shown: \"q\"\n", said.slice());
     assert(collectedFor("1000\n{\"collected\":[],\"not_answered\":[]}", ME, 1010, 3600, said) == 0);
     assert(said.slice().length == 0, said.slice());
+}
+
+// 「[Opus 5.6] A proxy answers with a page, longer than a ZBuf holds: it is said to its end, both ways.」
+unittest {
+    import zbuf : ZBufOf;
+    __gshared ZBufOf!(16 * 1024) one, long_, said;
+    one.put(`{"at":"the laye behind it","status":502,"why":"`);
+    foreach (_; 0 .. 9000) one.putChar('x');
+    one.put(`"}`);
+    long_.put("1000\n{\"collected\":[],\"not_answered\":[");
+    long_.put(one.slice());
+    long_.put("]}");
+    enum WORDS = "did not answer, so what waits there is not shown: ";
+    assert(collectedFor(long_.slice(), ME, 1010, 3600, said) == 0);
+    assert(said.slice().length == WORDS.length + one.slice().length + 1);
+    assert(said.slice()[WORDS.length .. $ - 1] == one.slice());
+    assert(collectedJson(long_.slice(), ME, 1010, 3600, said) == 0);
+    enum BEFORE = `{"incoming":[],"outbound":[],"not_answered":[`;
+    assert(said.slice().length == BEFORE.length + one.slice().length + 2);
+    assert(said.slice()[BEFORE.length .. $ - 2] == one.slice());
 }
 
 // 「[Opus 5.6] The same as data: as it came, and only where something did not answer.」
