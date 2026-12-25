@@ -116,6 +116,39 @@ unittest {
     assert(said.slice() == `{"error":"mycelia could not ask the node: QNTX 502"}`, said.slice());
 }
 
+// "The ERROR is never collapsed, dropped, swallowed, truncated or suppressed;"
+// "it lands in front of the user, contextually at the exact point of interaction as it happens."
+// 「[Opus 5.6] laye names what did not answer beside what did (Ground-Institute/laye cflaye/src/front.ts,」
+// 「[Opus 5.6] notAnswered): it is said with the list, as it came, also where nothing else waits.」
+enum HALF = `"not_answered":[{"at":"the laye behind it","status":502}]}`;
+unittest {
+    ZBuf said;
+    assert(collectedFor(KEPT[0 .. $ - 1] ~ "," ~ HALF, ME, 1010, 3600, said) == 0, said.slice());
+    assert(said.slice() ==
+        "05:00 <-- Shiitake: \"the build on k is red\"\n"
+        ~ "05:01 --> Shiitake: \"Mycelia here\"\n"
+        ~ "did not answer, so what waits there is not shown: {\"at\":\"the laye behind it\",\"status\":502}\n", said.slice());
+    assert(collectedFor("1000\n{\"collected\":[]," ~ HALF, ME, 1010, 3600, said) == 0);
+    assert(said.slice() ==
+        "did not answer, so what waits there is not shown: {\"at\":\"the laye behind it\",\"status\":502}\n", said.slice());
+    // 「[Opus 5.6] Each that did not answer has its line, and one in a shape not known here is whole too.」
+    assert(collectedFor("1000\n{\"collected\":[],\"not_answered\":[{\"at\":\"c\",\"status\":503,\"why\":\"a/b\"},\"q\"]}", ME, 1010, 3600, said) == 0);
+    assert(said.slice() ==
+        "did not answer, so what waits there is not shown: {\"at\":\"c\",\"status\":503,\"why\":\"a/b\"}\n"
+        ~ "did not answer, so what waits there is not shown: \"q\"\n", said.slice());
+    assert(collectedFor("1000\n{\"collected\":[],\"not_answered\":[]}", ME, 1010, 3600, said) == 0);
+    assert(said.slice().length == 0, said.slice());
+}
+
+// 「[Opus 5.6] The same as data: as it came, and only where something did not answer.」
+unittest {
+    ZBuf said;
+    assert(collectedJson("1000\n{\"collected\":[]," ~ HALF, ME, 1010, 3600, said) == 0, said.slice());
+    assert(said.slice() == `{"incoming":[],"outbound":[],` ~ HALF, said.slice());
+    assert(collectedJson("1000\n{\"collected\":[],\"not_answered\":[]}", ME, 1010, 3600, said) == 0, said.slice());
+    assert(said.slice() == `{"incoming":[],"outbound":[]}`, said.slice());
+}
+
 // Nothing waiting either way is two empty lists, which ag draws as nothing.
 unittest {
     ZBuf said;
