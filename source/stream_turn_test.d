@@ -91,3 +91,40 @@ unittest {
     foreach (s; 600 .. 1200) second(skies[], START + s);
     assert(waiting == 0, "what waited lands when the node is back");
 }
+
+unittest {
+    // 「[Opus 5.6] A turn as it is kept, and what is not one: that is due, so no line waits on a torn file.」
+    import stream : turnOf, turnDue;
+    auto t = turnOf("1800000005 8 0\n");
+    assert(t.next == 1_800_000_005 && t.pace.take == 8 && t.pace.wait == 0);
+    assert(!turnDue(t, 1_800_000_004) && turnDue(t, 1_800_000_005));
+    foreach (torn; ["", "18000", "1800000005 8", "1800000005 8 0", "1800000005 0 0\n", "1800000005 999 0\n",
+                    "1800000005 8 0\nx", "99999999999999999999999 8 0\n"]) {
+        auto u = turnOf(torn);
+        assert(u.next == 0 && u.pace.take == 1 && turnDue(u, 1), torn);
+    }
+    // 「[Opus 5.6] A clock set back an hour leaves no sky waiting an hour.」
+    assert(turnDue(t, 1_800_000_005 - 3600));
+}
+
+unittest {
+    // 「[Opus 5.6] While one sky is sending, another sends nothing.」
+    import core.sys.posix.fcntl : open, O_CREAT, O_RDWR;
+    import core.sys.posix.unistd : close;
+    fresh();
+    waiting = 3;
+    __gshared ZBuf at;
+    at.reset();
+    at.put(storeDir());
+    at.put("/stream-turn");
+    auto held = open(at.ptr(), O_CREAT | O_RDWR, 420);
+    assert(held >= 0 && flock(held, 2) == 0);
+    Turn turn;
+    long posted;
+    Pass pass;
+    assert(!streamTurn!counted(null, "http://node", 1, 1_800_000_000, turn, posted, pass) && posts == 0);
+    close(held);
+    assert(streamTurn!counted(null, "http://node", 1, 1_800_000_000, turn, posted, pass) && posts == 1);
+}
+
+private extern (C) int flock(int fd, int operation);

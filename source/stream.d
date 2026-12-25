@@ -979,24 +979,114 @@ unittest {
     assert(p.take == STREAM_TAKE_MOST, "the claim stops growing at its ceiling");
 }
 
-// 「[Opus 5.6] When a sky sends next, and at what pace.」
+// "its really important the stream ground produces stops hammering the box"
+// 「[Opus 5.6] When the skies send next, and at what pace: one turn for all of them, kept beside the」
+// 「[Opus 5.6] store as stream-turn. Each sky sending for itself, the 45 on l put 2.7 lines in a post」
+// 「[Opus 5.6] on 2026-12-25, and each asked after a node that was away.」
 struct Turn {
     Pace pace;
     long next;
 }
 
-// 「[Opus 5.6] A sky's turn at the stream: whether it was one, and in `pass` what it came to.」
+// 「[Opus 5.6] One post in this many seconds, from all the skies of a store together.」
+enum STREAM_EVERY = 5;
+
+// 「[Opus 5.6] A turn as it is kept: next, take and wait. What is not one is a turn that is due.」
+Turn turnOf(const(char)[] content) {
+    long[3] v;
+    size_t k = 0;
+    bool digit = false;
+    foreach (c; content) {
+        if (c >= '0' && c <= '9') {
+            if (k == v.length || v[k] > long.max / 10 - 1) return Turn.init;
+            v[k] = v[k] * 10 + (c - '0');
+            digit = true;
+        } else if (c == ' ' || c == '\n') {
+            if (!digit) return Turn.init;
+            digit = false;
+            k++;
+        } else return Turn.init;
+    }
+    if (digit || k != v.length) return Turn.init;
+    if (v[1] < 1 || v[1] > STREAM_TAKE_MOST || v[2] > STREAM_WAIT_MOST) return Turn.init;
+    Turn t;
+    t.next = v[0];
+    t.pace.take = v[1];
+    t.pace.wait = v[2];
+    return t;
+}
+
+// 「[Opus 5.6] A next further off than the longest wait is a clock that was set back, and is due.」
+bool turnDue(const ref Turn t, long now) {
+    return now >= t.next || t.next - now > STREAM_WAIT_MOST;
+}
+
+private extern (C) int flock(int fd, int operation);
+private enum LOCK_EX = 2;
+private enum LOCK_NB = 4;
+
+// 「[Opus 5.6] stream-turn, locked for this sky; -1 with errno when it would not open, -2 when another」
+// 「[Opus 5.6] sky holds it. The lock goes with the file's closing, a killed sky's as well.」
+private int turnTaken() {
+    import core.sys.posix.fcntl : open, O_CREAT, O_RDWR;
+    import core.sys.posix.unistd : close;
+    import db : storeDir;
+    __gshared ZBuf at;
+    at.reset();
+    at.put(storeDir());
+    at.put("/stream-turn");
+    auto fd = open(at.ptr(), O_CREAT | O_RDWR, 420);
+    if (fd < 0) return -1;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) { close(fd); return -2; }
+    return fd;
+}
+
+// 「[Opus 5.6] A sky's turn at the stream: whether it was one, and in `pass` what it came to. The lock」
+// 「[Opus 5.6] is held through the post, so a second sky sends nothing beside it. A turn that cannot be」
+// 「[Opus 5.6] kept is said, and the sky goes on by the one it remembers: no line waits on that file.」
 bool streamTurn(alias send = streamPass)(sqlite3* db, const(char)[] url, long pid, long now,
                                          ref Turn turn, ref long posted, ref Pass pass) {
-    if (now < turn.next) return false;
+    import core.sys.posix.unistd : close, read, write, lseek, ftruncate;
+    import core.stdc.stdio : SEEK_SET, snprintf;
+
+    auto fd = turnTaken();
+    if (fd == -2) return false;
+    if (fd == -1 && turnDue(turn, now)) turnNotKept("stream-turn would not open");
+    scope (exit) if (fd >= 0) close(fd);
+    if (fd >= 0) {
+        char[96] kept = 0;
+        auto n = read(fd, kept.ptr, kept.length);
+        turn = n > 0 ? turnOf(kept[0 .. n]) : Turn.init;
+    }
+    if (!turnDue(turn, now)) return false;
+
     pass = send(db, url, pid, now, turn.pace.take, posted);
     if (pass.ok) {
-        if (pass.sent) paceLanded(turn.pace, pass.grow);
+        // 「[Opus 5.6] Nothing to send takes no turn: the next line is not made to wait for it.」
+        if (!pass.sent) return true;
+        paceLanded(turn.pace, pass.grow);
+        turn.next = now + STREAM_EVERY;
     } else {
         paceFailed(turn.pace);
         turn.next = now + turn.pace.wait;
     }
+    if (fd >= 0) {
+        char[96] line = 0;
+        auto n = snprintf(line.ptr, line.length, "%lld %lld %lld\n", turn.next, turn.pace.take, turn.pace.wait);
+        if (n <= 0 || lseek(fd, 0, SEEK_SET) != 0 || write(fd, line.ptr, n) != n || ftruncate(fd, n) != 0)
+            turnNotKept("stream-turn was not written");
+    }
     return true;
+}
+
+private void turnNotKept(string what) {
+    import core.stdc.errno : errno;
+    import core.stdc.string : strerror;
+    import errors : sayQuietly;
+    auto e = strerror(errno);
+    size_t n = 0;
+    while (e !is null && e[n] != 0) n++;
+    sayQuietly("sky.stream-turn", what, -1, "", "", e[0 .. n]);
 }
 
 // "If you want the stream itself held, say so"
