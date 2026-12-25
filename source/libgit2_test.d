@@ -603,3 +603,36 @@ unittest {
     whole.put("/loose.log");
     assert(g.ignored(whole.text()) == 1, "an absolute path inside the tree is asked the same");
 }
+
+// 「[Opus 5.5] git add and git commit in one command: ground's check runs before the add, so the」
+// 「[Opus 5.5] staged patch alone holds nothing yet, and what the same command stages is read too.」
+unittest {
+    import libgit2 : Repo;
+    import control_handlers : stagedNamesPerson, g_input;
+    auto root = scratch("staging");
+    sh("cd '", root.text(), "' && git init -q && echo first > a.txt && git add a.txt",
+       " && git -c user.name=t -c user.email=tim@example.com commit -q -m first");
+    sh("printf 'write to %s%s%s\\n' someone '", "@", "' gmail.com > '", root.text(), "/b.txt'");
+
+    __gshared Repo g;
+    __gshared char[65536] patch = 0;
+    assert(g.open(root.text()));
+    auto staged = g.stagedPatch(patch[]);
+    assert(staged !is null && staged.length == 0, "nothing is staged before the add");
+    auto staging = g.stagingPatch(patch[]);
+    assert(staging !is null && !g.overflowed);
+    bool holds(const(char)[] text, const(char)[] want) {
+        foreach (i; 0 .. text.length + 1)
+            if (i + want.length <= text.length && text[i .. i + want.length] == want) return true;
+        return false;
+    }
+    assert(holds(staging, "gmail.com"), "the untracked file the add will stage is in the staging patch");
+    g.close();
+
+    g_input = `{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}`;
+    assert(!stagedNamesPerson(root.text(), "git commit -m x").fired, "a commit alone reads what is staged, and nothing is");
+    g_input = `{"tool_name":"Bash","tool_input":{"command":"git add b.txt && git commit -m x"}}`;
+    assert(stagedNamesPerson(root.text(), "git commit -m x").fired, "an add and a commit in one command are refused by what the add stages");
+    g_input = null;
+    sh("rm -rf '", root.text(), "'");
+}

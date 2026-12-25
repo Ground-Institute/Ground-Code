@@ -94,12 +94,12 @@ const(char)[] deliverError(const ref GroundError err) {
     // level's; a store that will not open is nobody's project. A store that
     // opened has the item in its outbox already.
     if (!opened) {
-        import sentry : logEnvelope, reportDetached;
-        import controls : dsnHere;
-        auto dsn = dsnHere("");
-        if (dsn.length > 0) {
-            auto it = errorItem(err, formatResult(err));
-            reportDetached(dsn, logEnvelope(dsn, it), err.sessionId, err.origin);
+        import sentry : reportEventDetached;
+        import controls : dsnHere, nodeDsnHere;
+        auto dsn = dsnHere(""), node = nodeDsnHere();
+        if (dsn.length > 0 || node.length > 0) {
+            auto ev = &errorEvent(err, formatResult(err));
+            reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);
         }
     }
 
@@ -134,13 +134,55 @@ void reportQuietly(const ref GroundError err) {
         return;
     }
 
-    import sentry : logEnvelope, reportDetached;
-    import controls : dsnHere;
-    auto dsn = dsnHere("");
-    if (dsn.length == 0) return;
-    auto it = errorItem(err, formatResult(err));
-    reportDetached(dsn, logEnvelope(dsn, it), err.sessionId, err.origin);
+    import sentry : reportEventDetached;
+    import controls : dsnHere, nodeDsnHere;
+    auto dsn = dsnHere(""), node = nodeDsnHere();
+    if (dsn.length == 0 && node.length == 0) return;
+    auto ev = &errorEvent(err, formatResult(err));
+    reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);
 }
+
+/// "probably wrong place to surface it, like it should not wake an agent, it's an ag thing to be seen there if at all"
+/// 「[Fable 5.2] A refusal that is the same on every hook of a session, a sand this engine cannot hold:」
+/// 「[Fable 5.2] sentry and the node are told once, a breadcrumb is left, and no session is handed it.」
+/// 「[Fable 5.2] The breadcrumb is what says it was left. Asking the store whether the session had been」
+/// 「[Fable 5.2] told read every row of it on every hook: 103 s on l's 14 GB store, 2026-12-22, and six」
+/// 「[Fable 5.2] hooks of 147 to 180 s while l's engine was ahead of its sand.」
+/// 「[Fable 5.2] True when it was left now, false when this session's breadcrumb holds it already.」
+bool leaveOnce(const ref GroundError err) {
+    if (crumbHolds(err.sessionId, err.message)) return false;
+    reportQuietly(err);
+    cast(void) writeBreadcrumb(err);
+    return true;
+}
+
+/// 「[Fable 5.2] Whether the session's breadcrumb, its last CRUMB_TAIL bytes, holds these words.」
+bool crumbHolds(const(char)[] sessionId, const(char)[] words) {
+    import core.stdc.stdio : FILE, fopen, fclose, fread, fseek, ftell, SEEK_END, SEEK_SET;
+    if (words.length == 0 || words.length > CRUMB_TAIL) return false;
+    char[512] dirBuf = 0;
+    auto p = breadcrumbDirInto(dirBuf);
+    if (p == 0) return false;
+    char[768] pathBuf = 0;
+    if (crumbPathIn(dirBuf[0 .. p], sessionId, pathBuf) == 0) return false;
+    auto f = cast(FILE*) fopen(&pathBuf[0], "r");
+    if (f is null) return false;
+    scope (exit) fclose(f);
+    if (fseek(f, 0, SEEK_END) != 0) return false;
+    auto size = ftell(f);
+    if (size <= 0) return false;
+    auto from = size > CRUMB_TAIL ? size - CRUMB_TAIL : 0;
+    if (fseek(f, from, SEEK_SET) != 0) return false;
+    __gshared char[CRUMB_TAIL] tail = void;
+    auto n = fread(&tail[0], 1, tail.length, f);
+    if (n < words.length) return false;
+    foreach (i; 0 .. n - words.length + 1)
+        if (tail[i .. i + words.length] == words) return true;
+    return false;
+}
+
+/// 「[Fable 5.2] As much of a breadcrumb as is read for a refusal left before.」
+enum CRUMB_TAIL = 64 * 1024;
 
 /// An error of the store itself, with the store refusing: a hook's own row
 /// refused, or a store that would not open for it. The session's chat is not
@@ -186,41 +228,64 @@ void sayQuietly(string origin, string message, int exitCode,
     reportQuietly(err);
 }
 
-import sentry : Item;
+import sacred_error : Origin;
+import sentry : EventOf;
 
-// One item per error: origin, control, the result line and the tail of
-// stderr. Never stdout, which is what a rite printed, and never a path.
-private Item errorItem(const ref GroundError err, const(char)[] result) {
-    import sentry : openItem;
+// "errors should go to sentry as errors"
+// "sacred-error should be the main owner of what we see as an error, the way an end user would experience it."
+// 「[Opus 5.5] ground, as what makes the Error of something that broke in it.」
+private __gshared Origin here = Origin("ground", &clock);
 
-    __gshared char[256] body_ = 0;
-    size_t n;
-    void say(const(char)[] s) { foreach (c; s) if (n < body_.length) body_[n++] = c; }
-    say(err.origin);
-    say(": ");
-    say(err.message);
-
-    // A stderr tail, bounded so the item stays an item. The reason is in the
-    // last lines more often than the first.
-    auto tail = err.stderr.length > 600 ? err.stderr[$ - 600 .. $] : err.stderr;
-
-    auto it = openItem(err.timestamp, err.sessionId, "error", body_[0 .. n]);
-    it.str("origin", err.origin);
-    it.str("control", err.controlName);
-    it.str("result", result);
-    it.num("exit", err.exitCode);
-    it.num("errno", err.errnoVal);
-    it.str("stderr", tail);
-    it.close();
-    return it;
+private size_t clock(char[] into) @nogc nothrow {
+    import core.stdc.time : time, strftime, time_t, tm;
+    import core.sys.posix.time : gmtime_r;
+    time_t now = time(null);
+    tm t;
+    if (into.length == 0 || gmtime_r(&now, &t) is null) return 0;
+    return strftime(into.ptr, into.length, "%Y-%m-%dT%H:%M:%SZ", &t);
 }
 
-// Left in the store for the sky to post with the session's next batch.
+// 「[Opus 5.5] An Error with a stderr tail in it, escaped, and its event around it.」
+alias ErrorEvent = EventOf!16384;
+
+// 「[Opus 5.5] One event per error: the Error ground makes of it, whole. Its title is what did」
+// 「[Opus 5.5] not happen, its surface the origin, its why the result line and its stderr the」
+// 「[Opus 5.5] tail. Never stdout, which is what a rite printed. `over` says it was not made.」
+private ref ErrorEvent errorEvent(const ref GroundError err, const(char)[] result) {
+    import core.stdc.stdlib : free;
+    import sacred_error : What, Severity, label;
+    import sentry : eventOf;
+
+    __gshared ErrorEvent ev;
+    ev = ErrorEvent.init;
+
+    // 「[Opus 5.5] A stderr tail, bounded so the event stays an event. The reason is in」
+    // 「[Opus 5.5] the last lines more often than the first.」
+    auto tail = err.stderr.length > 600 ? err.stderr[$ - 600 .. $] : err.stderr;
+
+    What what;
+    what.severity = Severity.error;
+    what.context.surface = err.origin;
+    what.title = err.message;
+    what.why = result;
+    what.rawStderr = tail;
+    auto e = here.make(what);
+    scope (exit) e.release();
+    auto json = e.json();
+    if (json is null) { ev.over = true; return ev; }
+    scope (exit) free(json.ptr);
+
+    ev = eventOf!16384(err.timestamp, err.sessionId, e.id, label(e.severity), e.title, err.origin, json);
+    ev.stamp("control", err.controlName);
+    return ev;
+}
+
+// 「[Opus 5.5] Left in the store for the sky to post on its next pass.」
 private void leaveForSentry(void* db, const ref GroundError err, const(char)[] result) {
     import db : sqlite3;
     import outbox : leave;
-    auto it = errorItem(err, result);
-    cast(void) leave(cast(sqlite3*) db, err.sessionId, "error", it, err.timestamp);
+    auto ev = &errorEvent(err, result);
+    cast(void) leave(cast(sqlite3*) db, err.sessionId, "event", *ev, err.timestamp);
 }
 
 // Format an Error into the compact result string used by the primary
@@ -782,6 +847,14 @@ unittest {
     }
 
     assert(count("SELECT COUNT(*) FROM outbox\0") == 1, "sentry is told");
+    // 「[Opus 5.5] Errors go to sentry as errors: an event carrying the Error whole, not a log at level error.」
+    assert(count("SELECT COUNT(*) FROM outbox WHERE level = 'event'\0") == 1, "told as an event");
+    assert(count("SELECT COUNT(*) FROM outbox WHERE item LIKE '%\"sacred_error\":{\"id\":\"ground-%'\0") == 1,
+           "the Error whole, made by ground");
+    assert(count("SELECT COUNT(*) FROM outbox WHERE item LIKE '%\"formatted\":\"the stream to qntx stopped at a row: HTTP 502\"%'\0") == 1,
+           "its title is what did not happen");
+    assert(count("SELECT COUNT(*) FROM outbox WHERE item LIKE '%\"surface\":\"sky.stream\"%'\0") == 1);
+    assert(count("SELECT COUNT(*) FROM outbox WHERE item LIKE '%\"control\":\"sky\"%'\0") == 1);
     assert(count("SELECT COUNT(*) FROM attestations\0") == 0,
            "nothing is left for the courier to read into a session");
 

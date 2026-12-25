@@ -121,3 +121,23 @@ enum gated = "rites orchard {\n  costgated: w<70;f<30; {\n    CHERRY {\n      ru
 static assert(formatPbt(gated).text() == gated);
 static assert(formatPbt("rites orchard {\n  costgated:   w<70;f<30;   {\n    CHERRY {\n      run: \"x\"\n    }\n  }\n}\n").text()
     == "rites orchard {\n  costgated: w<70;f<30; {\n    CHERRY {\n      run: \"x\"\n    }\n  }\n}\n");
+
+// 「[Opus 5.5] A quoted name is a block's name, and a list with no colon stays as it is written.」
+enum asWritten = "project {\n  service \"devkq\" {\n    follows [\"dev-qpsk-stack\"]\n  }\n}\n";
+static assert(formatPbt(asWritten).text() == asWritten);
+static assert(formatPbt("project {\n  service   \"K\"   {\n    follows   [ \"k-stack\" ,\"main\" ]\n  }\n}\n").text()
+    == "project {\n  service \"K\" {\n    follows [\"k-stack\", \"main\"]\n  }\n}\n");
+
+// "and eval eval is also weird"
+// "why not like this"
+// 「[Fable 5.2] An eval's head is its name and its command on one line, the command as written.」
+enum evalHead = q"EOS
+eval   sealed    "git diff --quiet"   { description: "Is nothing left uncommitted?" }
+EOS";
+enum evalHeadSet = q"EOS
+eval sealed "git diff --quiet" {
+  description: "Is nothing left uncommitted?"
+}
+EOS";
+static assert(formatPbt(evalHead).text() == evalHeadSet);
+static assert(formatPbt(evalHeadSet).text() == evalHeadSet);

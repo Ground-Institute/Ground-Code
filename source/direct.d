@@ -244,24 +244,29 @@ enum SET_ASIDE_SQL = "SELECT rowid, json_object('id', id, 'subjects', json(subje
 
 // The set-aside rows after rowid `after`, at most `most` and no more once past
 // `mostBytes`, into `b`: starts are their rowids, end the last one taken.
-void rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes) {
+// 「[Fable 5.2] True when the store was read to its end and held no row to take: none is set aside after `after`.」
+bool rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes) {
     import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_bind_int64, sqlite3_step,
-        sqlite3_column_int64, sqlite3_column_text, sqlite3_finalize, SQLITE_OK, SQLITE_ROW;
+        sqlite3_column_int64, sqlite3_column_text, sqlite3_finalize, SQLITE_OK, SQLITE_ROW, SQLITE_DONE;
     b.reset();
     b.end = after;
     b.put("[");
     scope (exit) b.put("]");
     enum sql = SET_ASIDE_SQL;
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     scope (exit) sqlite3_finalize(stmt);
     sqlite3_bind_int64(stmt, 1, after);
     sqlite3_bind_int64(stmt, 2, most);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    bool unread = false;
+    for (;;) {
+        auto step = sqlite3_step(stmt);
+        if (step == SQLITE_DONE) return b.rows == 0 && !unread;
+        if (step != SQLITE_ROW) return false;
         if (b.rows > 0 && b.len >= mostBytes) break;
         auto rowid = sqlite3_column_int64(stmt, 0);
         auto text = sqlite3_column_text(stmt, 1);
-        if (text is null) continue;
+        if (text is null) { unread = true; continue; }
         size_t n = 0;
         while (text[n] != 0) n++;
         auto mark = b.len;
@@ -276,6 +281,17 @@ void rowsBatch(sqlite3* db, ref Batch b, long after, long most, size_t mostBytes
         b.rows++;
         b.end = rowid;
     }
+    return false;
+}
+
+// 「[Fable 5.2] The store's newest rowid, 0 for an empty store or one that would not say.」
+long newestRow(sqlite3* db) {
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_column_int64, sqlite3_finalize, SQLITE_OK, SQLITE_ROW;
+    enum sql = "SELECT coalesce(max(rowid), 0) FROM attestations\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return 0;
+    scope (exit) sqlite3_finalize(stmt);
+    return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
 }
 
 // ---- a file the node refused a line of ----
@@ -360,6 +376,125 @@ private void recordSent(const(char)[] path, long offset) {
     if (f is null) return;
     fprintf(f, "%.*s\t%lld\n", cast(int) path.length, path.ptr, offset);
     fclose(f);
+}
+
+// 「[Opus 5.6] What was sent grows by a line a batch, and every file asks it how far it got: folded, it says each」
+// 「[Opus 5.6] file once, by the last line of it that reads (sentUpTo). Into `into`, at least lines.length + 1 long.」
+size_t foldedInto(const(char)[] lines, char[] into) {
+    import core.stdc.stdlib : calloc, free;
+    import core.stdc.string : memcpy;
+
+    // 「[Opus 5.6] Where a line starts, where its path ends and where it ends; false for one sentUpTo passes over.」
+    static bool readsAt(const(char)[] lines, size_t at, out size_t tab, out size_t end) {
+        end = at;
+        while (end < lines.length && lines[end] != '\n') end++;
+        tab = end;
+        while (tab > at && lines[tab - 1] != '\t') tab--;
+        if (tab == at) return false;
+        foreach (c; lines[tab .. end]) if (c < '0' || c > '9') return false;
+        return true;
+    }
+
+    size_t count;
+    foreach (c; lines) if (c == '\n') count++;
+    size_t slots = 16;
+    while (slots < (count + 1) * 2) slots *= 2;
+    // 「[Opus 5.6] Each file's last line, by its path: its start, plus one, so that 0 is an empty slot.」
+    auto last = cast(size_t*) calloc(slots, size_t.sizeof);
+    if (last is null) return 0;
+    scope (exit) free(last);
+
+    size_t* slotOf(size_t at, size_t tab) {
+        auto path = lines[at .. tab];
+        ulong h = 14695981039346656037UL;
+        foreach (c; path) { h ^= c; h *= 1099511628211UL; }
+        for (auto i = cast(size_t)(h & (slots - 1));; i = (i + 1) & (slots - 1)) {
+            if (last[i] == 0) return &last[i];
+            size_t t, e;
+            cast(void) readsAt(lines, last[i] - 1, t, e);
+            if (lines[last[i] - 1 .. t] == path) return &last[i];
+        }
+    }
+
+    for (size_t at = 0; at < lines.length;) {
+        size_t tab, end;
+        if (readsAt(lines, at, tab, end)) *slotOf(at, tab) = at + 1;
+        at = end + 1;
+    }
+    size_t n;
+    for (size_t at = 0; at < lines.length;) {
+        size_t tab, end;
+        if (readsAt(lines, at, tab, end) && *slotOf(at, tab) == at + 1) {
+            memcpy(into.ptr + n, lines.ptr + at, end - at);
+            n += end - at;
+            into[n++] = '\n';
+        }
+        at = end + 1;
+    }
+    return n;
+}
+
+// 「[Opus 5.6] The file of what was sent, folded once it is twice what it says. Written beside it and renamed over」
+// 「[Opus 5.6] it, so it is the old one or the new one, whole. Called by the sky that holds its lock; a line another」
+// 「[Opus 5.6] hand (`ground keep send`) adds in between is lost, and its rows are sent again, which are the same rows.」
+void foldSent(const(char)[] sessionId) {
+    import core.stdc.stdio : fopen, fwrite, fclose, rename, remove;
+    import core.stdc.stdlib : malloc, free;
+    import core.stdc.string : strerror;
+    import core.stdc.errno : errno;
+    import errors : sayQuietly;
+
+    auto said = readWhole(sentFile());
+    scope (exit) free(cast(void*) said.ptr);
+    if (said.length < FOLD_FROM) return;
+    __gshared ZBuf beside;
+    beside.reset();
+    auto at = sentFile();
+    size_t l;
+    while (at[l] != 0) l++;
+    beside.put(at[0 .. l]);
+    beside.put(".new");
+    void refused(const(char)[] what) {
+        auto e = strerror(errno);
+        size_t el;
+        while (e !is null && e[el] != 0) el++;
+        remove(beside.ptr());
+        sayQuietly("direct.fold", cast(string) what, -1, sessionId, "direct", e[0 .. el]);
+    }
+    auto into = cast(char*) malloc(said.length + 1);
+    if (into is null) { refused("no memory to fold the list of what was sent"); return; }
+    scope (exit) free(into);
+    auto n = foldedInto(said, into[0 .. said.length + 1]);
+    if (n == 0) { refused("the list of what was sent folded to nothing, and is left as it is"); return; }
+    if (n * 2 > said.length) return;
+    auto f = fopen(beside.ptr(), "wb");
+    if (f is null) { refused("the folded list of what was sent would not open"); return; }
+    auto wrote = fwrite(into, 1, n, f);
+    if (fclose(f) != 0 || wrote != n) { refused("the folded list of what was sent was not written whole"); return; }
+    if (rename(beside.ptr(), at) != 0) refused("the folded list of what was sent did not take its place");
+}
+
+// 「[Opus 5.6] Below this it is read in no time, folded or not.」
+private enum FOLD_FROM = 64 * 1024;
+
+// 「[Opus 5.5] All of the file at `at`, held by malloc for the caller to free; empty when there is」
+// 「[Opus 5.5] none, it would not read, or there is no memory to hold it.」
+const(char)[] readWhole(const(char)* at) {
+    import core.stdc.stdio : fopen, fread, fclose, fseek, ftell, SEEK_END, SEEK_SET;
+    import core.stdc.stdlib : malloc, free;
+    if (at is null) return null;
+    auto f = fopen(at, "rb");
+    if (f is null) return null;
+    scope (exit) fclose(f);
+    fseek(f, 0, SEEK_END);
+    auto size = ftell(f);
+    if (size <= 0) return null;
+    fseek(f, 0, SEEK_SET);
+    auto text = cast(char*) malloc(cast(size_t) size);
+    if (text is null) return null;
+    auto n = fread(text, 1, cast(size_t) size, f);
+    if (n == 0) { free(text); return null; }
+    return text[0 .. n];
 }
 
 // ---- the sending ----
@@ -548,9 +683,16 @@ private void sendRows(const(char)[] primary, const(char)[] node, sqlite3* db,
     __gshared Batch b;
     bool any = false;
     while (!s.halt && cast(long) time(null) < deadline) {
-        rowsBatch(db, b, from, s.pace.rows, s.pace.bytes);
+        // "a way to still be able to deal with the situ before i fix it for real ?"
+        // 「[Fable 5.2] A search that found nothing is not made again: the store was read to its end, so the」
+        // 「[Fable 5.2] rows are sent up to the newest it held when the search began. On l on 2026-12-22 nothing」
+        // 「[Fable 5.2] moved them past row 2324941 of 4639521, and every pass read the store from there: the」
+        // 「[Fable 5.2] skies read 11,462 MiB in 90 s.」
+        auto newest = newestRow(db);
+        auto none = rowsBatch(db, b, from, s.pace.rows, s.pace.bytes);
         if (b.rows == 0) {
             if (b.len > 2) { s.ok = false; s.say("a set-aside row larger than the node takes"); }
+            else if (none && newest > from) recordSent(STORE_KEY, newest);
             break;
         }
         auto asked = usecNow();
@@ -610,23 +752,18 @@ private void sendDir(const(char)[] primary, const(char)[] node, const(char)[] di
 // node (…/n/<name>): asked with no path on the node, it signs. `node` is the
 // node itself, reached directly.
 Sent sendDirect(const(char)[] primary, const(char)[] node, const(char)[][] roots, int seconds) {
-    import core.stdc.stdio : fopen, fread, fclose;
+    import core.stdc.stdlib : free;
     import core.stdc.time : time;
     Sent s;
-    __gshared char[4 * 1024 * 1024] sentLines = 0;
-    size_t n = 0;
-    auto at = sentFile();
-    if (at !is null) {
-        auto f = fopen(at, "r");
-        if (f !is null) { n = fread(sentLines.ptr, 1, sentLines.length, f); fclose(f); }
-    }
-    __gshared char[1024 * 1024] stuckLines = 0;
-    size_t sn = 0;
-    auto st = stuckFile();
-    if (st !is null) {
-        auto f = fopen(st, "r");
-        if (f !is null) { sn = fread(stuckLines.ptr, 1, stuckLines.length, f); fclose(f); }
-    }
+    // 「[Opus 5.5] Read whole, as ground behind reads it. Read up to 4 MiB on l on 2026-12-22, a file's」
+    // 「[Opus 5.5] newest offsets stood past what was read: each pass began it again at an older one」
+    // 「[Opus 5.5] and sent the same lines until its time ran out, and no file after it was sent.」
+    auto sentText = readWhole(sentFile());
+    scope (exit) free(cast(void*) sentText.ptr);
+    auto stuckText = readWhole(stuckFile());
+    scope (exit) free(cast(void*) stuckText.ptr);
+    auto sentLines = sentText, stuckLines = stuckText;
+    auto n = sentLines.length, sn = stuckLines.length;
     auto deadline = cast(long) time(null) + seconds;
     // The hook rows set aside first, read from the store without its write
     // lock: 156 MB of them against 2.5 GB of transcript lines on 2026-11-21.
@@ -655,6 +792,12 @@ const(char)[] directNodeOf(const(char)[] content) {
     auto t = content[a .. e];
     bool http = (t.length > 7 && t[0 .. 7] == "http://") || (t.length > 8 && t[0 .. 8] == "https://");
     return http ? t : "";
+}
+
+// 「[Opus 5.5] Whether a node is kept that this ground's skies send to directly.」
+bool directNodeKept() {
+    __gshared char[512] buf = 0;
+    return directNodeOf(readSmall("direct-node", buf[])).length > 0;
 }
 
 // When a node that was slow or away may be sent to again, kept as direct-rest.
@@ -743,6 +886,7 @@ void directPass(const(char)[] streamUrl, const(char)[] sessionId) {
     scope (exit) close(fd);
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) return;
 
+    foldSent(sessionId);
     auto s = sendDirect(streamUrl, node, roots, DIRECT_SECONDS);
     if (s.busy || s.halt) restDirect(cast(long) time(null));
     if (!s.ok && !s.unreachable) {

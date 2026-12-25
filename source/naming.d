@@ -46,6 +46,16 @@ const(char)[] givenAs(const(char)[] giver) {
     return "";
 }
 
+// "yes, i want to reach any agent from anywhere"
+// 「[Opus 5.6] A session gets its key where it is named, and is named at a node. With none known it has neither,」
+// 「[Opus 5.6] and says so where it starts: why is what nodes.pbt was refused for, empty where nothing names one.」
+void putKeyless(ref ZBuf o, const(char)[] why, const(char)[] nodesAt) {
+    o.put("This session has no key and no name, so nothing sent to it arrives: ");
+    if (why.length > 0) { o.put(why); return; }
+    o.put("no node is named, by ground's controls or in ");
+    o.put(nodesAt);
+}
+
 // Whether the person said this name to the session: it stands in a prompt of
 // theirs, as ground wrote each one down.
 bool userSaid(const(char)[] sessionId, const(char)[] name) {

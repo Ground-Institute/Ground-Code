@@ -4,7 +4,7 @@ module ritual.drive;
 
 import ritual.position : RitualState;
 import ritual.resolve : flatten;
-import ritual.run : advance, briefing, opensRite, movesWalk;
+import ritual.run : advance, briefing, opensRite, movesWalk, movedKey, openKey;
 import ritual.store : readPositionAt;
 import rite : Verdict;
 
@@ -514,13 +514,13 @@ int handleDrive(int argc, const(char)** argv) {
             // delivers this as a wake — the driver otherwise notices a stall
             // every fifteen seconds and tells nobody.
             if (opensRite(res) && found.p.agentSession.length > 0)
-                writeNote(db, found.p.agentSession, "rite-open",
-                          briefing(found.p, flat).text());
+                writeNote(db, found.p.agentSession, openKey(found.p).text(),
+                          briefing(found.p, flat, true).text());
 
             if (movesWalk(res, found.p)) {
                 moved = true;
                 if (found.p.agentSession.length > 0)
-                    writeNote(db, found.p.agentSession, "ritual-moved",
+                    writeNote(db, found.p.agentSession, movedKey(res.after).text(),
                               briefing(res.after, flat).text());
             }
 

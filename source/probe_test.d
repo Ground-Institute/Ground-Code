@@ -101,3 +101,49 @@ unittest {
     assert(files[0][0 .. lens[0]] == "source/x.d");
     assert(files[1][0 .. lens[1]] == "ci/t.sh");
 }
+
+// 「[Opus 5.5] What a commit is looked up by is an index, not the whole store: a commit just」
+// 「[Opus 5.5] made is in none of it, so nothing found meant every row was read. Each lookup」
+// 「[Opus 5.5] still finds the commit it is asked for, and not another.」
+unittest {
+    import probe : COMMITTED, COMMITTED_SQL, PREDICATE, PROBED_SQL;
+    import quoteremoval : QUOTE_REMOVED, REMOVED_SQL;
+    import db : sqlite3_stmt, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_column_text,
+                sqlite3_bind_text, sqlite3_close, attestEvent, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
+    import matcher : contains;
+    import db : sqlite3, sqlite3_open, applySchema;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    assert(applySchema(db));
+
+    void lookup(string sql, string plan, string predicate) {
+        sqlite3_stmt* s;
+        assert(sqlite3_prepare_v2(db, plan.ptr, -1, &s, null) == SQLITE_OK);
+        bool byIndex;
+        while (sqlite3_step(s) == SQLITE_ROW) {
+            auto d = sqlite3_column_text(s, 3);
+            size_t n = 0;
+            while (d[n] != 0) n++;
+            if (contains(d[0 .. n], "idx_attestations_pred")) byIndex = true;
+        }
+        sqlite3_finalize(s);
+        assert(byIndex, predicate);
+
+        bool holds(string sha) {
+            sqlite3_stmt* q;
+            assert(sqlite3_prepare_v2(db, sql.ptr, -1, &q, null) == SQLITE_OK);
+            sqlite3_bind_text(q, 1, sha.ptr, cast(int) sha.length, SQLITE_TRANSIENT);
+            auto found = sqlite3_step(q) == SQLITE_ROW;
+            sqlite3_finalize(q);
+            return found;
+        }
+        assert(!holds("d4bf9cd"), predicate);
+        attestEvent(db, predicate, "/tmp", "sess-lookup", `{"commit":"d4bf9cd"}`, "lookup");
+        assert(holds("d4bf9cd"), predicate);
+        assert(!holds("3a1b2c4"), predicate);
+    }
+    lookup(COMMITTED_SQL, "EXPLAIN QUERY PLAN " ~ COMMITTED_SQL, COMMITTED);
+    lookup(PROBED_SQL, "EXPLAIN QUERY PLAN " ~ PROBED_SQL, PREDICATE);
+    lookup(REMOVED_SQL, "EXPLAIN QUERY PLAN " ~ REMOVED_SQL, QUOTE_REMOVED);
+    sqlite3_close(db);
+}

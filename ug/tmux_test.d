@@ -80,8 +80,11 @@ static assert(minutes!("abcd-nl", 1020, 2000)()[0 .. half.length] == half);
 enum over = RED ~ "abcd-nl actions 100% 2007/2000" ~ PLAIN;
 static assert(minutes!("abcd-nl", 2007, 2000)()[0 .. over.length] == over);
 
-// Outside a band nothing is written at all.
-static assert(minutesInto("abcd-nl", 900, 2000, new char[128]) == 0);
+// 「[Opus 5.5] Outside a band the minutes are still drawn, in the row's own colour: they never」
+// 「[Opus 5.5] disappear.」
+enum cool = "abcd-nl actions 45% 900/2000";
+static assert(minutes!("abcd-nl", 900, 2000)()[0 .. cool.length] == cool);
+static assert(minutesInto("abcd-nl", 900, 2000, new char[128]) == cool.length);
 
 // "i want something similar for the weekly claude usage, also in the tmux ug"
 // The same four bands, read off the weekly window ug itself records, with how
@@ -128,8 +131,10 @@ static assert(leftInto(900, 1000, new char[32]) == 0);
 static assert(leftInto(1000, 1000, new char[32]) == 0);
 
 static assert(weekInto("ccMAX", 62, 1000 + DAY, 1000, new char[128]) > 0, "62 is inside 60 to 62");
-static assert(weekInto("ccMAX", 63, 1000 + DAY, 1000, new char[128]) == 0, "63 is between bands");
-static assert(weekInto("ccMAX", 24, 1000 + DAY, 1000, new char[128]) == 0);
+// 「[Opus 5.5] Between bands and below them the week is drawn in the row's own colour.」
+static assert(week!("ccMAX", 63, 1000 + DAY, 1000)()[0 .. 9] == "ccMAX 63%");
+static assert(weekInto("ccMAX", 63, 1000 + DAY, 1000, new char[128]) == 9);
+static assert(week!("ccMAX", 24, 1000 + DAY, 1000)()[0 .. 9] == "ccMAX 24%");
 
 // A window that has already reset says nothing about the one running now.
 static assert(weekInto("ccMAX", 98, 900, 1000, new char[128]) == 0);
@@ -341,3 +346,37 @@ static assert(() {
     char[64] b = 0;
     return stateInto(State.ok, b[]) == 0;
 }());
+
+// 「[Opus 5.5] A piece of the node's row longer than a glance is left out, with the gap after」
+// 「[Opus 5.5] it; what it would have covered on the right is then seen.」
+import tmux : shortPiecesInto, GLANCE;
+
+enum shortPiece = `#[range=user|root]#[fg=colour34]root#[default] #[fg=colour244]ROOT#[default]#[norange]`;
+enum longPiece = `#[range=user|leac57490f973d2]x to ramen ROOT released this to you from ag: T said it at 17:06. A person changed what is marked so. #[norange]`;
+
+char[1024] shortened(const(char)[] line)() {
+    char[1024] buf = '.';
+    shortPiecesInto(line, buf[]);
+    return buf;
+}
+
+static assert(GLANCE == 40);
+static assert(shortPiecesInto(shortPiece, new char[1024]) == shortPiece.length, "a short piece stays whole");
+enum kept = shortPiece ~ `  ` ~ shortPiece;
+static assert(shortened!(shortPiece ~ `  ` ~ longPiece ~ `  ` ~ shortPiece)()[0 .. kept.length] == kept);
+static assert(shortPiecesInto(shortPiece ~ `  ` ~ longPiece ~ `  ` ~ shortPiece, new char[1024]) == kept.length);
+static assert(shortPiecesInto(longPiece, new char[1024]) == 0, "a row of one long piece is empty");
+static assert(shortPiecesInto("", new char[16]) == 0);
+
+// 「[Opus 5.5] The meters keep their room: the left side takes whole pieces while they fit in the」
+// 「[Opus 5.5] room left of the meters, and stops at the first that does not.」
+import tmux : shownLength;
+
+static assert(shownLength(shortPiece) == 9, "root ROOT");
+static assert(shownLength("#[fg=colour34]ab#[default]") == 2);
+
+enum two = shortPiece ~ `  ` ~ shortPiece;
+static assert(shortPiecesInto(two, new char[1024], 20) == two.length, "both fit in 20");
+static assert(shortPiecesInto(two, new char[1024], 19) == shortPiece.length, "the second does not fit in 19");
+static assert(shortPiecesInto(two, new char[1024], 8) == 0, "not even the first fits in 8");
+static assert(shortPiecesInto(`#[fg=colour34]abcdef`, new char[64], 3) == `#[fg=colour34]abc`.length, "a #[…] is copied whole and not counted");

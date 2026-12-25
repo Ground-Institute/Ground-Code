@@ -108,11 +108,6 @@ import proto : ParsedSentry, ParsedOrg, validateOrgs;
 private enum _orgCheck = validateOrgs(allParsed).text();
 static assert(_orgCheck.length == 0, _orgCheck);
 
-// 「[Opus 5.5] What any program reading this pbt would refuse, ground refuses before it is built.」
-import proto : pbtCounts, validateOrigins;
-private enum _originCheck = validateOrigins!(pbtCounts.totalProjects + 4)(SAND_TEXT).text();
-static assert(_originCheck.length == 0, _originCheck);
-
 static immutable allOrgs = allParsed.orgs[0 .. allParsed.orgCount];
 
 // The one node, as the top-level qntx block names it. url empty is no node.
@@ -131,9 +126,12 @@ static immutable Strop[allParsed.stropPoolLen + 1] globalStropPool = () {
 
 // --- The sand, as the engine and a sand library both hand it over ---
 
-import sand.view : Sand, viewOf, SAND_ABI;
+import sand.view : Sand, ParsedView, viewOf, SAND_ABI;
 
-static immutable Sand builtinSand = Sand(SAND_ABI, viewOf(parsedOnce),
+// 「[Opus 5.5] Built immutable from parts that are: with no controls, a Sand built mutable was」
+// 「[Opus 5.5] refused as immutable(Sand), each of its parts immutable on its own (2026-12-17).」
+private static immutable ParsedView _view = viewOf(parsedOnce);
+static immutable Sand builtinSand = immutable(Sand)(SAND_ABI, _view,
     allScopes, userPromptScopes, stopScopes, sessionStartScopes, postToolUseScopes,
     postToolUseDeferredScopes, postToolUseFailureScopes, preCompactScopes, permissionScopes,
     projectFiles, projectRoutes, postingList, globalStropPool[]);

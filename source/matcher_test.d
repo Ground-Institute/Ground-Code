@@ -192,6 +192,7 @@ unittest {
     assert(result.control is null);
 }
 
+static if (hasControl!"no-skip-hooks")
 unittest {
     // Major Tom tries --no-verify — Ground Control catches it (universal)
     auto result = checkCommand(`git commit --no-verify -m "fix bug"`, OTHER);
@@ -199,6 +200,7 @@ unittest {
     assert(result.control.name == "no-skip-hooks");
 }
 
+static if (hasControl!"no-skip-hooks")
 unittest {
     // Major Tom tries --no-verify — Ground Control strips it
     auto result = checkCommand(`git commit --no-verify -m "fix bug"`, OTHER);
@@ -206,6 +208,7 @@ unittest {
     assert(amended.slice() == `git commit -m "fix bug"`);
 }
 
+static if (hasControl!"no-skip-hooks")
 unittest {
     // Major Tom puts --no-verify at the end — still stripped
     auto result = checkCommand("git push --no-verify", OTHER);
@@ -297,6 +300,7 @@ static if (__traits(compiles, { import qntx; })) {
     }
 }
 
+static if (hasControl!"no-skip-hooks")
 unittest {
     // Universal controls fire in any project
     auto result = checkCommand("git push --no-verify", QNTX);
@@ -359,6 +363,7 @@ static if (hasControl!"commit-not-requested") {
     }
 }
 
+static if (hasControl!"pr-create")
 unittest {
     // gh pr create triggers checkpoint with "ask" decision
     auto result = checkCommand("gh pr create --title \"fix\"", OTHER);
@@ -385,6 +390,7 @@ static if (hasControl!"git-commit") {
     }
 }
 
+static if (hasControl!"git-push-pull-first")
 unittest {
     // git push triggers checkpoint
     auto result = checkCommand("git push origin main", OTHER);
@@ -392,6 +398,7 @@ unittest {
     assert(result.control.name == "git-push-pull-first");
 }
 
+static if (hasControl!"no-skip-hooks")
 unittest {
     // git push --no-verify: omit wins for amendment, no-skip-hooks matches
     auto result = checkCommand("git push --no-verify", OTHER);
@@ -399,6 +406,7 @@ unittest {
     assert(result.control.name == "no-skip-hooks");
 }
 
+static if (hasControl!"git-tag-semver")
 unittest {
     // git tag triggers checkpoint with "ask" decision
     auto result = checkCommand("git tag -a v1.0.0 -m \"release\"", OTHER);
@@ -407,6 +415,7 @@ unittest {
     assert(result.decision == "ask");
 }
 
+static if (hasControl!"git-checkout-b")
 unittest {
     // git checkout -b triggers branch checkpoint with "ask" decision
     auto result = checkCommand("git checkout -b feature-branch", OTHER);
@@ -447,6 +456,7 @@ unittest {
     assert(!commandMatch("go test ./...", "git push"));
 }
 
+static if (hasControl!"git-push-pull-first" && hasControl!"git-checkout-b")
 unittest {
     // Compound command: git push && git checkout -b should match BOTH controls
     auto results = checkAllCommands("git push origin main && git checkout -b feature-branch", OTHER);
@@ -667,12 +677,11 @@ unittest {
 // whole; there is no line left to disagree with. Counting the run is how a
 // wall of prose becomes something a reviewer can answer one claim at a time.
 
+// "Ground ships no controls: they are each user's own"
+// 「[Opus 5.5] Where an install's controls hold no-comment-blocks, it carries its threshold;」
+// 「[Opus 5.5] where they do not, nothing is asserted, as sed-from-the-top's marks are.」
+static if (hasControl!"no-comment-blocks")
 unittest {
-    // The control exists in the compiled scope set and carries its threshold.
-    // Without this the counting below can pass while nothing ever consults it.
-    static assert(hasControl!("no-comment-blocks"),
-        "no-comment-blocks did not compile into allScopes");
-
     bool found = false;
     foreach (ref sc; allScopes)
         foreach (ref c; sc.controls)

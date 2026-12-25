@@ -1,6 +1,7 @@
 module outbox;
 
-// What a hook has to say to sentry, left in the store as a finished log item.
+// 「[Opus 5.5] What a hook has to say to sentry, left in the store as a finished log item,」
+// 「[Opus 5.5] or, for an error, as a finished event (level 'event').」
 // A hook opens no socket: it writes the row and exits, and the watcher of its
 // session posts what is pending in one envelope per pass.
 
@@ -70,7 +71,7 @@ size_t claimedInto(B)(sqlite3* db, long pid, ref B batch) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_int64,
                 sqlite3_column_text, sqlite3_stmt, SQLITE_OK, SQLITE_ROW;
 
-    enum sql = "SELECT item FROM outbox WHERE shipped_at = -?1 ORDER BY id\0";
+    enum sql = "SELECT item FROM outbox WHERE shipped_at = -?1 AND level <> 'event' ORDER BY id\0";
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return 0;
     sqlite3_bind_int64(stmt, 1, pid);
@@ -87,6 +88,31 @@ size_t claimedInto(B)(sqlite3* db, long pid, ref B batch) {
     }
     sqlite3_finalize(stmt);
     return rows;
+}
+
+// "errors should go to sentry as errors"
+// 「[Opus 5.5] The claimed events, oldest first, each handed to `post` alone: Sentry takes one」
+// 「[Opus 5.5] event to an envelope. False at the first that did not land, which the claim is」
+// 「[Opus 5.5] then resolved by; an event posted twice is one event, its id the Error's.」
+bool claimedEvents(alias post)(sqlite3* db, long pid) {
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_int64,
+                sqlite3_column_text, sqlite3_stmt, SQLITE_OK, SQLITE_ROW;
+
+    enum sql = "SELECT item FROM outbox WHERE shipped_at = -?1 AND level = 'event' ORDER BY id\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    sqlite3_bind_int64(stmt, 1, pid);
+
+    bool landed = true;
+    while (landed && sqlite3_step(stmt) == SQLITE_ROW) {
+        auto text = sqlite3_column_text(stmt, 0);
+        if (text is null) continue;
+        size_t n = 0;
+        while (text[n] != 0) n++;
+        landed = post(text[0 .. n]);
+    }
+    sqlite3_finalize(stmt);
+    return landed;
 }
 
 // A claim held by a pid that is gone is nobody's, in this table, in timing
@@ -145,6 +171,7 @@ void claimResolved(sqlite3* db, long pid, bool landed, long now) {
 unittest {
     import db : sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
     import sentry : openItem, Batch;
+    import scan : scanFor = contains;
     sqlite3* db;
     assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
     assert(applySchema(db));
@@ -172,6 +199,28 @@ unittest {
 
     // The other session's item is still its watcher's to take.
     assert(claimOutbox(db, "sess-p", 222, 0) == 1);
+
+    // "errors should go to sentry as errors"
+    // 「[Opus 5.5] book: outbox-claimedEvents」
+    // 「[Opus 5.5] An event is not a log: it is not batched with them, and each is handed out on」
+    // 「[Opus 5.5] its own, as Sentry takes one event to an envelope.」
+    {
+        import sentry : eventOf;
+        auto ev = eventOf!4096(1003, "sess-o", "ground-x-1", "error", "it broke", "here", `{"id":"ground-x-1"}`);
+        auto d = openItem(1004, "sess-o", "info", "after it"); d.close();
+        assert(leave(db, "sess-o", "event", ev, 1003));
+        assert(leave(db, "sess-o", "info", d, 1004));
+        assert(claimOutbox(db, "sess-o", 444, 0) == 2, "one claim takes both");
+        Batch!8192 logs;
+        assert(claimedInto(db, 444, logs) == 1, "the log alone is batched");
+        size_t seen;
+        bool hand(const(char)[] e) { seen++; return scanFor(e, `"sacred_error":{"id":"ground-x-1"}`); }
+        assert(claimedEvents!hand(db, 444), "every event landed");
+        assert(seen == 1, "the event alone is handed out");
+        bool refuse(const(char)[]) { return false; }
+        assert(!claimedEvents!refuse(db, 444), "one that did not land is said");
+        claimResolved(db, 444, true, 1005);
+    }
 
     // An item that did not fit its buffer is not left: half an item is not JSON.
     Item over;

@@ -16,6 +16,8 @@ immutable Word[] words = [
     Word("include",     ""),
     Word("ritual",      "ritual"),
     Word("rites",       "ritual"),
+    // 「[Fable 5.2] An eval standing alone is the chapter's own; one a rite names is the ritual's example.」
+    Word("eval",        "eval"),
     Word("permission",  "permission"),
     Word("control",     "control"),
     Word("project",     "project"),
@@ -34,7 +36,7 @@ immutable Word[] words = [
 // met before the controls it governs rather than under them.
 // "and make parity the first chapter"
 immutable string[] chapters = [
-    "parity", "scope", "control", "project", "permission", "models", "ritual", "attestation",
+    "parity", "scope", "control", "project", "permission", "models", "eval", "ritual", "attestation",
     "sentry", "code", "linked", "ctfe",
 ];
 
@@ -61,6 +63,8 @@ immutable Reading[] readings = [
     Reading("permission", ["permission", "sessionmode", "decide"]),
     // What a models block is, before the rituals whose examples set one.
     Reading("models", ["models"]),
+    // 「[Fable 5.2] What an eval is, before the rituals whose rites name one.」
+    Reading("eval", ["proto_eval"]),
     // Where a performance reports, after the rituals it reports about.
     Reading("sentry", ["sentry"]),
     // What ground covers of each pinned agent's contract.
@@ -74,7 +78,7 @@ immutable Reading[] readings = [
     // What a ritual is written as, then what a rite is, then how one is chosen,
     // walked, spoken and ended. A case the operator argued for stands where its
     // module stands, not at the front for being said.
-    Reading("ritual", ["proto_ritual", "onoff", "regoto", "ritual", "rite", "rite_script", "choose",
+    Reading("ritual", ["proto_ritual", "onoff", "regoto", "ritual", "rite", "proto_eval", "rite_script", "choose",
                        "ritual_resolve", "advance", "briefing", "mic", "contend",
                        "consent", "delivery", "notification", "dispatch",
                        "apierror", "reap"]),
@@ -100,7 +104,7 @@ struct Owner {
 immutable Owner[] owners = [
     Owner("scope",       ["matcher", "scratchdir", "audience", "public", "rewrite_scope", "git", "fmt"]),
     Owner("control",     ["hooks", "strop", "exec", "posttooluse", "messagedisplay", "control_handlers",
-                          "playbill", "gates"]),
+                          "playbill", "gates", "pii"]),
     Owner("parity",      ["parity"]),
     Owner("ctfe",        ["ctfe"]),
     Owner("code",        ["code", "prompt"]),
@@ -115,6 +119,7 @@ immutable Owner[] owners = [
     // What is shipped to sentry and how: the hooks leave it, the watcher posts it.
     Owner("sentry",      ["sentry", "outbox", "fired", "hooktiming", "lifecycle", "minutes", "org", "sky",
                           "sessionmodel"]),
+    Owner("eval",        ["proto_eval"]),
     // A test module beside source/ritual/ is that module's, so it is named
     // as the file is named: delivery is ritual/delivery's cases.
     Owner("ritual",      ["ritual/resolve", "rite", "ritual/position", "ritual/run",

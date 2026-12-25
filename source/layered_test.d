@@ -18,14 +18,15 @@ unittest {
 }
 
 // What only the local sand holds and what only the comet holds both stand, beside the floor.
+// 「[Opus 5.5] A scope of its own, not the floor's first: ground ships no controls, so the」
+// 「[Opus 5.5] floor may hold none.」
 unittest {
-    assert(builtinSand.preToolUse.length > 0);
     __gshared Scope[1] onlyLocal;
     __gshared Scope[1] onlyComet;
-    onlyLocal[0] = builtinSand.preToolUse[0];
+    onlyLocal[0] = Scope.init;
     onlyLocal[0].paths[0] = "/only/local";
     onlyLocal[0].pathCount = 1;
-    onlyComet[0] = builtinSand.preToolUse[0];
+    onlyComet[0] = Scope.init;
     onlyComet[0].paths[0] = "/only/comet";
     onlyComet[0].pathCount = 1;
 

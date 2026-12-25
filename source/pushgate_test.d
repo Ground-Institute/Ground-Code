@@ -9,12 +9,24 @@ import matcher : checkAllCommands, MatchSet;
 
 enum PAST_PRIVATE = "172.32." ~ "0.1";
 
+// "Ground ships no controls: they are each user's own"
+// 「[Opus 5.5] The gate is pushed-names-nobody: where an install's controls hold it, it reads the」
+// 「[Opus 5.5] repository -C names; where they do not, nothing is asserted.」
+bool holdsGate() {
+    import sand.builtin : allScopes;
+    foreach (ref sc; allScopes)
+        foreach (ref c; sc.controls)
+            if (c.name == "pushed-names-nobody") return true;
+    return false;
+}
+
 bool refused(MatchSet set) {
     foreach (m; set.matches[0 .. set.count])
         if (m.control.name == "pushed-names-nobody") return true;
     return false;
 }
 
+static if (holdsGate())
 unittest {
     auto repo = scratch("pushgate");
     auto r = repo.text();

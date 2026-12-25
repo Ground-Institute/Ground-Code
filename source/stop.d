@@ -250,7 +250,7 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
                 // going rather than stop. Everything else keeps the old shape.
                 if (!briefThisSession(sessionId, found.p.agentSession)) return 0;
                 if (!asked) return 0;
-                auto brief = briefing(found.p, flat);
+                auto brief = briefing(found.p, flat, true);
                 writeStopContinue(brief.text());
                 return 0;
             }
@@ -359,6 +359,11 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
                 {
                     import proposed : isGovernedName;
                     if (isGovernedName(f)) continue;
+                }
+                // "ignore flake.nix and similar's to firing, it is noise."
+                {
+                    import unread : isNoise;
+                    if (isNoise(f)) continue;
                 }
                 if (fileAttestationExists(db, f, sessionId)) continue;
 

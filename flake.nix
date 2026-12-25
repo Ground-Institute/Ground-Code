@@ -53,7 +53,8 @@
               # source/*_test.d, whose static asserts are CTFE work the release
               # binary has no reason to do.
               ${pkgs.dub}/bin/dub build --build=release --config=production
-              make ground_hook ground_code ground_sky ground_drive
+              # 「[Opus 5.5] Four compiles of one module graph, 42s 27s 44s 43s one after another on CI's ubuntu.」
+              make -j$NIX_BUILD_CORES ground_hook ground_code ground_sky ground_drive
             '';
 
             installPhase = ''
@@ -362,7 +363,8 @@
           default = pkgs.mkShell {
             # dub asks pkg-config for each lib. Without the pinned one in the
             # shell it asked Homebrew's, which named an x86_64 libgit2.
-            buildInputs = [ pkgs.ldc pkgs.sqlite pkgs.curl pkgs.libgit2 pkgs.libsodium pkgs.dub pkgs.pkg-config pkgs.python3 (acpLib system) ] ++ mcpLibs system ++ phoneLibs pkgs;
+            # 「[Fable 5.2] lld links the sand for a platform that is not this one (make sand-for).」
+            buildInputs = [ pkgs.ldc pkgs.lld_21 pkgs.sqlite pkgs.curl pkgs.libgit2 pkgs.libsodium pkgs.dub pkgs.pkg-config pkgs.python3 (acpLib system) ] ++ mcpLibs system ++ phoneLibs pkgs;
           };
         }
       );

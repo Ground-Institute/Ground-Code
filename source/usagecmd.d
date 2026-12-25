@@ -92,7 +92,7 @@ void putReset(S)(ref S s, long resetsAt, long now, long offset) {
 
 enum BAR_WIDTH = 28;
 
-void putBar(S)(ref S s, const(char)[] label, long tenths, const(char)[] reset) {
+void putBar(S)(ref S s, const(char)[] label, long tenths, const(char)[] reset, const(char)[] of = "used") {
     padded(s, label, 18);
     padded(s, reset, 22);
 
@@ -105,7 +105,38 @@ void putBar(S)(ref S s, const(char)[] label, long tenths, const(char)[] reset) {
     for (long v = pct; v >= 10; v /= 10) digits++;
     foreach (_; digits .. 5) s.put(" ");
     putNum(s, pct);
-    s.put("% used\n");
+    s.put("% ");
+    s.put(of);
+    s.put("\n");
+}
+
+// "we can know many percent we have expended towards rituals"
+// "knowing how much i spend on rituals compared to the rest of the spend is interesting to me"
+// "because i want to see it when running ground usage"
+// 「[Fable 5.2] How much of what this machine's sessions spent in the week went to the」
+// 「[Fable 5.2] agents of rituals. The three bars above are the account's; this one is of」
+// 「[Fable 5.2] the spend ug saw here (spend.d), and says from when it has it when that is」
+// 「[Fable 5.2] later than the week's start.」
+void putRituals(S)(ref S s, long all, long rituals, long first, long weekStart, long offset) {
+    import spend : shareTenths;
+    if (all <= 0) {
+        padded(s, "Rituals", 18);
+        s.put("no spend recorded this week\n");
+        return;
+    }
+    char[24] since = 0;
+    size_t n = 0;
+    void put(const(char)[] t) { foreach (c; t) if (n < since.length) since[n++] = c; }
+    if (first > weekStart + 3600) {
+        put("since ");
+        put(DAY_NAMES[weekday(localDays(first, offset))]);
+        put(" ");
+        auto hour = localSecs(first, offset) / 3600;
+        char[2] d = [cast(char)('0' + (hour / 10) % 10), cast(char)('0' + hour % 10)];
+        put(d[]);
+        put(":00");
+    } else put("this week");
+    putBar(s, "Rituals", shareTenths(all, rituals), since[0 .. n], "of spend here");
 }
 
 void putBarMissing(S)(ref S s, const(char)[] label) {
@@ -321,6 +352,25 @@ int handleUsage() {
         putReset(when, fable.resetsAt, now, offset);
         putBar(out_, "Fable this week", fable.tenths, when.slice());
     } else putBarMissing(out_, "Fable this week");
+
+    // 「[Fable 5.2] What of this machine's spend in the week went to rituals' agents.」
+    if (week.found) {
+        import spend : SHARE_SQL;
+        auto weekStart = week.resetsAt - 7 * 86400;
+        // 「[Fable 5.2] The week turns on the hour, give or take the second it is read at.」
+        auto from = (weekStart + 1800) / 3600 * 3600;
+        sqlite3_stmt* share;
+        if (sqlite3_prepare_v2(db, SHARE_SQL.ptr, cast(int) SHARE_SQL.length, &share, null) != SQLITE_OK) {
+            sqlite3_close(db);
+            fputs("ground usage: cannot read the spend table\n", stderr);
+            return 1;
+        }
+        sqlite3_bind_int64(share, 1, from);
+        if (sqlite3_step(share) == SQLITE_ROW)
+            putRituals(out_, sqlite3_column_int64(share, 0), sqlite3_column_int64(share, 1),
+                       sqlite3_column_int64(share, 2), from, offset);
+        sqlite3_finalize(share);
+    }
 
     out_.put("\n");
     putMarker(out_, now, offset);

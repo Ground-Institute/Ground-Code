@@ -1,4 +1,4 @@
-.PHONY: build sand keep-sand test test-tools test-ug test-mcp install install-ug prune-dub-cache wind ug book annot press binder ground_hook ground_code ground_sky ground_drive ground_parity
+.PHONY: build sand sand-for sands keep-sand test test-tools test-ug test-mcp install install-ug prune-dub-cache wind ug book annot press binder ground_hook ground_code ground_sky ground_drive ground_parity
 
 PREFIX ?= $(HOME)/.local
 
@@ -23,17 +23,17 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 endif
 else
 
-wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d
-	ldc2 -of=tools/wind -I=tools -I=source tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d source/pbt/read.d source/libgit2.d -L-lgit2
+wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d
+	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d -L-lgit2
 
 # "ground_hook as the hooks binary"
 # Each binary of its own is bin/<name>.d and what it imports: -i compiles the
 # modules the entry point reaches, so no list of them is kept by hand.
 # -d-version=Floor: an engine is built from ground's tracked controls alone (source/sand/text.d).
-BIN_FLAGS = -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -i
+BIN_FLAGS = -betterC --lowmem -O -release -d-version=Floor -J=. -I=source -I=libpbt -i
 # 「[Opus 5.5] -betterC and -O are for the hooks, started once an event. ground code runs a whole client」
 # 「[Opus 5.5] session and waits on the network, not the CPU: unoptimised, it compiles in 16 s, not 45 s.」
-ground_code: BIN_FLAGS = --lowmem -release -d-version=Floor -J=. -I=source -i
+ground_code: BIN_FLAGS = --lowmem -release -d-version=Floor -J=. -I=source -I=libpbt -i
 # The C++ shim is an archive, so a binary takes it only where it calls it.
 BIN_LIBS = -L-Lbuild -L-lgroundc -L-lphonenumber \
 	-L-lsqlite3 -L-lcurl -L-lgit2 -L-lmcp -L-lacp -L-ljson-c -L-lsodium -L-lm -L-lpthread -L-ldl \
@@ -47,9 +47,14 @@ build/libgroundc.a: phone/phone.cc
 	c++ -std=c++20 -O2 -c phone/phone.cc -o build/phone.o
 	ar rcs $@ build/phone.o
 
-$(BINS) ground_parity: wind build/libgroundc.a
+# 「[Opus 5.5] wind rewrites .version and .ctfe/ in place while an ldc2 reads them through -J, so it runs」
+# 「[Opus 5.5] once for a make, before any binary compiles, and make -j compiles the binaries side by side.」
+.PHONY: stamp
+stamp: wind
 	date -u +%Y-%m-%dT%H:%M:%SZ > .builddate
 	tools/wind
+
+$(BINS) ground_parity: stamp build/libgroundc.a
 	ldc2 $(BIN_FLAGS) -of=$@ bin/$@.d $(BIN_LIBS)
 
 # ground_parity is for whoever develops ground: it reads the pinned agents'
@@ -63,14 +68,48 @@ install-parity: ground_parity
 # The sand alone, for an engine to load (ADR-050): its data, and ground_sand to
 # hand it over. The engine's modules are read for their types and never linked.
 SAND_LIB = build/libground_sand.$(if $(filter Darwin,$(shell uname -s)),dylib,so)
+# "isnt hardcoded stuff just like the bane of the existence of the whole comet infrastructure"
+# 「[Fable 5.2] What compiles a sand is said once, here, for this platform and for any other. A node」
+# 「[Fable 5.2] kept its own copy of it for the comets it builds (QNTX server/comet), and from ground」
+# 「[Fable 5.2] 90b98fb, which moved pbt to libpbt, to 2026-12-23 that copy compiled no sand.」
+SAND_FLAGS = -betterC --lowmem -O -release -fvisibility=hidden --function-sections --data-sections \
+	-J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view
 sand: wind
 	tools/wind
 	mkdir -p build
-	ldc2 -betterC --lowmem -O -release -shared -fvisibility=hidden --function-sections --data-sections \
+	ldc2 $(SAND_FLAGS) -shared \
 		$(if $(filter Darwin,$(shell uname -s)),-L-dead_strip,-relocation-model=pic -L--gc-sections -L-zdefs) \
-		-J=. -I=source -i=sand.builtin -i=sand.view -of=$(SAND_LIB) bin/sand.d
-	ldc2 -betterC --lowmem -J=. -I=source -i=sand.view -of=build/sandabi tools/sandabi.d
+		-of=$(SAND_LIB) bin/sand.d
+	ldc2 -betterC --lowmem -J=. -I=source -I=libpbt -i=sand.view -of=build/sandabi tools/sandabi.d
 	build/sandabi > build/libground_sand.abi
+
+# "like, the issue will not go away"
+# 「[Fable 5.2] The sand for a platform that is not this one: make sand-for SAND_FOR=aarch64-darwin.」
+# 「[Fable 5.2] A sand imports no symbol, so it is compiled for the platform's triple and linked」
+# 「[Fable 5.2] with nothing, by lld, into build/ under the name that platform loads. CI builds it」
+# 「[Fable 5.2] for each platform a node builds comets for, so a change that breaks it is refused here.」
+SAND_PLATFORMS = aarch64-darwin x86_64-darwin aarch64-linux x86_64-linux
+ifneq ($(filter %-darwin,$(SAND_FOR)),)
+SAND_FOR_ARCH = $(if $(filter aarch64-%,$(SAND_FOR)),arm64,x86_64)
+SAND_FOR_TRIPLE = $(SAND_FOR_ARCH)-apple-macos14.0
+SAND_FOR_LIB = build/libground_sand.dylib
+SAND_FOR_LINK = ld64.lld -dylib -arch $(SAND_FOR_ARCH) -platform_version macos 14.0 14.0 -dead_strip -o $(SAND_FOR_LIB) build/sand.o
+else
+SAND_FOR_TRIPLE = $(SAND_FOR)-gnu
+SAND_FOR_PIC = -relocation-model=pic
+SAND_FOR_LIB = build/libground_sand.so
+SAND_FOR_LINK = ld.lld -shared --gc-sections -z defs -o $(SAND_FOR_LIB) build/sand.o
+endif
+sand-for: wind
+	@test -n "$(filter $(SAND_PLATFORMS),$(SAND_FOR))" || { echo "make sand-for: SAND_FOR names the platform, one of: $(SAND_PLATFORMS); it is '$(SAND_FOR)'" >&2; exit 2; }
+	tools/wind
+	mkdir -p build
+	ldc2 $(SAND_FLAGS) -mtriple=$(SAND_FOR_TRIPLE) $(SAND_FOR_PIC) -c --singleobj -of=build/sand.o bin/sand.d
+	$(SAND_FOR_LINK)
+
+# 「[Fable 5.2] Every one of them, as CI builds them.」
+sands:
+	@for p in $(SAND_PLATFORMS); do $(MAKE) sand-for SAND_FOR=$$p || exit 1; done
 
 # build uses the "production" configuration, which excludes source/*_test.d.
 # Those files are static assert, not unittest, so they evaluate at CTFE in every
@@ -108,7 +147,7 @@ build: wind
 UG_SOURCES = ug/main.d ug/input.d ug/head.d ug/report.d \
              ug/clock.d ug/row.d ug/json.d ug/git.d ug/status.d \
              ug/sql.d ug/perf.d ug/qntx.d ug/probe.d ug/path.d ug/statusline.d \
-             ug/tmux.d ug/kept.d ug/named.d ug/usage.d ug/fable.d source/sessionmodel.d source/libgit2.d source/costgate.d \
+             ug/tmux.d ug/kept.d ug/named.d ug/usage.d ug/fable.d source/sessionmodel.d source/spend.d source/libgit2.d source/costgate.d \
              source/http.d source/zbuf.d source/token.d source/signed.d source/dq/sign.d source/sacred_error.d
 
 # ground owns the schema and every row ug reads. ug writes one thing: the usage
@@ -136,7 +175,7 @@ test: wind build/libgroundc.a sand
 	echo "test: $$tests"; \
 	date -u +%Y-%m-%dT%H:%M:%SZ > .builddate; tools/wind; \
 	mkdir -p build; \
-	ldc2 --lowmem -d-version=Floor -J=. -I=source -i -unittest -main -of=build/touched-test $$tests $(BIN_LIBS) && build/touched-test
+	ldc2 --lowmem -d-version=Floor -J=. -I=source -I=libpbt -i -unittest -main -of=build/touched-test $$tests $(BIN_LIBS) && build/touched-test
 
 # ground's side of libmcp: the D binding's layout against the C, ground mcp
 # against the library's test server, the harness dispatch, and ground code
@@ -146,7 +185,8 @@ test: wind build/libgroundc.a sand
 LIBMCP_SRC ?= $(CURDIR)/libmcp
 MCP_LIBS = $(foreach f,$(shell pkg-config --libs libmcp json-c libcurl),-L$(f)) -L-lm -L-lpthread $(if $(filter Darwin,$(shell uname -s)),-L-liconv,-L-ldl)
 MCP_SERVER = LIBMCP_SERVER=$(LIBMCP_SRC)/tests/server.py
-test-mcp: build ground_code
+# 「[Opus 5.5] ground_code is the one ground binary these run; dub's ground was built for none of them.」
+test-mcp: ground_code
 	mkdir -p build
 	cc -c $(LIBMCP_SRC)/tests/abi.c $(shell pkg-config --cflags libmcp) -o build/abi.o
 	ldc2 -betterC -I=source -of=build/abi-test mcp/abi.d build/abi.o $(MCP_LIBS)
@@ -206,7 +246,7 @@ test-ug:
 	ldc2 -c -betterC -od=/tmp -I=ug ug/row.d ug/clock.d ug/path.d ug/status.d ug/row_test.d
 	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/tmux.d ug/statusline.d ug/json.d ug/tmux_test.d
 	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/kept.d ug/tmux.d ug/statusline.d ug/json.d ug/kept_test.d
-	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/usage.d source/sessionmodel.d ug/usage_test.d
+	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/usage.d source/sessionmodel.d source/spend.d ug/usage_test.d
 	ldc2 -c -betterC -od=/tmp -I=ug -I=source ug/fable.d ug/json.d ug/statusline.d ug/probe.d ug/qntx.d source/http.d source/zbuf.d ug/fable_test.d
 	ldc2 -betterC -of=/tmp/ug-close-test -I=ug ug/sql.d ug/close_test.d -L-lsqlite3
 	/tmp/ug-close-test

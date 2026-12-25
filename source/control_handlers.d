@@ -1274,7 +1274,7 @@ const(string)[] fixtureMail() {
     import controls : parsedOnce;
     foreach (ci; 0 .. parsedOnce.ctrlPoolLen) {
         auto c = &parsedOnce.ctrlPool[ci];
-        if (c.scrub) return c.allowed[0 .. c.allowedCount];
+        if (c.allowedCount > 0) return c.allowed[0 .. c.allowedCount];
     }
     return null;
 }
@@ -1282,9 +1282,7 @@ const(string)[] fixtureMail() {
 // Whether a line a patch adds names a person (pii.d). What was found, in a
 // line, is left in `saidInto`; null when nothing was.
 const(char)[] addedNamesPerson(const(char)[] patch, char[] saidInto) {
-    import pii : scrub, said;
     __gshared char[1048576] added = 0;
-    __gshared char[1048576] out_ = 0;
     size_t n;
     size_t start = 0;
     foreach (i; 0 .. patch.length + 1) {
@@ -1296,14 +1294,42 @@ const(char)[] addedNamesPerson(const(char)[] patch, char[] saidInto) {
         foreach (c; line[1 .. $]) if (n < added.length) added[n++] = c;
         if (n < added.length) added[n++] = '\n';
     }
-    auto r = scrub(added[0 .. n], out_[], fixtureMail());
+    return namedIn(added[0 .. n], fixtureMail(), saidInto);
+}
+
+// 「[Opus 5.5] What in a text names a person (pii.d), said in a line into `saidInto`;」
+// 「[Opus 5.5] null when nothing does. A text larger than ground reads is said as that.」
+const(char)[] namedIn(const(char)[] text, const(string)[] allowed, char[] saidInto) {
+    import pii : scrub, said;
+    __gshared char[1048576] out_ = 0;
+    auto r = scrub(text, out_[], allowed);
     if (!r.fit) {
         size_t m;
-        foreach (c; "more added lines than ground reads") if (m < saidInto.length) saidInto[m++] = c;
+        foreach (c; "more than ground reads") if (m < saidInto.length) saidInto[m++] = c;
         return saidInto[0 .. m];
     }
     if (r.found == 0) return null;
     return saidInto[0 .. said(r, saidInto)];
+}
+
+// "A git or gh command is refused when its own text ... carries a mail
+// address, IP address, phone number, postal code or street."
+CheckResult commandNamesPerson(const(char)[] cwd, const(char)[] input) {
+    // 「[Opus 5.5] The matcher hands a check its segment; the command's whole text, a body」
+    // 「[Opus 5.5] over many lines included, is the hook's.」
+    import parse : extractCommand;
+    auto command = extractCommand(g_input);
+    if (command is null) command = input;
+    if (command is null) return passes();
+    __gshared char[1024] found = 0;
+    auto named = namedIn(command, fixtureMail(), found[]);
+    if (named is null) return passes();
+    __gshared ZBuf observed;
+    observed.reset();
+    observed.put("refused: the command carries ");
+    observed.put(named);
+    observed.put("; write the fixture instead (controls/fixtures.pbt).");
+    return CheckResult(true, cast(string) observed.slice());
 }
 
 // The verdict on a patch: fires when an added line names a person, or when
@@ -1324,20 +1350,55 @@ private CheckResult patchVerdict(const(char)[] patch, const(char)[] unreadable, 
     observed.put(what);
     observed.put(" refused: an added line carries ");
     observed.put(named);
-    observed.put("; write the fixture instead (controls/fixtures.pbt).");
+    observed.put("; write the fixture instead.");
     return CheckResult(true, cast(string) observed.slice());
 }
 
-// Whether what is staged adds a line that names a person.
+// 「[Opus 5.5] Whether what the commit carries adds a line that names a person. A command that」
+// 「[Opus 5.5] stages too, `git add X && git commit` or `git commit -a`, stages after this check」
+// 「[Opus 5.5] runs, so what it may stage, the working tree, is read with what is staged.」
 CheckResult stagedNamesPerson(const(char)[] cwd, const(char)[] input) {
     import libgit2 : Repo;
+    import parse : extractCommand;
     __gshared Repo g;
     __gshared char[1048576] patch = 0;
     if (!g.open(cwd)) return passes();
     scope (exit) g.close();
-    auto p = g.stagedPatch(patch[]);
+    auto command = extractCommand(g_input);
+    if (command is null) command = input;
+    auto p = stagesToo(command, input) ? g.stagingPatch(patch[]) : g.stagedPatch(patch[]);
     if (p !is null && g.overflowed) return patchVerdict(null, "larger than ground reads", "commit");
     return patchVerdict(p, g.why(), "commit");
+}
+
+// 「[Opus 5.5] Whether a command stages besides its commit: a `git add` or `git stage` anywhere in」
+// 「[Opus 5.5] it, or the commit's own -a, --all, or a short cluster holding a, such as -am.」
+bool stagesToo(const(char)[] command, const(char)[] commit) {
+    if (contains(command, " add ") || contains(command, " stage ")) return true;
+    size_t i = 0;
+    while (i < commit.length) {
+        while (i < commit.length && commit[i] == ' ') i++;
+        size_t start = i;
+        while (i < commit.length && commit[i] != ' ') i++;
+        auto word = commit[start .. i];
+        if (word == "--all") return true;
+        if (word.length >= 2 && word[0] == '-' && word[1] != '-')
+            foreach (c; word[1 .. $]) {
+                if (c == 'a') return true;
+                if (c == 'm' || c == 'F' || c == 'C' || c == 'c' || c == 't') break;
+            }
+    }
+    return false;
+}
+
+unittest {
+    assert(stagesToo("git add note.txt && git commit -m x", "git commit -m x"));
+    assert(stagesToo("git commit -am x", "git commit -am x"));
+    assert(stagesToo("git commit --all -m x", "git commit --all -m x"));
+    assert(stagesToo("git -C repo stage . && git commit -m x", "git commit -m x"));
+    assert(!stagesToo("git commit -m x", "git commit -m x"));
+    assert(!stagesToo("git commit -m all", "git commit -m all"));
+    assert(!stagesToo("git commit -C HEAD", "git commit -C HEAD"));
 }
 
 // Whether the commits a push would carry add a line that names a person:

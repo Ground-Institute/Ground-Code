@@ -270,7 +270,15 @@ struct Origin
             if (parts.context.surface.length == 0)
                 parts.context.surface = name;
         }
-        return own(parts, null);
+        // 「[Opus 5.5] What it makes is in the shape of error.proto.」
+        auto made = own(parts, null);
+        if (!made.made)
+            return made;
+        auto shaped = .defined(made);
+        if (!shaped.made)
+            return made;
+        made.release();
+        return shaped;
     }
 
     /// 「[Fable 5.2] What the layer this one asked answered with, when it failed. The」
@@ -344,6 +352,31 @@ SacredError pass(ref const SacredError e, const(char)[] hop, string file = __FIL
         return hopped(e.p, where[0 .. len], hop);
     }
     return own(e.p, hop, true);
+}
+
+/// 「[Opus 5.5] The code of an Error a person gets past by reloading the page.」
+enum reload = Code("laye", "RELOAD_REQUIRED");
+
+/// 「[Opus 5.5] The Error in the shape of error.proto, owning its own text; `e` is as it was. What the」
+/// 「[Opus 5.5] shape has no field for stands in before.」
+SacredError defined(ref const SacredError e)
+{
+    if (!e.made)
+        return SacredError.init;
+    if (e.p.given !is null)
+        return reread(e.p.given);
+    auto count = Writer(null);
+    count.proto(e.p);
+    if (count.broken)
+        return SacredError.init;
+    auto text = cast(char*) malloc(count.n + 1);
+    if (text is null)
+        return SacredError.init;
+    scope (exit)
+        free(text);
+    auto w = Writer(text[0 .. count.n]);
+    w.proto(e.p);
+    return reread(text[0 .. count.n]);
 }
 
 /// 「[Fable 5.2] The Error as it came, placed at the cursor, when it carries no cursor」
@@ -537,7 +570,10 @@ SacredError own(ref const Parts from, const(char)[] hop, bool append = false)
     immutable heads = !told && (from.why.length || from.source.length || from.location.length) ? 1 : 0;
     immutable stderrs = !told && from.rawStderr.length ? 1 : 0;
     immutable chains = told ? from.chain.length : heads;
-    immutable befores = told ? from.before.length : lines + stderrs;
+    immutable stacks = !told && from.jsStack.length ? 1 : 0;
+    immutable undated = !told && from.at.length && !aTime(from.at) ? 1 : 0;
+    immutable reloads = !told && from.requiresReload && from.code.reason.length ? 1 : 0;
+    immutable befores = told ? from.before.length : lines + stderrs + stacks + undated + reloads;
     immutable passes = told ? from.passed.length : 0;
     immutable traced = told ? befores + passes : lines;
     size_t bytesOf(const(Link)[] links)
@@ -635,8 +671,15 @@ SacredError own(ref const Parts from, const(char)[] hop, bool append = false)
     }
     if (heads)
         e.p.chain[0] = Link(e.p.source, e.p.location, e.p.why);
+    size_t next = lines;
     if (stderrs)
-        e.p.before[lines] = Link("stderr", null, e.p.rawStderr);
+        e.p.before[next++] = Link("stderr", null, e.p.rawStderr);
+    if (stacks)
+        e.p.before[next++] = Link("js_stack", null, e.p.jsStack);
+    if (undated)
+        e.p.before[next++] = Link("at", null, e.p.at);
+    if (reloads)
+        e.p.before[next++] = Link("requires_reload", null, "true");
     scope (exit)
         foreach (i, line; e.p.trace)
             e.p.before[i] = Link(null, null, line);
@@ -786,6 +829,76 @@ struct Writer
         if (p.requiresReload)
             text(`,"requires_reload":true`);
         put('}');
+    }
+
+    /// 「[Opus 5.5] The Error in the shape of error.proto.」
+    void proto(ref const Parts p)
+    {
+        static immutable labels = ["SEVERITY_INFO", "SEVERITY_WARN", "SEVERITY_ERROR", "SEVERITY_PANIC"];
+        text(`{"id":`);
+        str(p.id);
+        field("severity", labels[p.severity]);
+        if (aTime(p.at))
+            field("at", p.at);
+        const(Code) code = p.code.reason.length || !p.requiresReload ? p.code : reload;
+        if (code.reason.length)
+        {
+            text(`,"code":{"domain":`);
+            str(code.domain);
+            text(`,"reason":`);
+            str(code.reason);
+            put('}');
+        }
+        field("title", p.title);
+        field("surface", p.context.surface);
+        links("chain", p.chain);
+        links("before", p.before);
+        field("region", p.context.region);
+        if (p.context.placed)
+        {
+            text(`,"anchor":{"x":`);
+            number(p.context.anchor.x);
+            text(`,"y":`);
+            number(p.context.anchor.y);
+            put('}');
+        }
+        field("path", p.path, p.path !is null);
+        field("raw", p.raw);
+        field("call", p.ffiCall);
+        put('}');
+    }
+
+    void links(const(char)[] name, const(Link)[] of)
+    {
+        if (of.length == 0)
+            return;
+        put(',');
+        str(name);
+        text(":[");
+        foreach (i, ref link; of)
+        {
+            if (i)
+                put(',');
+            put('{');
+            bool any;
+            void member(const(char)[] called, const(char)[] value)
+            {
+                if (value.length == 0)
+                    return;
+                if (any)
+                    put(',');
+                any = true;
+                str(called);
+                put(':');
+                str(value);
+            }
+
+            member("source", link.source);
+            member("location", link.location);
+            member("message", link.message);
+            put('}');
+        }
+        put(']');
     }
 
     /// 「[Fable 5.2] What was given to a make that was not an Error, so it is kept.」
@@ -1404,6 +1517,11 @@ struct Reader
         if (!severe)
             return fail("it has no severity");
         p.given = t;
+        p.requiresReload = same(p.code.domain, reload.domain) && same(p.code.reason, reload.reason);
+        // 「[Opus 5.5] One with a code of its own says it in before.」
+        foreach (ref link; p.before)
+            if (same(link.source, "requires_reload") && same(link.message, "true") && link.location.length == 0)
+                p.requiresReload = true;
         return true;
     }
 

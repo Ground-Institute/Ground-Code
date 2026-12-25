@@ -544,7 +544,9 @@ class HTTP(unittest.TestCase):
             0,
         )
         try:
-            until = time.monotonic() + 1
+            # 「[Opus 5.5] Ten seconds: on q, swapping under load, one second ran out 2 ms short and
+            # 「[Opus 5.5] failed an agent's ground build (2026-12-11 18:16). A hang still fails.」」
+            until = time.monotonic() + 10
             while len(events) < 2:
                 self.assertLess(time.monotonic(), until)
                 self.assertEqual(

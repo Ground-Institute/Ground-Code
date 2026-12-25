@@ -1,0 +1,36 @@
+{
+  "jobs": {
+    "libpbt": {
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "uses": "actions/checkout@v6"
+        },
+        {
+          "uses": "cachix/install-nix-action@v30"
+        },
+        {
+          "run": "nix shell --inputs-from . nixpkgs#ldc -c make -C libpbt test"
+        }
+      ]
+    }
+  },
+  "name": "libpbt",
+  "on": {
+    "pull_request": {
+      "paths": [
+        "libpbt/**",
+        "ci/libpbt.nix",
+        ".github/workflows/libpbt.yml"
+      ]
+    },
+    "push": {
+      "branches": [
+        "main"
+      ],
+      "paths": [
+        "libpbt/**"
+      ]
+    }
+  }
+}

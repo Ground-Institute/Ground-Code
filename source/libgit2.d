@@ -385,6 +385,8 @@ enum GIT_EUNBORNBRANCH = -9;
 enum GIT_DELTA_DELETED = 2;
 enum GIT_DIFF_INCLUDE_TYPECHANGE = 1u << 6;
 enum GIT_DIFF_INCLUDE_UNTRACKED = 1u << 3;
+enum GIT_DIFF_RECURSE_UNTRACKED_DIRS = 1u << 4;
+enum GIT_DIFF_SHOW_UNTRACKED_CONTENT = 1u << 25;
 enum GIT_DIFF_OPTIONS_VERSION = 1;
 
 private __gshared bool inited;
@@ -1067,19 +1069,48 @@ struct Repo {
         if (findRenames(diff) < 0) { say("renames would not be found"); return null; }
         overflowed = false;
         size_t n;
+        if (!patchesOf(diff, into, n)) return null;
+        return into[0 .. n];
+    }
+
+    // 「[Opus 5.5] What `git add` and `git commit` in one command commit: the index against HEAD, and」
+    // 「[Opus 5.5] the working tree against the index, an untracked file whole. Null when it could not」
+    // 「[Opus 5.5] be read whole, with the reason said.」
+    const(char)[] stagingPatch(char[] into) return {
+        auto staged = stagedPatch(into);
+        if (staged is null || overflowed) return staged;
+        size_t n = staged.length;
+
+        git_index* index;
+        if (git_repository_index(&index, repo) < 0) { say("the index would not read"); return null; }
+        scope (exit) git_index_free(index);
+
+        git_diff_options opts;
+        if (!diffOptions(opts)) return null;
+        opts.context_lines = 0;
+        opts.flags |= GIT_DIFF_INCLUDE_UNTRACKED | GIT_DIFF_RECURSE_UNTRACKED_DIRS | GIT_DIFF_SHOW_UNTRACKED_CONTENT;
+        git_diff* working;
+        if (git_diff_index_to_workdir(&working, repo, index, &opts) < 0) { say("the working tree would not diff"); return null; }
+        scope (exit) git_diff_free(working);
+        if (!patchesOf(working, into, n)) return null;
+        return into[0 .. n];
+    }
+
+    // 「[Opus 5.5] Each patch of a diff, appended at `n`. Full is `overflowed`, not a failure.」
+    private bool patchesOf(git_diff* diff, char[] into, ref size_t n) {
         foreach (i; 0 .. git_diff_num_deltas(diff)) {
             git_patch* p;
-            if (git_patch_from_diff(&p, diff, i) < 0) { say("the patch would not print"); return null; }
+            if (git_patch_from_diff(&p, diff, i) < 0) { say("the patch would not print"); return false; }
             scope (exit) git_patch_free(p);
             git_buf buf;
             scope (exit) git_buf_dispose(&buf);
-            if (git_patch_to_buf(&buf, p) < 0) { say("the patch would not print"); return null; }
+            if (git_patch_to_buf(&buf, p) < 0) { say("the patch would not print"); return false; }
             foreach (k; 0 .. buf.size) {
-                if (n == into.length) { overflowed = true; return into[0 .. n]; }
+                if (n == into.length) { overflowed = true; return true; }
                 into[n++] = buf.ptr[k];
             }
         }
-        return into[0 .. n];
+        return true;
     }
 
     // The names a diff lists, one a line, appended at `n`, the renames already

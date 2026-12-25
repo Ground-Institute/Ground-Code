@@ -120,6 +120,14 @@ extern (C) int main(int argc, const(char)** argv) {
             }
             return handleKeep();
         }
+        if (cmd == "behind") {
+            import behind : handleBehind;
+            return handleBehind();
+        }
+        if (cmd == "handed") {
+            import handed : handleHanded;
+            return handleHanded(argc >= 3 ? argv[2][0 .. argLen(argv[2])] : "");
+        }
         if (cmd == "decay") {
             import decay : decayDb;
             import db : openDb, sqlite3_close;

@@ -104,6 +104,10 @@ enum Landed {
     same,    // the comet here is the one the node keeps
     landed,  // the node's comet is now the one here
     failed,  // why() says
+    // "Error is the wrong category here"
+    // 「[Opus 5.5] The node did not serve the ask (http.d unserved): nothing answered, a 5xx or a 429. The」
+    // 「[Opus 5.5] node's to say, and no failure of the landing; why() says what came back.」
+    unserved,
 }
 
 struct Landing {
@@ -146,17 +150,8 @@ Landing land(const(char)[] node, const(char)[] home, const(char)[] origin) {
         return r;
     }
     if (asked.status != 200) {
-        r.what = Landed.failed;
-        r.said.put("the node did not answer the digest of the comet of ");
-        r.said.put(origin);
-        if (asked.status > 0) {
-            r.said.put(": HTTP ");
-            r.said.putUint(cast(ulong) asked.status);
-        }
-        if (asked.whyLen > 0) {
-            r.said.put(": ");
-            r.said.put(asked.why());
-        }
+        notAnswered(r, origin, asked.status, answer[0 .. asked.len], asked.overran,
+                    asked.whyLen > 0 ? asked.why() : null);
         return r;
     }
     auto want = digestOf(answer[0 .. asked.len]);
@@ -329,6 +324,36 @@ void notKept(ref Landing r, const(char)[] origin, bool heldHere, const(char)[] a
         return;
     }
     r.said.put(answer);
+}
+
+// "and sentry has been bitching about comet as well"
+// 「[Opus 5.5] A digest the node did not give is said with what the node answered: the status alone」
+// 「[Opus 5.5] never said why. A transfer that broke is said as that, not as what came of it.」
+void notAnswered(ref Landing r, const(char)[] origin, int status, const(char)[] answer, bool overran,
+                 const(char)[] broke) {
+    import http : unserved;
+    r.what = unserved(status) ? Landed.unserved : Landed.failed;
+    r.said.put("the node did not answer the digest of the comet of ");
+    r.said.put(origin);
+    if (status > 0) {
+        r.said.put(": HTTP ");
+        r.said.putUint(cast(ulong) status);
+    }
+    if (broke.length > 0) {
+        r.said.put(": ");
+        r.said.put(broke);
+        return;
+    }
+    if (overran) {
+        r.said.put(": the node's answer was larger than the ");
+        r.said.putUint(ANSWER_BYTES);
+        r.said.put(" bytes ground reads of it");
+        return;
+    }
+    if (answer.length > 0) {
+        r.said.put(": ");
+        r.said.put(answer);
+    }
 }
 
 /// The 64 hex characters of the digest key in the node's answer, or empty when it names none.

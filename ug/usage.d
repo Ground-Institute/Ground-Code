@@ -79,6 +79,16 @@ SessionModel modelIn(const(char)[] input) {
     return m;
 }
 
+// "knowing how much i spend on rituals compared to the rest of the spend is interesting to me"
+// 「[Fable 5.2] What the session has cost so far, as the status line is handed it:」
+// 「[Fable 5.2] cost.total_cost_usd, in billionths. -1 when the payload carries none.」
+long costIn(const(char)[] input) {
+    import spend : nanoOf;
+    auto cost = objectOf(input, "cost");
+    if (cost.length == 0) return -1;
+    return nanoOf(numberOf(cost, "total_cost_usd"));
+}
+
 // Read inside rate_limits only. context_window carries a used_percentage of its
 // own, and a search over the whole input takes whichever comes first.
 Windows rateLimits(const(char)[] input) {
@@ -260,6 +270,29 @@ void recordUsage(const(char)[] home, const(char)[] input, long now) {
                 sqlite3_bind_text(ins, 3, m.effort.ptr, cast(int) m.effort.length, cast(void*) -1);
                 sqlite3_bind_int64(ins, 4, now);
                 changed = sqlite3_step(ins) == SQLITE_DONE && sqlite3_changes(db) == 1;
+                sqlite3_finalize(ins);
+            }
+        }
+    }
+
+    // 「[Fable 5.2] What the session spent since the frame before, into this hour, and what」
+    // 「[Fable 5.2] it has cost so far. Ground's statements, so ground reads what ug wrote.」
+    {
+        import spend : SPENT_SQL, SEEN_SQL;
+        auto nano = costIn(input);
+        if (nano >= 0 && session.length > 0) {
+            static immutable string[2] statements = [SPENT_SQL, SEEN_SQL];
+            foreach (i, text; statements) {
+                sqlite3_stmt* ins;
+                if (sqlite3_prepare_v2(db, text.ptr, cast(int) text.length, &ins, null) != SQLITE_OK) {
+                    fputs("ug: usage: cannot prepare the spend row\n", stderr);
+                    break;
+                }
+                sqlite3_bind_text(ins, 1, session.ptr, cast(int) session.length, cast(void*) -1);
+                sqlite3_bind_int64(ins, 2, nano);
+                if (i == 0) sqlite3_bind_int64(ins, 3, now - now % 3600);
+                else sqlite3_bind_int64(ins, 4, now);
+                sqlite3_step(ins);
                 sqlite3_finalize(ins);
             }
         }
