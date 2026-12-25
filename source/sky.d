@@ -591,11 +591,10 @@ int handleSky(int argc, const(char)** argv) {
     if (node.why().length > 0) toSentry("sky.node", cast(string) node.why(), -1, sessionId, "");
     // "and q gies the sand"
     // The sand is pulled from the node signed in to.
-    long streamBackoffUntil = 0;
     long streamed = 0;
     long cometBackoffUntil = 0;
-    import stream : Pace;
-    Pace pace;
+    import stream : Turn;
+    Turn turn;
 
     // "if Fable usage is 85%+ its effort needs to be set to lowest automatically"
     long effortLookedAt = 0;
@@ -802,16 +801,11 @@ int handleSky(int argc, const(char)** argv) {
             // node did not take waits, longer each time, up to 5m.
             // Held while stream.hold stands beside the store (stream.d).
             import stream : streamHeld;
-            if (node.url.length > 0 && now >= streamBackoffUntil && !streamHeld()) {
-                import stream : streamPass, paceLanded, paceFailed, saidToSentry;
-                auto pass = streamPass(db, node.url, myPid, now, pace.take, streamed);
-                if (pass.ok) {
-                    if (pass.sent) paceLanded(pace, pass.grow);
-                } else {
-                    paceFailed(pace);
-                    streamBackoffUntil = now + pace.wait;
-                    if (saidToSentry(pass)) streamFailed(sessionId, pass, pace.wait);
-                }
+            if (node.url.length > 0 && !streamHeld()) {
+                import stream : streamTurn, saidToSentry;
+                Pass pass;
+                if (streamTurn(db, node.url, myPid, now, turn, streamed, pass) && !pass.ok && saidToSentry(pass))
+                    streamFailed(sessionId, pass, turn.pace.wait);
             }
             // "claude sessions should no longer be allowed to edit their own governance"
             // A refused write to governance, kept by the hook, opened as a pull
