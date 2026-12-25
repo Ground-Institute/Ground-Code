@@ -78,8 +78,8 @@ const(char)[] holderName(int pid, char[] dest) {
     return dest[0 .. n];
 }
 
-// The first arguments the process was started with, as many as out_ holds, read
-// from the kernel; empty when it will not say.
+// 「[Opus 5.6] The first arguments the process was started with, as many as out_ holds, read」
+// 「[Opus 5.6] from the kernel; empty when it will not say.」
 const(char)[][] argsOf(int pid, char[] buf, const(char)[][] out_) {
     size_t len;
     version (OSX) {
