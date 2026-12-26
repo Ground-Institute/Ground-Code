@@ -1,6 +1,6 @@
 module sky;
 
-// BOOK_GLOSSARY **Sky**: One courier per session, spawned by the hooks: every five seconds it hands its session what is addressed to it, ships and streams what is pending, and computes nothing about any of it.
+// 「[Opus 5.6] BOOK_GLOSSARY **Sky**: One courier per session, spawned by the hooks: every five seconds it hands its session what is addressed to it, ships and streams what is pending, and computes nothing about any of it.」
 //
 // ground_sky <cwd>
 // "sky whispers" / "sky doesnt compute"
@@ -52,7 +52,7 @@ extern (C) {
     int pclose(FILE* stream);
 }
 
-// What the record calls this process, and the files it holds and claims a
+// 「[Opus 5.6] What the record calls this process, and the files it holds and claims a」
 // session by. Rows written before the rename say watch.
 enum KIND = "sky";
 enum SESSION_FILE = "sky-session-";
@@ -195,14 +195,14 @@ int parsePid(const(char)[] text) {
 // own Stop, which will not happen again.
 bool orphaned(int ppid) { return ppid <= 1; }
 
-// What the record calls the folder a sky stands in: its last name.
+// 「[Opus 5.6] What the record calls the folder a sky stands in: its last name.」
 private const(char)[] treeKey(const(char)[] cwd) {
     size_t start;
     foreach (i, c; cwd) if (c == '/') start = i + 1;
     return cwd[start .. $];
 }
 
-// Whether the pid in the session's file still carries it. kill(pid, 0) answers 0
+// 「[Opus 5.6] Whether the pid in the session's file still carries it. kill(pid, 0) answers 0」
 // for a process a Stop has just signalled and that has not yet gone, and the
 // replacement that Stop spawned was refusing itself on that answer.
 bool skyHeld(bool alive, bool endedInRecord) {
@@ -885,8 +885,8 @@ int handleSky(int argc, const(char)** argv) {
         }
 
         // Installed over: the next hook starts a sky on the new binary.
-        // Without its session, or with a newer sky carrying it, the loop
-        // would run until the machine reboots.
+        // 「[Opus 5.6] Without its session, or with a newer sky carrying it, the loop」
+        // 「[Opus 5.6] would run until the machine reboots.」
         auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()),
                                 newerCarries(sessionId, myPid), once);
         if (leaving.length > 0) {
