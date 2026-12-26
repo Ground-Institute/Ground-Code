@@ -1279,7 +1279,7 @@ const(string)[] fixtureMail() {
     return null;
 }
 
-// A patch's line that adds, and not the one that names the file.
+// 「[Opus 5.6] A patch's line that adds, and not the one that names the file.」
 private bool isAdded(const(char)[] line) {
     if (line.length == 0 || line[0] != '+') return false;
     return line.length < 3 || line[0 .. 3] != "+++";
