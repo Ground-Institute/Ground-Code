@@ -1,14 +1,15 @@
 module sky;
 
-// BOOK_GLOSSARY **Sky**: One courier per tree, spawned by the hooks: every five seconds it hands its session what is addressed to it, ships and streams what is pending, and computes nothing about any of it.
+// BOOK_GLOSSARY **Sky**: One courier per session, spawned by the hooks: every five seconds it hands its session what is addressed to it, ships and streams what is pending, and computes nothing about any of it.
 //
 // ground_sky <cwd>
 // "sky whispers" / "sky doesnt compute"
 //
-// One courier per tree. Hooks spawn one at every PostToolUse, Stop and
-// SessionStart, with asyncRewake and a day's timeout; the one holding the
-// tree's pid file stays and the rest leave. A Stop's courier replaces its own
-// session's; nobody replaces another session's.
+// "one sky per session, newest wins"
+// 「[Opus 5.6] Hooks spawn one at every PostToolUse, Stop and SessionStart, with asyncRewake and」
+// 「[Opus 5.6] a day's timeout. The session's pid file names the one that carries it and the folder」
+// 「[Opus 5.6] it stands in. Spawned in that folder, the next leaves; spawned in another, it takes」
+// 「[Opus 5.6] the session, and the one before it leaves after its pass. A Stop's replaces it at once.」
 //
 // Every five seconds it reads what is addressed to its session, or to the
 // project its tree is in, and hands it in by writing it to stderr and exiting
@@ -51,10 +52,10 @@ extern (C) {
     int pclose(FILE* stream);
 }
 
-// What the record calls this process, and the files it holds a tree and a
+// What the record calls this process, and the files it holds and claims a
 // session by. Rows written before the rename say watch.
 enum KIND = "sky";
-enum TREE_FILE = "sky-tree-";
+enum SESSION_FILE = "sky-session-";
 enum CLAIM_FILE = "sky-claim-";
 
 // The receipt is what makes delivery once rather than forever: without it the
@@ -194,43 +195,26 @@ int parsePid(const(char)[] text) {
 // own Stop, which will not happen again.
 bool orphaned(int ppid) { return ppid <= 1; }
 
-// One watcher per tree. A replacement is by session id, and a watcher on a
-// ritual tree takes its id from `claimSession` when stdin carries none, so
-// the replacement misses any that claimed something else.
+// What the record calls the folder a sky stands in: its last name.
 private const(char)[] treeKey(const(char)[] cwd) {
     size_t start;
     foreach (i, c; cwd) if (c == '/') start = i + 1;
     return cwd[start .. $];
 }
 
-// Whether the pid in the tree file still holds the tree. kill(pid, 0) answers 0
+// Whether the pid in the session's file still carries it. kill(pid, 0) answers 0
 // for a process a Stop has just signalled and that has not yet gone, and the
 // replacement that Stop spawned was refusing itself on that answer.
-bool treeHeld(bool alive, bool endedInRecord) {
+bool skyHeld(bool alive, bool endedInRecord) {
     return alive && !endedInRecord;
 }
 
-// Whether a watcher takes the tree from the one holding it. Only a Stop's
-// watcher replaces, and only its own session's watcher: `ground stop` and
-// `ground sky` are two hooks run together, with no order between them, so
-// the replacing is done by the one process that is the replacement.
-bool takesOver(bool stopEvent, bool holderIsMine) {
-    return stopEvent && holderIsMine;
-}
-
-// Whether a refusal is worth a word. A PostToolUse or SessionStart spawn that
-// finds a live holder is the normal case: the tree is walked and nothing is
-// wrong, so it leaves without opening the store. A Stop's spawn is refused
-// only by another session's holder, and then the session that just stopped
-// has no watcher of its own, which is a fact for the record.
-// "A PostToolUse or SessionStart spawn that finds a live holder is the normal case" "agreed"
-bool refusalSaid(bool stopEvent) {
-    return stopEvent;
-}
-
-unittest {
-    assert(!refusalSaid(false), "refused at PostToolUse: the tree is walked, nothing to say");
-    assert(refusalSaid(true), "refused at Stop: this session has no watcher, said");
+// 「[Opus 5.6] Whether a sky leaves the session to the one that carries it: it does when that one」
+// 「[Opus 5.6] stands in the same folder, and a Stop's never does. `ground stop` and `ground sky`」
+// 「[Opus 5.6] are two hooks run together, with no order between them, so the replacing is done by」
+// 「[Opus 5.6] the one process that is the replacement.」
+bool givesWay(bool stopEvent, bool sameFolder) {
+    return sameFolder && !stopEvent;
 }
 
 // Whether the holder is gone with its row still open: it could not write its
@@ -248,61 +232,102 @@ private bool pidAlive(long pid) {
     return pid > 0 && kill(cast(int) pid, 0) == 0;
 }
 
-// 0 when this process now watches that tree. Otherwise the pid of the live
-// watcher that already does, so the refusal can name it. A Stop's watcher
-// replaces its own session's holder on the way: the kill and the record of
-// it are written here, by the process that takes the tree.
-int claimTree(const(char)[] cwd, int myPid, const(char)[] sessionId, bool stopEvent) {
-    __gshared char[512] pathBuf = 0;
-    auto pLen = buildGroundPath(pathBuf, TREE_FILE, treeKey(cwd), ".pid");
-    if (pLen == 0) return 0;
+// 「[Opus 5.6] The session's file: the pid that carries it, then the folder it stands in, whole.」
+private struct Carrier {
+    int pid;
+    char[4096] folderBuf = 0;
+    size_t folderLen;
+    const(char)[] folder() const return { return folderBuf[0 .. folderLen]; }
+}
 
-    auto rf = fopen(&pathBuf[0], "r");
-    if (rf !is null) {
-        char[16] pidBuf = 0;
-        auto n = fread(&pidBuf[0], 1, 15, rf);
-        fclose(rf);
-        auto held = parsePid(pidBuf[0 .. n]);
-        if (held > 0 && held != myPid) {
-            import lifecycle : pidEnded, whoOfPid, processKilled;
-            import core.stdc.time : time;
-            // Signal 0 tests for existence without delivering anything.
-            bool alive = kill(held, 0) == 0;
-            bool ended = false;
-            bool mine = false;
-            auto db = openDb();
-            if (db !is null) {
-                ended = pidEnded(db, held);
-                char[128] who;
-                mine = sessionId.length > 0 && whoOfPid(db, held, who) == sessionId;
+private bool readCarrier(const(char)[] sessionId, ref Carrier into) {
+    into.pid = 0;
+    into.folderLen = 0;
+    __gshared char[512] pathBuf = 0;
+    if (buildGroundPath(pathBuf, SESSION_FILE, sessionId, ".pid") == 0) return false;
+    auto f = fopen(&pathBuf[0], "r");
+    if (f is null) return false;
+    __gshared char[4096 + 16] text = 0;
+    auto n = fread(&text[0], 1, text.length, f);
+    fclose(f);
+    into.pid = parsePid(text[0 .. n]);
+    size_t i = 0;
+    while (i < n && text[i] != '\n') i++;
+    i++;
+    while (i < n && text[i] != '\n' && into.folderLen < into.folderBuf.length)
+        into.folderBuf[into.folderLen++] = text[i++];
+    return into.pid > 0;
+}
+
+// 「[Opus 5.6] The pid that carries a session, 0 when none does.」
+int skyOf(const(char)[] sessionId) {
+    __gshared Carrier c;
+    return readCarrier(sessionId, c) ? c.pid : 0;
+}
+
+// 「[Opus 5.6] 0 when this process now carries the session. Otherwise the pid of the live sky that」
+// 「[Opus 5.6] already does, in this same folder. A Stop's replaces it on the way: the kill and the」
+// 「[Opus 5.6] record of it are written here. One left in another folder is not killed: it may be」
+// 「[Opus 5.6] between a receipt and the handing over, so it leaves by itself (newerCarries).」
+int claimSky(const(char)[] sessionId, const(char)[] cwd, int myPid, bool stopEvent) {
+    __gshared Carrier held;
+    if (readCarrier(sessionId, held) && held.pid != myPid) {
+        import lifecycle : pidEnded, whoOfPid, processKilled;
+        import core.stdc.time : time;
+        bool alive = pidAlive(held.pid);
+        bool ended = false;
+        bool mine = false;
+        bool stranger = false;
+        auto db = openDb();
+        if (db !is null) {
+            ended = pidEnded(db, held.pid);
+            char[128] whoBuf;
+            auto who = whoOfPid(db, held.pid, whoBuf);
+            mine = who == sessionId;
+            stranger = who.length > 0 && !mine;
+        }
+        auto stands = skyHeld(alive, ended) && !stranger;
+        if (stands && givesWay(stopEvent, held.folder() == cwd)) {
+            if (db !is null) sqlite3_close(db);
+            return held.pid;
+        }
+        auto replaces = stands && mine && stopEvent;
+        if (replaces) kill(held.pid, 15); // SIGTERM
+        if (db !is null) {
+            __gshared ZBuf why;
+            why.reset();
+            if (replaces) why.put("replaced at a stop by pid ");
+            else if (diedUnsaid(alive, ended)) why.put("gone without a word, found so by pid ");
+            if (why.slice().length > 0) {
+                why.putUint(cast(ulong) myPid);
+                processKilled(db, held.pid, why.slice(), cast(long) time(null));
             }
-            if (treeHeld(alive, ended) && !takesOver(stopEvent, mine)) {
-                if (db !is null) sqlite3_close(db);
-                return held;
-            }
-            if (treeHeld(alive, ended)) kill(held, 15); // SIGTERM
-            if (db !is null) {
-                __gshared ZBuf why;
-                why.reset();
-                if (treeHeld(alive, ended)) {
-                    why.put("replaced at a stop by pid ");
-                    why.putUint(cast(ulong) myPid);
-                    processKilled(db, held, why.slice(), cast(long) time(null));
-                } else if (diedUnsaid(alive, ended)) {
-                    why.put("gone without a word, found so by pid ");
-                    why.putUint(cast(ulong) myPid);
-                    processKilled(db, held, why.slice(), cast(long) time(null));
-                }
-                sqlite3_close(db);
-            }
+            sqlite3_close(db);
         }
     }
 
+    __gshared char[512] pathBuf = 0;
+    // 「[Opus 5.6] The store's folder is made where the store is opened, and in a new home nothing」
+    // 「[Opus 5.6] had opened it yet: the first sky's claim was lost, and nothing said so.」
+    import db : storeDir;
+    cast(void) storeDir();
+    if (buildGroundPath(pathBuf, SESSION_FILE, sessionId, ".pid") == 0) return 0;
     auto wf = fopen(&pathBuf[0], "w");
-    if (wf is null) return 0;
-    fprintf(wf, "%d\n", myPid);
+    if (wf is null) {
+        toSentry("sky.session", "the session's file could not be written, so the next sky will not know of this one",
+                 1, sessionId, "");
+        return 0;
+    }
+    fprintf(wf, "%d\n%.*s\n", myPid, cast(int) cwd.length, cwd.ptr);
     fclose(wf);
     return 0;
+}
+
+// "newest wins"
+// 「[Opus 5.6] Whether another live sky took the session since.」
+private bool newerCarries(const(char)[] sessionId, int myPid) {
+    auto pid = skyOf(sessionId);
+    return pid != 0 && pid != myPid && pidAlive(pid);
 }
 
 // "SessionStart:startup hook failed"
@@ -322,9 +347,11 @@ void armReplaced() {
     sigaction(SIGTERM, &act, null);
 }
 
-void releaseTree(const(char)[] cwd) {
+// 「[Opus 5.6] Only its own place: one that leaves after a newer took the session leaves that be.」
+void releaseSky(const(char)[] sessionId, int myPid) {
+    if (skyOf(sessionId) != myPid) return;
     __gshared char[512] pathBuf = 0;
-    if (buildGroundPath(pathBuf, TREE_FILE, treeKey(cwd), ".pid") == 0) return;
+    if (buildGroundPath(pathBuf, SESSION_FILE, sessionId, ".pid") == 0) return;
     remove(&pathBuf[0]);
 }
 
@@ -443,58 +470,18 @@ int handleSky(int argc, const(char)** argv) {
     // first one's session. Stdin carries session_id if it is piped at all,
     // and the event, which says whether this watcher is a replacement.
     const(char)[] sessionId = null;
-    const(char)[] event = "";
-    size_t stdinBytes = 0;
     bool stopEvent = false;
     {
         import hookrun : readStdin;
         import parse : extractJsonString;
         auto input = readStdin();
         if (input !is null) {
-            stdinBytes = input.length;
             __gshared char[128] sidBuf = 0;
             sessionId = extractJsonString(input, `"session_id"`, &sidBuf[0], sidBuf.length);
             __gshared char[32] evBuf = 0;
             auto ev = extractJsonString(input, `"hook_event_name"`, &evBuf[0], evBuf.length);
-            if (ev !is null) event = ev;
             stopEvent = ev == "Stop";
         }
-    }
-
-    // A second watcher on a tree is a second walker. Refused, it says so: the
-    // session it was spawned for is then watched by the one holding the tree,
-    // or by nobody, and the record is how that is told apart later.
-    auto holder = claimTree(cwd, myPid, sessionId, stopEvent);
-    // "A SESSION THATS SENDING TO ANOTHER SESSION BY NAME IS TOLD ABOUT THE MESSAGE BEING RECEIVED OR NOT"
-    // The tree's courier hands its own session what is addressed to it, and
-    // no other: a second session in the tree was handed nothing, ever (Vision,
-    // 2026-11-19: the tree held by another session's courier since 13:23, and
-    // what was said to Vision by name never reached it). Refused the tree, a
-    // courier still carries its own session's messages, and nothing else.
-    if (holder != 0 && handsAlone(sessionId.length > 0))
-        return handSession(cwd, sessionId, tree, myPid, myPpid, stopEvent, holder);
-    if (holder != 0) {
-        if (!refusalSaid(stopEvent)) return 0;
-        auto rdb = openDb();
-        if (rdb !is null) {
-            auto now = cast(long) time(null);
-            auto id = processStarted(rdb, KIND, myPid, myPpid, sessionId, tree, now);
-            __gshared ZBuf why;
-            why.reset();
-            why.put("refused: the tree is watched by pid ");
-            why.putUint(cast(ulong) holder);
-            // What this one was spawned with, since a refusal with no session
-            // is the record's only way to say what stdin carried.
-            why.put("; spawned at ");
-            why.put(event.length > 0 ? event : "no event");
-            why.put(" with ");
-            why.putUint(cast(ulong) stdinBytes);
-            why.put(" bytes on stdin");
-            processEnded(rdb, id, why.slice(), 0, now);
-            lifecycleNote(rdb, sessionId, "warn", why.slice(), tree, myPid, 0, 0, now);
-            sqlite3_close(rdb);
-        }
-        return 0;
     }
 
     if (sessionId is null) sessionId = claimSession(cwd);
@@ -514,6 +501,12 @@ int handleSky(int argc, const(char)** argv) {
         }
         return 1;
     }
+
+    // "A SESSION THATS SENDING TO ANOTHER SESSION BY NAME IS TOLD ABOUT THE MESSAGE BEING RECEIVED OR NOT"
+    // 「[Opus 5.6] Held by folder, a second session in one was handed nothing (Vision, 2026-11-19),」
+    // 「[Opus 5.6] and a session that moved on left a sky behind in each. Held by session, every」
+    // 「[Opus 5.6] session has one, and it does all of the work.」
+    if (claimSky(sessionId, cwd, myPid, stopEvent) != 0) return 0;
 
     // The record this watcher keeps of itself, from here to its ending.
     long record = 0;
@@ -632,6 +625,7 @@ int handleSky(int argc, const(char)** argv) {
     size_t batchLen = 0;
 
     int nextSleep = PASS_SEC;
+    immutable once = runsOnce(myPpid);
     long storeSaidAt = 0;
     long memoryCarriedAt = 0;
 
@@ -764,7 +758,7 @@ int handleSky(int argc, const(char)** argv) {
                 ending(db, record, sessionId, tree, myPid, "delivered and exited 2",
                        delivered, polls, startedAt, "info", streamed);
                 sqlite3_close(db);
-                releaseTree(cwd);
+                releaseSky(sessionId, myPid);
                 fwrite(&batchBuf[0], 1, batchLen, stderr);
                 fputs("\n", stderr);
                 return 2;
@@ -777,7 +771,7 @@ int handleSky(int argc, const(char)** argv) {
                 ending(db, record, sessionId, tree, myPid, "stuck: a receipt would not land",
                        0, polls, startedAt, "warn", streamed);
                 sqlite3_close(db);
-                releaseTree(cwd);
+                releaseSky(sessionId, myPid);
                 return 1;
             }
 
@@ -891,11 +885,10 @@ int handleSky(int argc, const(char)** argv) {
         }
 
         // Installed over: the next hook starts a sky on the new binary.
-        // The session that spawned this watcher is gone, and only that
-        // session's Stop ever replaces it. Without this the loop runs until
-        // the machine reboots.
+        // Without its session, or with a newer sky carrying it, the loop
+        // would run until the machine reboots.
         auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()),
-                                leftBehind(cwd, sessionId, record));
+                                newerCarries(sessionId, myPid), once);
         if (leaving.length > 0) {
             auto rdb = openDb();
             if (rdb !is null) {
@@ -903,7 +896,7 @@ int handleSky(int argc, const(char)** argv) {
                        0, polls, startedAt, "info", streamed);
                 sqlite3_close(rdb);
             }
-            releaseTree(cwd);
+            releaseSky(sessionId, myPid);
             return 0;
         }
 
@@ -931,208 +924,87 @@ bool replacedSince(const(char)[] path, ulong started) {
 }
 
 // "isnt there a way for sky to know it's stale ? in terms of release."
-// 「[Fable 5.2] Why a courier with nothing to hand over leaves: it was installed over, or its」
-// 「[Fable 5.2] session is gone. Empty is a courier that stays. Both loops ask it: the tree's」
-// 「[Fable 5.2] courier always did, and a session's own courier never did, so one started on」
-// 「[Fable 5.2] l on 2026-11-26 ran that hour's engine for 9938 passes, the sand no longer its.」
-const(char)[] whyLeave(bool replaced, bool orphan, bool behind) {
+// 「[Opus 5.6] Why a sky with nothing to hand over leaves: it was installed over, its session is」
+// 「[Opus 5.6] gone, or a newer one carries it. Empty is a sky that stays.」
+const(char)[] whyLeave(bool replaced, bool orphan, bool newer, bool once = false) {
     if (replaced) return "replaced: a newer ground was installed";
     if (orphan) return "orphaned: the session is gone";
-    if (behind) return "left behind: its folder is gone and a younger courier carries the session";
+    if (newer) return "left behind: a newer sky carries the session";
+    if (once) return "one shot: its run ends when the courier does";
     return "";
 }
 
-// 「[Opus 5.6] Nothing at `path`, as the filesystem says it. A path that cannot be read for」
-// 「[Opus 5.6] any other reason is not gone.」
-bool folderGone(const(char)[] path) {
-    import core.sys.posix.sys.stat : stat_t, stat;
-    import core.stdc.errno : errno, ENOENT;
-    import core.stdc.string : memcpy;
-    char[4096] z = 0;
-    if (path.length == 0 || path.length + 1 >= z.length) return false;
-    memcpy(z.ptr, path.ptr, path.length);
-    stat_t st;
-    return stat(z.ptr, &st) != 0 && errno == ENOENT;
+// 「[Opus 5.6] A claude -p has its answer and then waits for the hooks it started, and a」
+// 「[Opus 5.6] courier waits for its session to end: neither ended. Its courier makes its one」
+// 「[Opus 5.6] pass and leaves. A run whose input is stream-json is spoken to for as long as」
+// 「[Opus 5.6] its input is open, so its courier stays.」
+bool oneShot(const(char)[][] args) {
+    bool prints = false;
+    foreach (i, a; args) {
+        if (a == "-p" || a == "--print") prints = true;
+        if (a == "--input-format=stream-json") return false;
+        if (a == "--input-format" && i + 1 < args.length && args[i + 1] == "stream-json") return false;
+    }
+    return prints;
 }
 
-// "Software needs to be more lean, more based on what is actually happening."
-// 「[Opus 5.6] Every folder a session stands in starts a courier, and only a Stop in that folder」
-// 「[Opus 5.6] replaces it. A worktree removed has no Stop again: on l on 2026-12-24, 22 of 55」
-// 「[Opus 5.6] couriers watched a folder that was gone. One leaves when a younger one carries」
-// 「[Opus 5.6] its session; the session's only one stays, or nothing would reach it.」
-private bool leftBehind(const(char)[] cwd, const(char)[] sessionId, long record) {
-    import core.stdc.time : time;
-    import lifecycle : youngerLives;
-    static bool answers(long pid) { return pidAlive(pid); }
-    if (!folderGone(cwd)) return false;
-    auto db = openDb();
-    if (db is null) return false;
-    auto younger = youngerLives(db, KIND, sessionId, record, cast(long) time(null), &answers);
-    sqlite3_close(db);
-    return younger;
+private bool runsOnce(int pid) {
+    import lockholder : argsOf;
+    // 「[Opus 5.6] A prompt can stand among the arguments, and the environment behind them.」
+    // 「[Opus 5.6] No larger: macOS answers a buffer of 2 MiB with EINVAL, and one of 1 MiB」
+    // 「[Opus 5.6] with the arguments.」
+    __gshared char[1 << 20] area = 0;
+    __gshared const(char)[][256] args;
+    return oneShot(argsOf(pid, area[], args[]));
+}
+
+unittest {
+    const(char)[][3] print = ["claude", "-p", "Answer with the one word: here"];
+    const(char)[][3] behind = ["claude", "say it", "--print"];
+    const(char)[][2] prompted = ["claude", "what does claude -p do"];
+    const(char)[][4] spokenTo = ["claude", "-p", "--input-format", "stream-json"];
+    const(char)[][3] spokenToToo = ["claude", "-p", "--input-format=stream-json"];
+    const(char)[][4] fromText = ["claude", "-p", "--input-format", "text"];
+    assert(oneShot(print[]));
+    assert(oneShot(behind[]));
+    assert(oneShot(fromText[]));
+    assert(!oneShot(prompted[]), "a prompt that speaks of -p is no -p");
+    assert(!oneShot(spokenTo[]), "a run that is still spoken to keeps its courier");
+    assert(!oneShot(spokenToToo[]));
+    assert(!oneShot(print[0 .. 0]), "a process the kernel says nothing of keeps its courier");
+    assert(whyLeave(false, false, false, true) == "one shot: its run ends when the courier does");
+}
+
+// 「[Opus 5.6] The kernel is asked of a process that was started so.」
+unittest {
+    import core.sys.posix.unistd : fork, execv, _exit, usleep;
+    import core.sys.posix.signal : kill, SIGKILL;
+    import core.sys.posix.sys.wait : waitpid;
+    auto child = fork();
+    if (child == 0) {
+        const(char)*[6] argv = ["sh".ptr, "-c".ptr, "sleep 20; :".ptr, "claude".ptr, "-p".ptr, null];
+        execv("/bin/sh".ptr, argv.ptr);
+        _exit(127);
+    }
+    bool said = false;
+    foreach (i; 0 .. 200) {
+        said = runsOnce(child);
+        if (said) break;
+        usleep(10_000);
+    }
+    kill(child, SIGKILL);
+    int status;
+    waitpid(child, &status, 0);
+    assert(said, "the arguments of a running process say it runs once");
+    assert(!runsOnce(child), "a process that is gone says nothing");
 }
 
 unittest {
     assert(whyLeave(false, false, false) == "", "the same binary and a live session: the courier stays");
     assert(whyLeave(true, false, false) == "replaced: a newer ground was installed");
     assert(whyLeave(false, true, false) == "orphaned: the session is gone");
-    assert(whyLeave(false, false, true) == "left behind: its folder is gone and a younger courier carries the session");
+    assert(whyLeave(false, false, true) == "left behind: a newer sky carries the session");
     assert(whyLeave(true, true, true) == "replaced: a newer ground was installed", "installed over is said first");
-}
-
-unittest {
-    import core.sys.posix.stdlib : mkdtemp;
-    import core.sys.posix.unistd : rmdir;
-    char[32] z = 0;
-    enum t = "/tmp/ground-sky-folder-XXXXXX";
-    z[0 .. t.length] = t;
-    assert(mkdtemp(z.ptr) !is null);
-    auto dir = z[0 .. t.length];
-    assert(!folderGone(dir), "a folder that stands is not gone");
-    assert(rmdir(z.ptr) == 0);
-    assert(folderGone(dir), "a folder nobody finds is gone");
-    assert(!folderGone(""), "no folder named is nothing to say");
-}
-
-// Whether a courier refused the tree carries its own session's messages: only
-// one that knows its session, since what is addressed to it is found by it.
-bool handsAlone(bool sessionKnown) {
-    return sessionKnown;
-}
-
-unittest {
-    assert(handsAlone(true), "refused the tree, a courier still hands its session what is addressed to it");
-    assert(!handsAlone(false), "a courier that knows no session has nobody to hand anything to");
-}
-
-enum SESSION_FILE = "sky-session-";
-
-// 0 when this process now carries its session's messages; the pid of the
-// live courier that already does otherwise. A Stop's courier replaces its
-// own session's, as claimTree does.
-int claimSessionCourier(const(char)[] sessionId, int myPid, bool stopEvent) {
-    __gshared char[512] pathBuf = 0;
-    if (buildGroundPath(pathBuf, SESSION_FILE, sessionId, ".pid") == 0) return 0;
-    auto rf = fopen(&pathBuf[0], "r");
-    if (rf !is null) {
-        char[16] pidBuf = 0;
-        auto n = fread(&pidBuf[0], 1, 15, rf);
-        fclose(rf);
-        auto held = parsePid(pidBuf[0 .. n]);
-        if (held > 0 && held != myPid && kill(held, 0) == 0) {
-            if (!stopEvent) return held;
-            kill(held, 15); // SIGTERM: a Stop's courier replaces its own session's
-        }
-    }
-    auto wf = fopen(&pathBuf[0], "w");
-    if (wf is null) return 0;
-    fprintf(wf, "%d\n", myPid);
-    fclose(wf);
-    return 0;
-}
-
-void releaseSessionCourier(const(char)[] sessionId) {
-    __gshared char[512] pathBuf = 0;
-    if (buildGroundPath(pathBuf, SESSION_FILE, sessionId, ".pid") == 0) return;
-    remove(&pathBuf[0]);
-}
-
-// A session's own courier, in a tree another session's courier holds: every
-// pass it hands the session what is addressed to it, as the tree's courier
-// hands its own (receipted first, then said, then exit 2, which wakes the
-// session). It ships, streams and carries nothing else: that is the tree's.
-int handSession(const(char)[] cwd, const(char)[] sessionId, const(char)[] tree,
-                int myPid, int myPpid, bool stopEvent, int treeHolder) {
-    import core.stdc.time : time;
-    import lifecycle : processStarted, processSeen;
-    import immediate : MESSAGE_CAP, spoken;
-    enum mark = "delivered:";
-
-    auto courier = claimSessionCourier(sessionId, myPid, stopEvent);
-    if (courier != 0) return 0;
-
-    long record = 0;
-    auto startedAt = cast(long) time(null);
-    {
-        auto rdb = openDb();
-        if (rdb !is null) {
-            record = processStarted(rdb, KIND, myPid, myPpid, sessionId, tree, startedAt);
-            __gshared ZBuf why;
-            why.reset();
-            why.put("carries its session's messages alone: the tree is watched by pid ");
-            why.putUint(cast(ulong) treeHolder);
-            lifecycleNote(rdb, sessionId, "info", why.slice(), tree, myPid, 0, 0, startedAt);
-            sqlite3_close(rdb);
-        }
-    }
-
-    // The binary this courier runs, as it was when it started.
-    import ritual.command : ownBinary;
-    __gshared char[4096] selfBuf = 0;
-    size_t selfLen = 0;
-    {
-        auto self = ownBinary();
-        selfLen = self.length < selfBuf.length ? self.length : selfBuf.length;
-        selfBuf[0 .. selfLen] = self[0 .. selfLen];
-    }
-    auto selfInode = inodeOf(selfBuf[0 .. selfLen]);
-
-    __gshared char[4 * MESSAGE_CAP] batchBuf = "";
-    long polls = 0;
-    while (true) {
-        auto db = openDb();
-        if (db !is null) {
-            polls++;
-            processSeen(db, record, cast(long) time(null));
-            size_t batchLen = 0;
-            bool stuck = false;
-            while (true) {
-                auto imm = readImmediateMessage(db, cwd, sessionId, mark);
-                if (imm.message is null) break;
-                if (!spoken(imm.name)) {
-                    if (!receipt(db, imm.msgId, imm.projectContext, sessionId, mark)) { stuck = true; break; }
-                    continue;
-                }
-                if (!batchFits(batchLen, batchBuf.length, imm.message.length)) break;
-                if (!receipt(db, imm.msgId, imm.projectContext, sessionId, mark)) { stuck = true; break; }
-                if (batchLen > 0) batchBuf[batchLen++] = '\n';
-                foreach (c; "ground: ") batchBuf[batchLen++] = c;
-                foreach (c; imm.message) batchBuf[batchLen++] = c;
-            }
-            if (batchLen > 0) {
-                long delivered = 1;
-                foreach (c; batchBuf[0 .. batchLen]) if (c == '\n') delivered++;
-                ending(db, record, sessionId, tree, myPid, "delivered its session's messages and exited 2",
-                       delivered, polls, startedAt, "info");
-                sqlite3_close(db);
-                releaseSessionCourier(sessionId);
-                fwrite(&batchBuf[0], 1, batchLen, stderr);
-                fputs("\n", stderr);
-                return 2;
-            }
-            if (stuck) {
-                ending(db, record, sessionId, tree, myPid, "stuck: a receipt would not land",
-                       0, polls, startedAt, "warn");
-                sqlite3_close(db);
-                releaseSessionCourier(sessionId);
-                return 1;
-            }
-            sqlite3_close(db);
-        }
-        // What waits for the session was handed over first; then, as the tree's courier does.
-        auto leaving = whyLeave(replacedSince(selfBuf[0 .. selfLen], selfInode), orphaned(getppid()),
-                                leftBehind(cwd, sessionId, record));
-        if (leaving.length > 0) {
-            auto ldb = openDb();
-            if (ldb !is null) {
-                ending(ldb, record, sessionId, tree, myPid, leaving, 0, polls, startedAt, "info");
-                sqlite3_close(ldb);
-            }
-            releaseSessionCourier(sessionId);
-            return 0;
-        }
-        sleep(PASS_SEC);
-    }
 }
 
 // "the 2s can move to 5s and just collect everything in that 5s and send it always, like it still does but batch them"

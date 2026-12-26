@@ -433,28 +433,35 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
                 any = true;
             }
         }
-        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named, attestNamedNow;
-        import nodeconfig : nodeHere;
+        import naming : nameSession, sessionKeyFile, harnessName, keptName, keptGiver, givenAs, Giver, Named, attestNamedNow, putKeyless;
+        import nodeconfig : nodeHere, nodesPath;
         import sky : getppid;
         auto here = nodeHere();
-        if (here.saidAt.length > 0) {
+        // 「[Opus 5.6] What is written into ctx stands inside a JSON string: a quote, a」
+        // 「[Opus 5.6] backslash and every control character of a name, a node's address」
+        // 「[Opus 5.6] or a node's answer is escaped.」
+        void inJson(const(char)[] s) {
+            enum hex = "0123456789abcdef";
+            foreach (c; s) {
+                if (c == '"' || c == '\\') { char[2] e = ['\\', c]; ctx.put(e[]); }
+                else if (c == '\n') ctx.put("\\n");
+                else if (c < 0x20) { char[6] u = ['\\', 'u', '0', '0', hex[c >> 4], hex[c & 0xf]]; ctx.put(u[]); }
+                else { char[1] one = [c]; ctx.put(one[]); }
+            }
+        }
+        if (here.saidAt.length == 0) {
+            __gshared ZBuf keyless;
+            keyless.reset();
+            putKeyless(keyless, here.why(), nodesPath());
+            if (any) ctx.put(" | ");
+            inJson(keyless.slice());
+            any = true;
+        } else {
             char[256] nameBuf;
             // "why would ground ask for a rename, its the same session"
             // The name it holds is asked for again; the harness's only the first time.
             auto keyAt = sessionKeyFile(sessionId);
             auto kept = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
-            // What is written into ctx stands inside a JSON string: a quote, a
-            // backslash and every control character of a name, a node's address
-            // or a node's answer is escaped.
-            void inJson(const(char)[] s) {
-                enum hex = "0123456789abcdef";
-                foreach (c; s) {
-                    if (c == '"' || c == '\\') { char[2] e = ['\\', c]; ctx.put(e[]); }
-                    else if (c == '\n') ctx.put("\\n");
-                    else if (c < 0x20) { char[6] u = ['\\', 'u', '0', '0', hex[c >> 4], hex[c & 0xf]]; ctx.put(u[]); }
-                    else { char[1] one = [c]; ctx.put(one[]); }
-                }
-            }
             if (any) ctx.put(" | ");
             // A compact or a clear is the same session going on: the name it
             // keeps is said, and the node is not asked, so a node that is slow
