@@ -58,6 +58,10 @@ extern (C) int main(int argc, const(char)** argv) {
             import say : handleHeard;
             return handleHeard(argc, argv);
         }
+        if (cmd == "retract") {
+            import say : handleRetract;
+            return handleRetract(argc, argv);
+        }
         if (cmd == "collected") {
             import collected : handleCollected;
             return handleCollected(argc, argv);
