@@ -62,6 +62,7 @@ bool aTasksId(const(char)[] task) {
 // What a Task is in, in the words it is told in.
 const(char)[] stateSaid(const(char)[] state) {
     if (state == "TASK_STATE_SUBMITTED") return "is not received yet";
+    if (state == "TASK_STATE_INPUT_REQUIRED") return "waits to be released";
     if (state == "TASK_STATE_WORKING") return "is being received";
     if (state == "TASK_STATE_COMPLETED") return "was received";
     if (state == "TASK_STATE_FAILED") return "was not received";

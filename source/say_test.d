@@ -34,6 +34,7 @@ unittest {
 // "A SESSION THATS SENDING TO ANOTHER SESSION BY NAME IS TOLD ABOUT THE MESSAGE BEING RECEIVED OR NOT"
 unittest {
     assert(stateSaid("TASK_STATE_SUBMITTED") == "is not received yet");
+    assert(stateSaid("TASK_STATE_INPUT_REQUIRED") == "waits to be released");
     assert(stateSaid("TASK_STATE_COMPLETED") == "was received");
     assert(stateSaid("TASK_STATE_FAILED") == "was not received");
 }
