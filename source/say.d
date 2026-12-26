@@ -24,6 +24,9 @@ ground say Slate --a2ui which-first.json "Which do I do first?"
 # whether what was said was received, by the Task the saying answered with:
 ground heard Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
 
+# take back what this session said to a name, as long as it waits to be released:
+ground retract Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
+
 # say by hand that this session received what a Task said to its name; sky
 # says so itself as it hands the words over:
 ground received 01a1d0c3-0922-759f-a495-a1e92e3a6851
@@ -39,6 +42,21 @@ void tenantUrl(ref ZBuf url, const(char)[] node, const(char)[] name) {
         if (c == ' ') url.put("%20");
         else { char[1] one = [c]; url.put(one[]); }
     }
+}
+
+// 「[Opus 5.6] A Task said to a name, at the node; and what is asked of it, as A2A writes it after its id.」
+void taskUrl(ref ZBuf url, const(char)[] node, const(char)[] name, const(char)[] task, const(char)[] what = "") {
+    tenantUrl(url, node, name);
+    url.put("/tasks/");
+    url.put(task);
+    url.put(what);
+}
+
+bool aTasksId(const(char)[] task) {
+    foreach (c; task) {
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) return false;
+    }
+    return task.length > 0;
 }
 
 // What a Task is in, in the words it is told in.
@@ -555,19 +573,15 @@ int handleHeard(int argc, const(char)** argv) {
     }
     auto name = argv[2][0 .. argLen(argv[2])];
     auto task = argv[3][0 .. argLen(argv[3])];
-    foreach (c; task) {
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) {
-            fputs("ground heard: that is no Task's id\n", stderr);
-            return 2;
-        }
+    if (!aTasksId(task)) {
+        fputs("ground heard: that is no Task's id\n", stderr);
+        return 2;
     }
     auto who = asking("ground heard");
     if (!who.ok) return 1;
 
     __gshared ZBuf url;
-    tenantUrl(url, who.node, name);
-    url.put("/tasks/");
-    url.put(task);
+    taskUrl(url, who.node, name, task);
 
     __gshared char[16384] reply;
     auto r = httpGet(url.slice(), ToNode(who.keyAt), reply[], 30);
@@ -576,6 +590,50 @@ int handleHeard(int argc, const(char)** argv) {
     char[128] stateBuf;
     auto state = extractJsonString(answer, `"state"`, stateBuf.ptr, stateBuf.length);
     if (state is null) return refused("ground heard", url.slice(), r.status, r.code, r.why(), answer);
+
+    __gshared ZBuf line;
+    line.reset();
+    line.put("What was said to ");
+    line.put(name);
+    line.put(" ");
+    line.put(stateSaid(state));
+    line.put(".\n");
+    fputs(line.ptr(), stdout);
+    return 0;
+}
+
+// "So, actually, I do think it would be better if agents could like retract something of theirs in a waking collection"
+// 「[Opus 5.6] ground retract <Name> <task>: what this session said to the name is taken back, by its own key, as」
+// 「[Opus 5.6] long as it waits to be released. Past that it is with the session it was said to, and the node says so.」
+int handleRetract(int argc, const(char)** argv) {
+    import core.stdc.stdio : stdout, stderr, fputs;
+    import hookrun : argLen;
+    import http : httpPostInto, ToNode;
+    import parse : extractJsonString;
+
+    if (argc < 4) {
+        fputs("ground retract <Name> <task>: take back what was said to the name, as long as it waits to be released\n", stderr);
+        return 2;
+    }
+    auto name = argv[2][0 .. argLen(argv[2])];
+    auto task = argv[3][0 .. argLen(argv[3])];
+    if (!aTasksId(task)) {
+        fputs("ground retract: that is no Task's id\n", stderr);
+        return 2;
+    }
+    auto who = asking("ground retract");
+    if (!who.ok) return 1;
+
+    __gshared ZBuf url;
+    taskUrl(url, who.node, name, task, ":cancel");
+
+    __gshared char[16384] reply;
+    auto r = httpPostInto(url.slice(), "{}", ToNode(who.keyAt), reply[], 30);
+    auto answer = reply[0 .. r.len];
+    if (r.status != 200) return refused("ground retract", url.slice(), r.status, r.code, r.why(), answer);
+    char[128] stateBuf;
+    auto state = extractJsonString(answer, `"state"`, stateBuf.ptr, stateBuf.length);
+    if (state != "TASK_STATE_CANCELED") return refused("ground retract", url.slice(), r.status, r.code, r.why(), answer);
 
     __gshared ZBuf line;
     line.reset();
