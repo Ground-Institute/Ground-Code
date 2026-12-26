@@ -44,9 +44,9 @@ static assert(!contains(skySource, "sleep(5)"));
 static assert(!contains(skySource, `"watch.`));
 
 // Recorded 2026-09-18 10:56: Stop killed watcher 98896 and spawned its
-// replacement in the same instant. The replacement found 98896 in the pid
+// 「[Opus 5.6] replacement in the same instant. The replacement found 98896 in the pid」
 // file, kill(pid, 0) still answered 0, and it refused itself. The session was
-// then unwatched. A pid the record says was killed does not hold the session.
+// 「[Opus 5.6] then unwatched. A pid the record says was killed does not hold the session.」
 import sky : skyHeld;
 static assert(skyHeld(true, false), "alive and not ended: held");
 static assert(!skyHeld(false, false), "gone: free");
