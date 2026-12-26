@@ -129,3 +129,20 @@ Rewrite rewriteField(const(char)[] region, const(char)[] key,
     if (!put(region[end .. $])) return Rewrite(0, 0, false);
     return Rewrite(inner.found, o, true);
 }
+
+// Whether `from` stands in the text, where replaceAll would have replaced it.
+bool standsIn(const(char)[] text, const(char)[] from, const(char[])[] keeps = null) {
+    if (from.length == 0) return false;
+    size_t i = 0;
+    outer: while (i < text.length) {
+        auto k = keptAt(text, i, keeps);
+        if (k > 0) { i += k; continue; }
+        if (i + from.length <= text.length && text[i .. i + from.length] == from) {
+            foreach (j; i + 1 .. i + from.length)
+                if (keptAt(text, j, keeps) > 0) { i++; continue outer; }
+            return true;
+        }
+        i++;
+    }
+    return false;
+}
