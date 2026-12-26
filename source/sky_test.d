@@ -3,9 +3,9 @@ module sky_test;
 // "the first part of the hear me out is renaming ground watch to ground sky"
 // The command, the module, the process kind, the files and the error origins
 // all say sky. The record it keeps names the kind, so the kind is asserted.
-import sky : KIND, TREE_FILE, CLAIM_FILE, BOOK_COMMAND;
+import sky : KIND, SESSION_FILE, CLAIM_FILE, BOOK_COMMAND;
 static assert(KIND == "sky");
-static assert(TREE_FILE == "sky-tree-");
+static assert(SESSION_FILE == "sky-session-");
 static assert(CLAIM_FILE == "sky-claim-");
 static assert(contains(BOOK_COMMAND, "ground_sky $PWD"));
 
@@ -44,26 +44,24 @@ static assert(!contains(skySource, "sleep(5)"));
 static assert(!contains(skySource, `"watch.`));
 
 // Recorded 2026-09-18 10:56: Stop killed watcher 98896 and spawned its
-// replacement in the same instant. The replacement found 98896 in the tree
+// 「[Opus 5.6] replacement in the same instant. The replacement found 98896 in the pid」
 // file, kill(pid, 0) still answered 0, and it refused itself. The session was
-// then unwatched. A pid the record says was killed does not hold the tree.
-import sky : treeHeld;
-static assert(treeHeld(true, false), "alive and not ended: held");
-static assert(!treeHeld(false, false), "gone: free");
-static assert(!treeHeld(true, true), "still answers kill(0) but the record says it ended: free");
-static assert(!treeHeld(false, true));
+// 「[Opus 5.6] then unwatched. A pid the record says was killed does not hold the session.」
+import sky : skyHeld;
+static assert(skyHeld(true, false), "alive and not ended: held");
+static assert(!skyHeld(false, false), "gone: free");
+static assert(!skyHeld(true, true), "still answers kill(0) but the record says it ended: free");
+static assert(!skyHeld(false, true));
 
-// Recorded 2026-09-18 11:50:32: a Stop killed watcher 35708 and its replacement
-// refused itself in the same second, before the kill was in the record; at
-// 11:45:50 the Stop read the replacement's fresh pid file and killed that one.
-// Two hooks Claude Code runs together have no order, so the replacement does
-// the replacing: a Stop-spawned watcher takes the tree from its own session's
-// watcher, and from nobody else's.
-import sky : takesOver;
-static assert(takesOver(true, true), "a Stop's watcher replaces its session's own");
-static assert(!takesOver(true, false), "another session's watcher is left alone");
-static assert(!takesOver(false, true), "a PostToolUse watcher refuses as before");
-static assert(!takesOver(false, false));
+// "one sky per session, newest wins"
+// 「[Opus 5.6] A sky gives way only to its own session's, standing in the same folder. A Stop's」
+// 「[Opus 5.6] never does (2026-09-18 11:50:32: a Stop killed watcher 35708, and the replacement」
+// 「[Opus 5.6] refused itself in the same second).」
+import sky : givesWay;
+static assert(givesWay(false, true), "the session's sky already stands here");
+static assert(!givesWay(false, false), "the session moved: the newest carries it");
+static assert(!givesWay(true, true), "a Stop's sky replaces the one before it");
+static assert(!givesWay(true, false));
 
 // Recorded 2026-09-18 12:05: four watchers with ended_at 0 and no process,
 // each silent after some 250 polls. A holder that no longer answers and whose
@@ -138,4 +136,73 @@ unittest {
     assert(waitpid(child, &status, 0) == child);
     assert(WIFEXITED(status), "a replaced courier exits; it does not die of the signal");
     assert(WEXITSTATUS(status) == 0, "and exits 0");
+}
+
+// "it just sounds like too many sky per claude"
+// "one sky per session, newest wins"
+// 「[Opus 5.6] Recorded on l 2026-12-26: 72 skies for 8 sessions, 23 of them one session's, one」
+// 「[Opus 5.6] for each folder it had stood in.」
+unittest {
+    import sky : claimSky, releaseSky, skyOf, armReplaced;
+    import db : openDb, sqlite3_close;
+    import lifecycle : processStarted, pidEnded;
+    import core.sys.posix.unistd : fork, pause;
+    import core.sys.posix.sys.wait : waitpid, WNOHANG;
+    import core.sys.posix.signal : kill, SIGKILL;
+    import core.sys.posix.time : nanosleep, timespec;
+
+    static int standing(const(char)[] who, const(char)[] tree) {
+        auto child = fork();
+        assert(child >= 0);
+        if (child == 0) { armReplaced(); while (true) pause(); }
+        auto db = openDb();
+        assert(db !is null);
+        assert(processStarted(db, "sky", child, 1, who, tree, 1000) > 0);
+        sqlite3_close(db);
+        return child;
+    }
+    static void shortly() { timespec ts = timespec(0, 100_000_000); nanosleep(&ts, null); }
+    static bool stands(int pid) { int st; return waitpid(pid, &st, WNOHANG) == 0; }
+
+    enum one = "sess-one-sky";
+    enum two = "sess-two-sky";
+    auto a = standing(one, "a");
+    auto b = standing(one, "b");
+    auto c = standing(two, "a");
+    auto d = standing(one, "b");
+    scope (exit) foreach (p; [a, b, c, d]) { int st; kill(p, SIGKILL); waitpid(p, &st, 0); }
+    shortly();
+
+    assert(claimSky(one, "/w/x/a", a, false) == 0, "the first carries the session");
+    assert(claimSky(one, "/w/x/a", 999_999, false) == a, "one stands here already: the next gives way");
+    assert(skyOf(one) == a, "and takes nothing with it");
+
+    assert(claimSky(two, "/w/x/a", c, false) == 0, "another session in the same folder has a sky of its own");
+    assert(skyOf(one) == a, "and the first keeps its own");
+
+    assert(claimSky(one, "/w/x/b", b, false) == 0, "the session moved: the newest carries it");
+    assert(skyOf(one) == b);
+    shortly();
+    assert(stands(a), "the one before is not killed in the middle of a hand-over: it leaves by itself");
+
+    releaseSky(one, a);
+    assert(skyOf(one) == b, "the one that leaves does not take the newest's place away");
+
+    assert(claimSky(one, "/w/y/b", 999_999, false) == 0, "a folder is its whole path, not its last name");
+    assert(claimSky(one, "/w/x/b", b, false) == 0);
+
+    assert(claimSky(one, "/w/x/b", d, true) == 0, "a Stop's sky replaces its session's own");
+    assert(skyOf(one) == d);
+    shortly();
+    assert(!stands(b), "and ends it");
+    {
+        auto db = openDb();
+        assert(pidEnded(db, b), "which the record says");
+        assert(!pidEnded(db, c), "another session's is left alone");
+        sqlite3_close(db);
+    }
+
+    releaseSky(one, d);
+    assert(skyOf(one) == 0, "its own place it gives up");
+    releaseSky(two, c);
 }
