@@ -130,7 +130,7 @@ Rewrite rewriteField(const(char)[] region, const(char)[] key,
     return Rewrite(inner.found, o, true);
 }
 
-// Whether `from` stands in the text, where replaceAll would have replaced it.
+// 「[Opus 5.6] Whether `from` stands in the text, where replaceAll would have replaced it.」
 bool standsIn(const(char)[] text, const(char)[] from, const(char[])[] keeps = null) {
     if (from.length == 0) return false;
     size_t i = 0;
