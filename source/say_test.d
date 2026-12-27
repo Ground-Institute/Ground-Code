@@ -17,9 +17,24 @@ unittest {
     assert(url.slice() == "https://api.q.sbvh.nl/a2a/Ada%20Lovelace", url.slice());
 }
 
+// "So, actually, I do think it would be better if agents could like retract something of theirs in a waking collection"
+// 「[Opus 5.6] A Task is asked after at its own address, and taken back at that address as A2A cancels one.」
+unittest {
+    ZBuf url;
+    taskUrl(url, "https://api.q.sbvh.nl", "Ada Lovelace", "01a1d0c3-0922");
+    assert(url.slice() == "https://api.q.sbvh.nl/a2a/Ada%20Lovelace/tasks/01a1d0c3-0922", url.slice());
+    taskUrl(url, "https://api.q.sbvh.nl", "Slate", "01a1d0c3-0922", ":cancel");
+    assert(url.slice() == "https://api.q.sbvh.nl/a2a/Slate/tasks/01a1d0c3-0922:cancel", url.slice());
+    assert(aTasksId("01a1d0c3-0922-759f-a495-a1e92e3a6851"));
+    assert(!aTasksId(""));
+    assert(!aTasksId("01a1d0c3/../x"));
+    assert(!aTasksId("01a1d0c3:cancel"));
+}
+
 // "A SESSION THATS SENDING TO ANOTHER SESSION BY NAME IS TOLD ABOUT THE MESSAGE BEING RECEIVED OR NOT"
 unittest {
     assert(stateSaid("TASK_STATE_SUBMITTED") == "is not received yet");
+    assert(stateSaid("TASK_STATE_INPUT_REQUIRED") == "waits to be released");
     assert(stateSaid("TASK_STATE_COMPLETED") == "was received");
     assert(stateSaid("TASK_STATE_FAILED") == "was not received");
 }
