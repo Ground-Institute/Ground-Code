@@ -41,3 +41,146 @@ unittest {
     assert(asked != questionsKey(`{"questions":[{"question":"What?"}]}`));
     assert(questionsKey(`{}`) == 0);
 }
+
+// "this ^ isnt different from a quiz or a perission prompt."
+unittest {
+    assert(kindOf("AskUserQuestion") == Kind.quiz);
+    assert(kindOf("ExitPlanMode") == Kind.plan);
+    assert(kindOf("Bash") == Kind.prompt);
+    assert(kindOf("mcp__claude-artifacts__create_from_type") == Kind.prompt);
+}
+
+// 「[Fable 5.2] What Claude Code 2.1.358 handed a PermissionRequest hook for a Bash prompt on 2026-12-27.」
+private enum bashPrompt = `{"session_id":"s","hook_event_name":"PermissionRequest","permission_mode":"default","tool_name":"Bash",`
+    ~ `"tool_input":{"command":"python3 -c \"print(1)\" > out.txt","description":"Write 1"},`
+    ~ `"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"python3 -c:*"}],"behavior":"allow","destination":"localSettings"},`
+    ~ `{"type":"addDirectories","directories":["/private/tmp/rig"],"destination":"session"},`
+    ~ `{"type":"setMode","mode":"acceptEdits","destination":"session"}]}`;
+
+unittest {
+    __gshared Asks a;
+    assert(asksOf(bashPrompt, a));
+    assert(a.words.slice() == `Bash: python3 -c "print(1)" > out.txt`);
+    assert(a.count == SUGGESTED_AT_MOST, "yes, two suggestions and no are the island's four");
+    assert(a.suggested[0].label.slice() == "Yes, and don't ask again");
+    assert(a.suggested[0].about.slice() == "Bash(python3 -c:*), in this project, for you");
+    assert(a.suggested[1].label.slice() == "Yes, and allow the folder");
+    assert(a.suggested[1].about.slice() == "/private/tmp/rig, for this session");
+
+    assert(asksOf(`{"tool_name":"mcp__claude-artifacts__create_from_type","tool_input":{"type":"t","title":"A"}}`, a));
+    assert(a.words.slice() == `claude-artifacts: create_from_type {"type":"t","title":"A"}`);
+    assert(a.count == 0);
+
+    assert(asksOf(`{"tool_name":"Edit","tool_input":{"file_path":"/a/b.d","old_string":"x","new_string":"y"}}`, a));
+    assert(a.words.slice() == "Edit: /a/b.d");
+
+    assert(asksOf(`{"tool_name":"ExitPlanMode","tool_input":{"plan":"\n# Move the keys\n\n1. first"}}`, a));
+    assert(a.words.slice() == "Plan: Move the keys");
+    assert(!asksOf(`{"tool_input":{}}`, a), "an ask names its tool");
+}
+
+unittest {
+    import libjsonc : parseJson, jsonField, json_object_put, json_object_array_length, json_object_array_get_idx,
+        json_object_get_string;
+    import core.stdc.string : strcmp;
+    import parse : extractToolInputRegion;
+    __gshared Asks a;
+    __gshared Asking o;
+    assert(askingOf(Kind.prompt, bashPrompt, extractToolInputRegion(bashPrompt), "Doc", a, o));
+    auto v = parseJson(o.slice());
+    assert(v !is null, "what laye is handed is JSON");
+    scope (exit) json_object_put(v);
+    auto question = json_object_array_get_idx(jsonField(v, "questions"), 0);
+    assert(strcmp(json_object_get_string(jsonField(question, "question")), `Bash: python3 -c "print(1)" > out.txt`) == 0);
+    auto options = jsonField(question, "options");
+    assert(json_object_array_length(options) == 4);
+    assert(strcmp(json_object_get_string(jsonField(json_object_array_get_idx(options, 0), "label")), YES) == 0);
+    assert(strcmp(json_object_get_string(jsonField(json_object_array_get_idx(options, 3), "label")), NO) == 0);
+
+    enum plan = `{"tool_name":"ExitPlanMode","tool_input":{"plan":"# Move the keys\n1. \"first\""}}`;
+    assert(askingOf(Kind.plan, plan, extractToolInputRegion(plan), "Doc", a, o));
+    auto p = parseJson(o.slice());
+    assert(p !is null);
+    scope (exit) json_object_put(p);
+    auto said = json_object_array_get_idx(jsonField(p, "said"), 0);
+    assert(strcmp(json_object_get_string(jsonField(said, "who")), "Doc") == 0);
+    assert(strcmp(json_object_get_string(jsonField(said, "says")), "# Move the keys\n1. \"first\"") == 0, "the plan goes whole");
+    assert(json_object_array_length(jsonField(json_object_array_get_idx(jsonField(p, "questions"), 0), "options")) == 2);
+}
+
+unittest {
+    import libjsonc : json_object, parseJson, jsonField, json_object_put, json_object_get_string, json_object_array_get_idx;
+    import core.stdc.string : strcmp;
+    import parse : extractToolInputRegion;
+    __gshared Asks a;
+    __gshared Answer o;
+    assert(asksOf(bashPrompt, a));
+    static json_object* decision(ref Answer o) {
+        auto v = parseJson(o.slice()[0 .. $ - 1]);
+        assert(v !is null, "what Claude Code is handed is JSON");
+        return v;
+    }
+    static const(char)* at(json_object* v, const(char)* name) {
+        return json_object_get_string(jsonField(jsonField(jsonField(v, "hookSpecificOutput"), "decision"), name));
+    }
+    auto yes = parseJson(`{"Bash: x":"Yes"}`);
+    scope (exit) json_object_put(yes);
+    assert(answerOf(Kind.prompt, extractToolInputRegion(bashPrompt), yes, a, o));
+    auto y = decision(o);
+    scope (exit) json_object_put(y);
+    assert(strcmp(at(y, "behavior"), "allow") == 0);
+
+    auto no = parseJson(`{"Bash: x":"No"}`);
+    scope (exit) json_object_put(no);
+    assert(answerOf(Kind.prompt, extractToolInputRegion(bashPrompt), no, a, o));
+    auto n = decision(o);
+    scope (exit) json_object_put(n);
+    assert(strcmp(at(n, "behavior"), "deny") == 0);
+    assert(jsonField(jsonField(jsonField(n, "hookSpecificOutput"), "decision"), "interrupt") is null, "a no on the phone does not stop the session");
+
+    auto always = parseJson(`{"Bash: x":"Yes, and don't ask again"}`);
+    scope (exit) json_object_put(always);
+    assert(answerOf(Kind.prompt, extractToolInputRegion(bashPrompt), always, a, o));
+    auto w = decision(o);
+    scope (exit) json_object_put(w);
+    assert(strcmp(at(w, "behavior"), "allow") == 0);
+    auto rule = json_object_array_get_idx(jsonField(jsonField(jsonField(w, "hookSpecificOutput"), "decision"), "updatedPermissions"), 0);
+    assert(strcmp(json_object_get_string(jsonField(rule, "destination")), "localSettings") == 0, "the suggestion goes back as it came");
+
+    auto other = parseJson(`{"Bash: x":"Maybe"}`);
+    scope (exit) json_object_put(other);
+    assert(!answerOf(Kind.prompt, extractToolInputRegion(bashPrompt), other, a, o), "an answer that was not offered is no answer");
+
+    enum plan = `{"tool_name":"ExitPlanMode","tool_input":{"plan":"# P"}}`;
+    assert(answerOf(Kind.plan, extractToolInputRegion(plan), yes, a, o));
+    auto p = decision(o);
+    scope (exit) json_object_put(p);
+    assert(jsonField(jsonField(jsonField(jsonField(p, "hookSpecificOutput"), "decision"), "updatedInput"), "plan") !is null);
+    auto keep = parseJson(`{"Plan: P":"No, keep planning"}`);
+    scope (exit) json_object_put(keep);
+    assert(answerOf(Kind.plan, extractToolInputRegion(plan), keep, a, o));
+    auto k = decision(o);
+    scope (exit) json_object_put(k);
+    assert(strcmp(at(k, "behavior"), "deny") == 0);
+}
+
+unittest {
+    auto asked = askKey("Bash", `{"command":"ls","description":"List"}`);
+    assert(asked != 0);
+    assert(asked == askKey("Bash", `{ "command": "ls", "description": "List" }`), "PostToolUse knows the ask PermissionRequest made");
+    assert(asked != askKey("Bash", `{"command":"ls -la","description":"List"}`));
+    assert(asked != askKey("Read", `{"command":"ls","description":"List"}`));
+    assert(askKey("Bash", `not json`) == 0);
+    assert(askKey("AskUserQuestion", `{"questions":[{"question":"Which?"}]}`) == questionsKey(`{"questions":[{"question":"Which?"}]}`));
+}
+
+// 「[Fable 5.2] Claude Code 2.1.358's own file of a session, as it stood with a dialog open and after a yes.」
+unittest {
+    assert(atTheTerminal(`{"pid":4431,"sessionId":"s","status":"waiting","waitingFor":"permission prompt"}`, "s") == AtTheTerminal.waiting);
+    assert(atTheTerminal(`{"pid":4431,"sessionId":"s","status":"busy"}`, "s") == AtTheTerminal.on);
+    assert(atTheTerminal(`{"pid":4431,"sessionId":"s","status":"idle"}`, "s") == AtTheTerminal.on);
+    assert(atTheTerminal(`{"pid":4431,"sessionId":"another","status":"busy"}`, "s") == AtTheTerminal.unsaid, "another session's file says nothing of this one");
+    assert(atTheTerminal(`{"pid":4431,"sessionId":"s"}`, "s") == AtTheTerminal.unsaid);
+    assert(atTheTerminal(`{"pid":44`, "s") == AtTheTerminal.unsaid, "read as it was being written");
+    assert(atTheTerminal(null, "s") == AtTheTerminal.unsaid);
+}
