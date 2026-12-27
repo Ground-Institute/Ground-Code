@@ -12,8 +12,8 @@ import permission : buildPermissions, PermissionSet;
 // The sand is data: a control names its handlers, and the engine that holds
 // them resolves the name. Nothing here imports the engine.
 
-import sand.text : SAND_TEXT;
-enum allParsed = parsePbt(SAND_TEXT);
+import sand.text : SAND_TEXT, SAND_PBTS;
+enum allParsed = parsePbt(SAND_TEXT, SAND_PBTS);
 
 // The parse, held once. A function that reads it at run time names this one:
 // a static immutable copy of allParsed in each function that wanted it was

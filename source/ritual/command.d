@@ -41,6 +41,9 @@ Position preparePerformance(PR)(auto ref const PR parsed, size_t ritualIdx,
     st.pid = performanceId(p.ritual, unixSeconds);
     p.id = st.pid.text();
     p.repo = parsed.rituals[ritualIdx].projectPath;
+    p.pbt = parsed.rituals[ritualIdx].pbt;
+    p.pbtVersion = parsed.rituals[ritualIdx].pbtVersion;
+    p.pbtText = parsed.rituals[ritualIdx].pbtText;
 
     // The names travel with the row so the line can be drawn from it alone,
     // without the pbt.
