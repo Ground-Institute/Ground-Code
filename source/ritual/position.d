@@ -42,6 +42,8 @@ struct Position {
     const(char)[] branch;
     const(char)[] worktree;
     const(char)[] rites;   // comma-joined names, so the row renders alone
+    const(char)[] pbt;        // the file its ritual was read from
+    const(char)[] pbtVersion; // and that file's version, the id git gives its bytes
     const(char)[] costgates; // each rite's costgated clauses, comma-joined in step with rites
     const(char)[] agentSession; // the session of the agent carrying it
     const(char)[] parent;  // the session that started it, and is owed the news

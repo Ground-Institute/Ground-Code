@@ -15,7 +15,7 @@ import std.string : indexOf, splitLines, strip;
 import filelist : renderFileList;
 import openapi : renderRoutes;
 import libgit2 : Repo;
-import stamp : revStamp;
+import stamp : revStamp, pbtStamp;
 
 // 「[Opus 5.5] What `git describe --tags --always` printed into .version, read by libgit2, and HEAD's whole id」
 // 「[Opus 5.5] into .rev: the engine names that commit when it asks for its comet (source/comet.d), where a」
@@ -240,7 +240,8 @@ string floorText() {
     }
     string out_;
     foreach (name; floorNames(present, tracked, repo)) {
-        out_ ~= cast(string) read("controls/" ~ name);
+        auto text = cast(string) read("controls/" ~ name);
+        out_ ~= pbtStamp(name, text) ~ text;
         if (out_.length > 0 && out_[$ - 1] != '\n') out_ ~= '\n';
     }
     return out_;
@@ -261,7 +262,8 @@ string readPbtDir(string dir) {
         .array
         .sort!((a, b) => a.name < b.name);
     foreach (entry; entries) {
-        out_ ~= cast(string) read(entry.name);
+        auto text = cast(string) read(entry.name);
+        out_ ~= pbtStamp(baseName(entry.name), text) ~ text;
         if (out_.length > 0 && out_[$ - 1] != '\n')
             out_ ~= '\n';
     }

@@ -339,6 +339,10 @@ struct ParsedRitual {
     // ritual fires again. Empty is every fire a performance of its own.
     string regoto;
     string badKey;
+    // "i need to be able to tell what version a ritual was given ritual performances"
+    // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
+    string pbt;
+    string pbtVersion;
     ParsedRiteRef[16] refs;
     size_t refCount;
 }
@@ -982,11 +986,31 @@ ScopeSet mergeScopes(const ScopeSet* a, const ScopeSet* b, const ScopeSet* c) {
 ParseResult parsePbt(string input) {
     ParseResult result;
     size_t pos = 0;
+    string pbt, pbtVersion;
+    size_t stamped;
 
     while (pos < input.length) {
+        for (; stamped < result.ritualCount; stamped++) {
+            result.rituals[stamped].pbt = pbt;
+            result.rituals[stamped].pbtVersion = pbtVersion;
+        }
         skipWS(input, pos);
         if (pos >= input.length) break;
 
+        // 「[Opus 5.6] wind's line above each file: #pbt <name> <version> (tools/stamp.d).」
+        if (input.length - pos > 5 && input[pos .. pos + 5] == "#pbt ") {
+            pos += 5;
+            auto from = pos;
+            skipLine(input, pos);
+            auto line = input[from .. pos];
+            while (line.length > 0 && line[$ - 1] == '\n') line = line[0 .. $ - 1];
+            size_t cut = line.length;
+            while (cut > 0 && line[cut - 1] != ' ') cut--;
+            assert(cut > 1 && line.length - cut == 40, "#pbt names a file and its version");
+            pbt = line[0 .. cut - 1];
+            pbtVersion = line[cut .. $];
+            continue;
+        }
         if (input[pos] == '#') { skipLine(input, pos); continue; }
 
         auto word = readWord(input, pos);
@@ -1114,6 +1138,10 @@ ParseResult parsePbt(string input) {
         } else {
             assert(0, "Expected 'scope', 'permission', 'control', 'project', 'attestation', 'rites', 'eval', 'models', 'sentry', 'org', 'person', 'laye', or 'include'");
         }
+    }
+    for (; stamped < result.ritualCount; stamped++) {
+        result.rituals[stamped].pbt = pbt;
+        result.rituals[stamped].pbtVersion = pbtVersion;
     }
     return result;
 }

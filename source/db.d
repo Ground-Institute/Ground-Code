@@ -557,6 +557,10 @@ bool applySchema(sqlite3* db) {
     ensureColumn(db, "ritual_position", "rites", "TEXT");
     // Each rite's costgated clauses, comma-joined in step with rites, so the line draws the group.
     ensureColumn(db, "ritual_position", "costgates", "TEXT NOT NULL DEFAULT ''");
+    // "i need to be able to tell what version a ritual was given ritual performances"
+    // 「[Opus 5.6] The .pbt it was read from and that file's version. Empty in a row written before these.」
+    ensureColumn(db, "ritual_position", "pbt", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "ritual_position", "pbt_version", "TEXT NOT NULL DEFAULT ''");
 
     // Who carries the performance. SessionStart writes it, from inside the
     // background session that is doing the walk.

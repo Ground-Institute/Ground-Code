@@ -7,3 +7,14 @@ string revStamp(bool repository, const(char)[] head) {
     if (!repository || head is null) return "";
     return head.idup ~ "\n";
 }
+
+// "every ritual performance to say which version of its .pbt file it was given"
+/// 「[Opus 5.6] The line above each file in the sand: its name and the id git gives its bytes, so a copy」
+/// 「[Opus 5.6] outside its repository names the same version, and git finds the commits that hold it.」
+string pbtStamp(string name, const(char)[] text) {
+    import std.conv : to;
+    import std.digest : toHexString, LetterCase;
+    import std.digest.sha : sha1Of;
+    auto id = sha1Of("blob " ~ text.length.to!string ~ "\0" ~ text);
+    return "#pbt " ~ name ~ " " ~ toHexString!(LetterCase.lower)(id).idup ~ "\n";
+}
