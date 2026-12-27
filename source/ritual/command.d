@@ -42,6 +42,7 @@ Position preparePerformance(PR)(auto ref const PR parsed, size_t ritualIdx,
     p.id = st.pid.text();
     p.repo = parsed.rituals[ritualIdx].projectPath;
     p.pbt = parsed.rituals[ritualIdx].pbt;
+    p.pbtRepo = parsed.rituals[ritualIdx].pbtRepo;
     p.pbtVersion = parsed.rituals[ritualIdx].pbtVersion;
     p.pbtText = parsed.rituals[ritualIdx].pbtText;
 
