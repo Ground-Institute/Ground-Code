@@ -367,10 +367,11 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
     // PermissionRequest — auto-allow/deny permission dialogs
     if (event == HookEvent.PermissionRequest) {
         import permissionrequest : handlePermissionRequest;
-        import parse : extractToolName;
+        import asked : waitedOnThePerson;
+        auto answered = handlePermissionRequest(input, cwd, sessionId);
         // 「[Opus 5.6] It waits for the person, so its time is theirs and not a hook's.」
-        if (extractToolName(input) == "AskUserQuestion") outSkipTiming = true;
-        return handlePermissionRequest(input, cwd, sessionId);
+        if (waitedOnThePerson) outSkipTiming = true;
+        return answered;
     }
 
     // UserPromptSubmit — keyword controls
