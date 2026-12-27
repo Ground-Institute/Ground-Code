@@ -227,7 +227,8 @@ test-tools:
 	ldc2 -c -od=/tmp -I=tools tools/floor.d tools/floor_test.d
 	ldc2 -c -od=/tmp -I=tools tools/machine.d tools/machine_test.d
 	ldc2 -c -od=/tmp -I=tools tools/keep.d tools/keep_test.d
-	ldc2 -c -od=/tmp -I=tools tools/stamp.d tools/stamp_test.d
+	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-stamp-test -I=tools tools/stamp.d tools/stamp_test.d
+	/tmp/ground-stamp-test
 	ldc2 -c -od=/tmp -I=tools -I=source tools/press.d tools/cases.d tools/concept.d tools/notes.d source/fmt.d tools/press_test.d
 	ldc2 -c -od=/tmp -I=tools tools/notes.d tools/cases.d tools/notes_test.d
 

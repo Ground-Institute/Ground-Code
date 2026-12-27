@@ -15,7 +15,7 @@ import std.string : indexOf, splitLines, strip;
 import filelist : renderFileList;
 import openapi : renderRoutes;
 import libgit2 : Repo;
-import stamp : revStamp;
+import stamp : revStamp, pbtStamp, pbtEntry;
 
 // 「[Opus 5.5] What `git describe --tags --always` printed into .version, read by libgit2, and HEAD's whole id」
 // 「[Opus 5.5] into .rev: the engine names that commit when it asks for its comet (source/comet.d), where a」
@@ -209,19 +209,22 @@ void main() {
     }
 
     write(".ctfe/sand", sand);
+    write(".ctfe/sand.pbts", pbtTexts);
     // 「[Opus 5.5] make install keeps the count beside the sand it installs, and refuses one of none in its place (tools/keep.d).」
     write(".ctfe/sand.projects", format("%d\n", projects.length));
     stderr.writefln("wind: .ctfe/sand (%d bytes, %d files from %d projects)",
         sand.length, totalFiles, projects.length);
 
-    auto fl = floorText();
+    string floorPbts;
+    auto fl = floorText(floorPbts);
     write(".ctfe/floor", fl);
+    write(".ctfe/floor.pbts", floorPbts);
     stderr.writefln("wind: .ctfe/floor (%d bytes)", fl.length);
 }
 
 // "but the floor is always the same, everyonne get;s the same nice things by default. but you get way more with the real sand"
 // What every engine is built from: ground's tracked controls/*.pbt, and nothing beside them.
-string floorText() {
+string floorText(ref string pbts) {
     import floor : floorNames;
     string[] present;
     if (exists("controls")) {
@@ -240,7 +243,9 @@ string floorText() {
     }
     string out_;
     foreach (name; floorNames(present, tracked, repo)) {
-        out_ ~= cast(string) read("controls/" ~ name);
+        auto text = cast(string) read("controls/" ~ name);
+        out_ ~= pbtStamp(name, text) ~ text;
+        pbts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n') out_ ~= '\n';
     }
     return out_;
@@ -255,13 +260,17 @@ struct ProjectInfo {
 /// byte-stable across runs. Shallow on purpose — a controls dir is a flat set
 /// of pbt files, and recursing would make what compiles in depend on how
 /// someone happened to nest their folders.
+string pbtTexts;  // every file read, as it was read, under its version
+
 string readPbtDir(string dir) {
     string out_;
     auto entries = dirEntries(dir, "*.pbt", SpanMode.shallow)
         .array
         .sort!((a, b) => a.name < b.name);
     foreach (entry; entries) {
-        out_ ~= cast(string) read(entry.name);
+        auto text = cast(string) read(entry.name);
+        out_ ~= pbtStamp(baseName(entry.name), text) ~ text;
+        pbtTexts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n')
             out_ ~= '\n';
     }
