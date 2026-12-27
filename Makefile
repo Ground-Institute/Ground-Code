@@ -293,7 +293,7 @@ MACHINE_LOCAL = $(HOME)/.local/share/ground/sand/local
 ifneq ($(WORKTREE),)
 install:
 	@if ls $(MACHINE_LOCAL)/*.pbt >/dev/null 2>&1; then \
-		mkdir -p controls/local && rm -f controls/local/*.pbt && cp $(MACHINE_LOCAL)/*.pbt controls/local/; \
+		mkdir -p controls/local && rm -f controls/local/*.pbt && cp $(MACHINE_LOCAL)/*.pbt controls/local/ && rm -f controls/local/.origin && { [ ! -f $(MACHINE_LOCAL)/.origin ] || cp $(MACHINE_LOCAL)/.origin controls/local/; }; \
 	elif ! ls controls/local/*.pbt >/dev/null 2>&1; then \
 		echo "install: $(MACHINE_LOCAL) holds no controls, so this worktree's sand would be the floor"; exit 1; \
 	fi
@@ -311,6 +311,8 @@ install: build $(BINS) keep-sand
 	mkdir -p $(MACHINE_LOCAL)
 	rm -f $(MACHINE_LOCAL)/*.pbt
 	-cp controls/local/*.pbt $(MACHINE_LOCAL)/ 2>/dev/null
+	rm -f $(MACHINE_LOCAL)/.origin
+	-cp controls/local/.origin $(MACHINE_LOCAL)/ 2>/dev/null
 	mkdir -p $(PREFIX)/bin
 	for b in ground $(BINS); do cp $$b $(PREFIX)/bin/$$b.new && mv -f $(PREFIX)/bin/$$b.new $(PREFIX)/bin/$$b; done
 # "i want FLOOR+LOCALSAND+COMET"

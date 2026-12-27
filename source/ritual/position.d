@@ -43,6 +43,7 @@ struct Position {
     const(char)[] worktree;
     const(char)[] rites;   // comma-joined names, so the row renders alone
     const(char)[] pbt;        // the file its ritual was read from
+    const(char)[] pbtRepo;    // the repository that file is of, as owner/repo
     const(char)[] pbtVersion; // and that file's version, the id git gives its bytes
     const(char)[] pbtText;    // what that version says, carried only until the row is first written
     const(char)[] costgates; // each rite's costgated clauses, comma-joined in step with rites
