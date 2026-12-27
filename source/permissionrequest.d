@@ -34,6 +34,12 @@ int handlePermissionRequest(const(char)[] input, const(char)[] cwd, const(char)[
         return 0;
     }
 
+    // "it arrives to me on my phone / via laye / as a live activity / and i answer from my phone"
+    if (toolName == "AskUserQuestion") {
+        import asked : askOnThePhone;
+        return askOnThePhone(input, sessionId);
+    }
+
     if (result.decision == Decision.allow) {
         if (result.name.length > 0) {
             import db : attestControlFire;
