@@ -4,7 +4,7 @@ module sand.text;
 
 // The pbt the controls compile from. An engine (-d-version=Floor) is built from the floor, ground's
 // tracked controls alone, the same for everyone; make sand builds a sand from everything wind gathered.
-// SAND_PBTS is each of its files as it was read, under its version (tools/stamp.d).
+// 「[Opus 5.6] SAND_PBTS is each of its files as it was read, under its version (tools/stamp.d).」
 version (Floor) {
     enum SAND_TEXT = import(".ctfe/floor");
     enum SAND_PBTS = import(".ctfe/floor.pbts");
