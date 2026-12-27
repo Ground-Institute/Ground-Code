@@ -341,6 +341,7 @@ struct ParsedRitual {
     // "i need to be able to tell what version a ritual was given ritual performances"
     // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
     string pbt;
+    string pbtRepo;  // owner/repo, empty where nothing says it
     string pbtVersion;
     // "but what if its not git tracked"
     string pbtText;
@@ -983,34 +984,37 @@ ScopeSet mergeScopes(const ScopeSet* a, const ScopeSet* b, const ScopeSet* c) {
 // pbt wins: `key value` on a line, blocks for nesting, quotes only when needed.
 // Human-writeable, LLM-writeable, machine-parseable. No ceremony.
 
-// pbts is every file under its version, as wind read it: what each ritual's file said.
+// 「[Opus 5.6] pbts is every file under its version, as wind read it: what each ritual's file said.」
 ParseResult parsePbt(string input, string pbts = "") {
     ParseResult result;
     size_t pos = 0;
-    string pbt, pbtVersion, pbtText;
+    string pbt, pbtRepo, pbtVersion, pbtText;
     size_t stamped;
 
     while (pos < input.length) {
         for (; stamped < result.ritualCount; stamped++) {
             result.rituals[stamped].pbt = pbt;
+            result.rituals[stamped].pbtRepo = pbtRepo;
             result.rituals[stamped].pbtVersion = pbtVersion;
             result.rituals[stamped].pbtText = pbtText;
         }
         skipWS(input, pos);
         if (pos >= input.length) break;
 
-        // 「[Opus 5.6] wind's line above each file: #pbt <name> <version> (tools/stamp.d).」
+        // 「[Opus 5.6] wind's line above each file: #pbt <version> <owner/repo, or -> <name> (tools/stamp.d).」
         if (input.length - pos > 5 && input[pos .. pos + 5] == "#pbt ") {
             pos += 5;
             auto from = pos;
             skipLine(input, pos);
             auto line = input[from .. pos];
             while (line.length > 0 && line[$ - 1] == '\n') line = line[0 .. $ - 1];
-            size_t cut = line.length;
-            while (cut > 0 && line[cut - 1] != ' ') cut--;
-            assert(cut > 1 && line.length - cut == 40, "#pbt names a file and its version");
-            pbt = line[0 .. cut - 1];
-            pbtVersion = line[cut .. $];
+            assert(line.length > 41 && line[40] == ' ', "#pbt names a version, a repository and a file");
+            pbtVersion = line[0 .. 40];
+            size_t cut = 41;
+            while (cut < line.length && line[cut] != ' ') cut++;
+            assert(cut + 1 < line.length, "#pbt names a version, a repository and a file");
+            pbtRepo = line[41 .. cut] == "-" ? "" : line[41 .. cut];
+            pbt = line[cut + 1 .. $];
             pbtText = textOf(pbts, pbtVersion);
             continue;
         }
@@ -1144,6 +1148,7 @@ ParseResult parsePbt(string input, string pbts = "") {
     }
     for (; stamped < result.ritualCount; stamped++) {
         result.rituals[stamped].pbt = pbt;
+        result.rituals[stamped].pbtRepo = pbtRepo;
         result.rituals[stamped].pbtVersion = pbtVersion;
         result.rituals[stamped].pbtText = pbtText;
     }

@@ -9,16 +9,18 @@ private enum FIRST = "1111111111111111111111111111111111111111";
 private enum SECOND = "2222222222222222222222222222222222222222";
 
 private enum sand = parsePbt(
-    "#pbt orchard.pbt " ~ FIRST ~ "\n"
+    "#pbt " ~ FIRST ~ " alice/orchard orchard.pbt\n"
     ~ "rites fruit { APPLE { run: `true` } }\n"
     ~ "project { path: \"/alice/orchard\" ritual pick { fruit } }\n"
-    ~ "#pbt pond.pbt " ~ SECOND ~ "\n"
+    ~ "#pbt " ~ SECOND ~ " - pond.pbt\n"
     ~ "# a comment, which names no file\n"
     ~ "project { path: \"/alice/pond\" ritual swim { fruit } }\n");
 
 static assert(sand.ritualCount == 2);
 static assert(sand.rituals[0].pbt == "orchard.pbt" && sand.rituals[0].pbtVersion == FIRST);
 static assert(sand.rituals[1].pbt == "pond.pbt" && sand.rituals[1].pbtVersion == SECOND);
+// 「[Opus 5.6] The repository the file is of; one whose repository nothing named says none.」
+static assert(sand.rituals[0].pbtRepo == "alice/orchard" && sand.rituals[1].pbtRepo == "");
 
 // 「[Opus 5.6] A ritual in a text no file was named for says no version, rather than a wrong one.」
 private enum bare = parsePbt("rites fruit { APPLE { run: `true` } }\n"
@@ -57,7 +59,7 @@ unittest {
 // 「[Opus 5.6] no commit holds is opened from the store.」
 private enum pond = "project { path: \"/alice/pond\" ritual swim { fruit } }\n";
 private enum withTexts = parsePbt(
-    "rites fruit { APPLE { run: `true` } }\n#pbt pond.pbt " ~ SECOND ~ "\n" ~ pond,
+    "rites fruit { APPLE { run: `true` } }\n#pbt " ~ SECOND ~ " alice/pond pond.pbt\n" ~ pond,
     FIRST ~ " 9\nnot this\n\n" ~ SECOND ~ " 54\n" ~ pond ~ "\n");
 static assert(pond.length == 54);
 static assert(withTexts.rituals[0].pbtText == pond);
@@ -83,6 +85,13 @@ unittest {
     }
     assert(oneNumber(db, "SELECT count(*) FROM ritual_position\0") == 2);
     assert(oneNumber(db, "SELECT count(*) FROM pbt_text\0") == 1, "each version's text once");
+    assert(oneNumber(db, "SELECT count(*) FROM ritual_position WHERE pbt_repo = 'alice/pond'\0") == 2);
+    // 「[Opus 5.6] And one row for the node, which waits in the stream as every row does.」
+    assert(oneNumber(db, "SELECT count(*) FROM attestations WHERE json_extract(predicates, '$[0]') = 'pbt:text' "
+        ~ "AND json_extract(attributes, '$.version') = '" ~ SECOND ~ "' AND json_extract(attributes, '$.repo') = 'alice/pond' "
+        ~ "AND json_extract(attributes, '$.pbt') = 'pond.pbt' "
+        ~ "AND json_extract(attributes, '$.text') = (SELECT text FROM pbt_text) AND qntx_at = 0\0") == 1);
+    assert(oneNumber(db, "SELECT count(*) FROM attestations\0") == 1);
     assert(oneNumber(db, "SELECT count(*) FROM ritual_position r JOIN pbt_text t ON t.version = r.pbt_version "
         ~ "WHERE t.text = 'project { path: \"/alice/pond\" ritual swim { fruit } }\n'\0") == 2);
 }

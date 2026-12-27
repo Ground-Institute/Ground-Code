@@ -560,6 +560,7 @@ bool applySchema(sqlite3* db) {
     // "i need to be able to tell what version a ritual was given ritual performances"
     // 「[Opus 5.6] The .pbt it was read from and that file's version. Empty in a row written before these.」
     ensureColumn(db, "ritual_position", "pbt", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "ritual_position", "pbt_repo", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "ritual_position", "pbt_version", "TEXT NOT NULL DEFAULT ''");
     // "but what if its not git tracked"
     // 「[Opus 5.6] What each version performed says, once, so a version no commit holds can be read.」
