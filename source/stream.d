@@ -979,6 +979,136 @@ unittest {
     assert(p.take == STREAM_TAKE_MOST, "the claim stops growing at its ceiling");
 }
 
+// "its really important the stream ground produces stops hammering the box"
+// 「[Opus 5.6] When the skies send next, and at what pace: one turn for all of them, kept beside the」
+// 「[Opus 5.6] store as stream-turn. Each sky sending for itself, the 45 on l put 2.7 lines in a post」
+// 「[Opus 5.6] on 2026-12-25, and each asked after a node that was away.」
+struct Turn {
+    Pace pace;
+    long next;
+}
+
+// 「[Opus 5.6] One post in this many seconds, from all the skies of a store together.」
+enum STREAM_EVERY = 5;
+
+// 「[Opus 5.6] A turn as it is kept: next, take and wait. What is not one is a turn that is due.」
+Turn turnOf(const(char)[] content) {
+    long[3] v;
+    size_t k = 0;
+    bool digit = false;
+    foreach (c; content) {
+        if (c >= '0' && c <= '9') {
+            if (k == v.length || v[k] > long.max / 10 - 1) return Turn.init;
+            v[k] = v[k] * 10 + (c - '0');
+            digit = true;
+        } else if (c == ' ' || c == '\n') {
+            if (!digit) return Turn.init;
+            digit = false;
+            k++;
+        } else return Turn.init;
+    }
+    if (digit || k != v.length) return Turn.init;
+    if (v[1] < 1 || v[1] > STREAM_TAKE_MOST || v[2] > STREAM_WAIT_MOST) return Turn.init;
+    Turn t;
+    t.next = v[0];
+    t.pace.take = v[1];
+    t.pace.wait = v[2];
+    return t;
+}
+
+// 「[Opus 5.6] A next further off than the longest wait is a clock that was set back, and is due.」
+bool turnDue(const ref Turn t, long now) {
+    return now >= t.next || t.next - now > STREAM_WAIT_MOST;
+}
+
+// 「[Opus 5.6] Whether a line waits that is not to wait for the next turn: a session's push, or the end」
+// 「[Opus 5.6] of its turn. A push starts QNTX-Provenance's landing on k, which reads what was written up to」
+// 「[Opus 5.6] then and does not look again. Asked of the first lines waiting, by the index the claim reads」
+// 「[Opus 5.6] by, and without the write lock.」
+bool wantedAtOnce(sqlite3* db) {
+    enum COMMAND = "coalesce(json_extract(attributes, '$.tool_input.command'), '')";
+    enum sql = "SELECT 1 FROM (SELECT json_extract(predicates, '$[0]') AS said, attributes FROM attestations "
+        ~ "WHERE qntx_at <= 0 AND qntx_at = 0 AND NOT " ~ REFUSED_SQL ~ " ORDER BY rowid LIMIT 256) "
+        ~ "WHERE said = 'Stop' OR (said = 'PreToolUse' AND (instr(" ~ COMMAND ~ ", 'git push') > 0 "
+        ~ "OR instr(" ~ COMMAND ~ ", 'gh pr ready') > 0 OR instr(" ~ COMMAND ~ ", 'gh pr merge') > 0)) LIMIT 1\0";
+    if (db is null) return false;
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    scope (exit) sqlite3_finalize(stmt);
+    return sqlite3_step(stmt) == SQLITE_ROW;
+}
+
+private extern (C) int flock(int fd, int operation);
+private enum LOCK_EX = 2;
+private enum LOCK_NB = 4;
+
+// 「[Opus 5.6] stream-turn, locked for this sky; -1 with errno when it would not open, -2 when another」
+// 「[Opus 5.6] sky holds it. The lock goes with the file's closing, a killed sky's as well.」
+private int turnTaken() {
+    import core.sys.posix.fcntl : open, O_CREAT, O_RDWR;
+    import core.sys.posix.unistd : close;
+    import db : storeDir;
+    __gshared ZBuf at;
+    at.reset();
+    at.put(storeDir());
+    at.put("/stream-turn");
+    auto fd = open(at.ptr(), O_CREAT | O_RDWR, 420);
+    if (fd < 0) return -1;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) { close(fd); return -2; }
+    return fd;
+}
+
+// 「[Opus 5.6] A sky's turn at the stream: whether it was one, and in `pass` what it came to. The lock」
+// 「[Opus 5.6] is held through the post, so a second sky sends nothing beside it, and lines leave in the」
+// 「[Opus 5.6] order they were written: each sky claiming beside the others, 6 of 4498 on l landed after a」
+// 「[Opus 5.6] later line of their own session (2026-12-25, 10:00 to 11:00 UTC). A turn that cannot be」
+// 「[Opus 5.6] kept is said, and the sky goes on by the one it remembers: no line waits on that file.」
+bool streamTurn(alias send = streamPass)(sqlite3* db, const(char)[] url, long pid, long now,
+                                         ref Turn turn, ref long posted, ref Pass pass) {
+    import core.sys.posix.unistd : close, read, write, lseek, ftruncate;
+    import core.stdc.stdio : SEEK_SET, snprintf;
+
+    auto fd = turnTaken();
+    if (fd == -2) return false;
+    if (fd == -1 && turnDue(turn, now)) turnNotKept("stream-turn would not open");
+    scope (exit) if (fd >= 0) close(fd);
+    if (fd >= 0) {
+        char[96] kept = 0;
+        auto n = read(fd, kept.ptr, kept.length);
+        turn = n > 0 ? turnOf(kept[0 .. n]) : Turn.init;
+    }
+    // 「[Opus 5.6] A node that is away is waited for all the same.」
+    if (!turnDue(turn, now) && (turn.pace.wait > 0 || !wantedAtOnce(db))) return false;
+
+    pass = send(db, url, pid, now, turn.pace.take, posted);
+    if (pass.ok) {
+        // 「[Opus 5.6] Nothing to send takes no turn: the next line is not made to wait for it.」
+        if (!pass.sent) return true;
+        paceLanded(turn.pace, pass.grow);
+        turn.next = now + STREAM_EVERY;
+    } else {
+        paceFailed(turn.pace);
+        turn.next = now + turn.pace.wait;
+    }
+    if (fd >= 0) {
+        char[96] line = 0;
+        auto n = snprintf(line.ptr, line.length, "%lld %lld %lld\n", turn.next, turn.pace.take, turn.pace.wait);
+        if (n <= 0 || lseek(fd, 0, SEEK_SET) != 0 || write(fd, line.ptr, n) != n || ftruncate(fd, n) != 0)
+            turnNotKept("stream-turn was not written");
+    }
+    return true;
+}
+
+private void turnNotKept(string what) {
+    import core.stdc.errno : errno;
+    import core.stdc.string : strerror;
+    import errors : sayQuietly;
+    auto e = strerror(errno);
+    size_t n = 0;
+    while (e !is null && e[n] != 0) n++;
+    sayQuietly("sky.stream-turn", what, -1, "", "", e[0 .. n]);
+}
+
 // "If you want the stream itself held, say so"
 // "yes"
 // The stream is held while stream.hold stands beside the store: every row stays

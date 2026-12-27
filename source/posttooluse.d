@@ -146,6 +146,14 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
     // it is shared, and the whole payload below is still `input`.
     auto toolOutput = extractToolOutput(input);
 
+    {
+        import asked : anyKept, answeredInTheTerminal, saidWhyNotOnThePhone;
+        if (anyKept(sessionId)) {
+            answeredInTheTerminal(input, sessionId);
+            if (toolName == "AskUserQuestion" && saidWhyNotOnThePhone(input, sessionId)) return 0;
+        }
+    }
+
     // 「[Opus 5.5] The PII check doesn't run in the moment, so development stays frictionless.」
     updatedOutput = null;
     updatedSaid = null;

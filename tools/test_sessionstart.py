@@ -63,5 +63,17 @@ echo '{"subscriptionType":"max"}'
     output = hook("compact", permission_mode="bypassPermissions")
     assert "plan max" in output["systemMessage"], output
     assert marker.exists(), "Claude should still refresh its own stale plan"
+    # "yes, i want to reach any agent from anywhere"
+    # 「[Opus 5.6] A start that knows no node says that the session has no key; one that knows a node does not.」
+    keyless = "This session has no key and no name"
+    nodes = home / ".local/share/ground/nodes.pbt"
+    said = hook("startup")["hookSpecificOutput"]["additionalContext"]
+    assert keyless in said and str(nodes) in said, said
+    nodes.write_text('qntx {\n  colour: "red"\n}\n')
+    said = hook("startup")["hookSpecificOutput"]["additionalContext"]
+    assert keyless in said and "colour is none of them" in said, said
+    nodes.write_text('qntx {\n  url: "http://127.0.0.1:9"\n}\n')
+    said = hook("startup")["hookSpecificOutput"]["additionalContext"]
+    assert keyless not in said, said
     db.close()
 print("SessionStart: Codex has no Claude plan; Claude retains cached and refreshed plans.")

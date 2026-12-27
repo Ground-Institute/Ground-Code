@@ -230,3 +230,19 @@ unittest {
     assert(nextClaimed(db, 7, c.rowid, c));
     assert(indexOf(c.body_.slice(), `"name":"Ma\"ria"`) >= 0, c.body_.slice());
 }
+
+// "yes, i want to reach any agent from anywhere"
+// 「[Opus 5.6] On t, 2026-12-20, five sessions started where nothing named a node. None got a key, and nothing said so.」
+unittest {
+    import zbuf : ZBuf;
+    ZBuf o;
+    putKeyless(o, "", "/h/.local/share/ground/nodes.pbt");
+    assert(o.slice() == "This session has no key and no name, so nothing sent to it arrives: "
+        ~ "no node is named, by ground's controls or in /h/.local/share/ground/nodes.pbt", o.slice());
+
+    // 「[Opus 5.6] A nodes.pbt that does not read is why, in its own words.」
+    o.reset();
+    putKeyless(o, "nodes.pbt line 3: only qntx blocks name nodes here", "/h/nodes.pbt");
+    assert(o.slice() == "This session has no key and no name, so nothing sent to it arrives: "
+        ~ "nodes.pbt line 3: only qntx blocks name nodes here", o.slice());
+}

@@ -15,7 +15,7 @@ import std.string : indexOf, splitLines, strip;
 import filelist : renderFileList;
 import openapi : renderRoutes;
 import libgit2 : Repo;
-import stamp : revStamp;
+import stamp : revStamp, pbtStamp, pbtEntry, slugOf;
 
 // 「[Opus 5.5] What `git describe --tags --always` printed into .version, read by libgit2, and HEAD's whole id」
 // 「[Opus 5.5] into .rev: the engine names that commit when it asks for its comet (source/comet.d), where a」
@@ -91,7 +91,7 @@ void main() {
     foreach (dir; ["controls", "controls/local"]) {
         if (!exists(dir)) continue;
         seenDirs[realDir(dir)] = true;
-        sand ~= readPbtDir(dir);
+        sand ~= readPbtDir(dir, repoOf(dir, dir == "controls/local"));
     }
 
     // --- Phase 1b: pull each declared project's own controls into sand ---
@@ -122,7 +122,7 @@ void main() {
         }
         // This machine's own repository was read already, as controls/local.
         auto own = buildNormalizedPath(absolutePath(proj.path ~ "/controls"));
-        if (exists(own) && isDir(own) && !(realDir(own) in seenDirs) && namesNode(readPbtDir(own))) {
+        if (exists(own) && isDir(own) && !(realDir(own) in seenDirs) && namesNode(readPbtDir(own, ""))) {
             stderr.writefln("wind: skip %s (a machine's controls, which go only into its own machine's sand)", own);
             continue;
         }
@@ -131,7 +131,10 @@ void main() {
             if (!exists(dir) || !isDir(dir)) continue;
             if (realDir(dir) in seenDirs) continue;
             seenDirs[realDir(dir)] = true;
-            auto pulled = readPbtDir(dir);
+            // 「[Opus 5.6] As the project says it, which is as GitHub names it; else as its remote does.」
+            auto named = findProjectWithKey(sand, proj.path, "origin");
+            auto repo = named >= 0 ? findKeyInBlock(sand, cast(size_t) named, "origin") : repoOf(dir, false);
+            auto pulled = readPbtDir(dir, repo);
             if (pulled.length == 0) continue;
             sand ~= pulled;
             stderr.writefln("wind: + %s", dir);
@@ -149,7 +152,7 @@ void main() {
         }
         if (realDir(norm) in seenDirs) continue;
         seenDirs[realDir(norm)] = true;
-        auto pulled = readPbtDir(norm);
+        auto pulled = readPbtDir(norm, repoOf(norm, false));
         if (pulled.length == 0) continue;
         sand ~= pulled;
         stderr.writefln("wind: include %s", norm);
@@ -209,19 +212,22 @@ void main() {
     }
 
     write(".ctfe/sand", sand);
+    write(".ctfe/sand.pbts", pbtTexts);
     // 「[Opus 5.5] make install keeps the count beside the sand it installs, and refuses one of none in its place (tools/keep.d).」
     write(".ctfe/sand.projects", format("%d\n", projects.length));
     stderr.writefln("wind: .ctfe/sand (%d bytes, %d files from %d projects)",
         sand.length, totalFiles, projects.length);
 
-    auto fl = floorText();
+    string floorPbts;
+    auto fl = floorText(floorPbts);
     write(".ctfe/floor", fl);
+    write(".ctfe/floor.pbts", floorPbts);
     stderr.writefln("wind: .ctfe/floor (%d bytes)", fl.length);
 }
 
 // "but the floor is always the same, everyonne get;s the same nice things by default. but you get way more with the real sand"
 // What every engine is built from: ground's tracked controls/*.pbt, and nothing beside them.
-string floorText() {
+string floorText(ref string pbts) {
     import floor : floorNames;
     string[] present;
     if (exists("controls")) {
@@ -240,7 +246,9 @@ string floorText() {
     }
     string out_;
     foreach (name; floorNames(present, tracked, repo)) {
-        out_ ~= cast(string) read("controls/" ~ name);
+        auto text = cast(string) read("controls/" ~ name);
+        out_ ~= pbtStamp(repoOf("controls", false), name, text) ~ text;
+        pbts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n') out_ ~= '\n';
     }
     return out_;
@@ -251,17 +259,33 @@ struct ProjectInfo {
     bool envOnly;
 }
 
+/// 「[Opus 5.6] The repository a controls directory is of, as owner/repo. Copies stand in none: whoever」
+/// 「[Opus 5.6] copied them says it in .origin beside them, and where nobody did, none is said.」
+string repoOf(string dir, bool copies) {
+    if (exists(dir ~ "/.origin")) return (cast(string) read(dir ~ "/.origin")).strip();
+    if (copies) return "";
+    Repo g;
+    if (!g.open(dir)) return "";
+    scope (exit) g.close();
+    auto url = g.remoteUrl("origin");
+    return url is null ? "" : slugOf(url.idup);
+}
+
+string pbtTexts;  // every file read, as it was read, under its version
+
 /// Concatenate every *.pbt directly in `dir`, filename-sorted so sand is
 /// byte-stable across runs. Shallow on purpose — a controls dir is a flat set
 /// of pbt files, and recursing would make what compiles in depend on how
 /// someone happened to nest their folders.
-string readPbtDir(string dir) {
+string readPbtDir(string dir, string repo) {
     string out_;
     auto entries = dirEntries(dir, "*.pbt", SpanMode.shallow)
         .array
         .sort!((a, b) => a.name < b.name);
     foreach (entry; entries) {
-        out_ ~= cast(string) read(entry.name);
+        auto text = cast(string) read(entry.name);
+        out_ ~= pbtStamp(repo, baseName(entry.name), text) ~ text;
+        pbtTexts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n')
             out_ ~= '\n';
     }

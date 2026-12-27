@@ -46,6 +46,16 @@ const(char)[] givenAs(const(char)[] giver) {
     return "";
 }
 
+// "yes, i want to reach any agent from anywhere"
+// 「[Opus 5.6] A session gets its key where it is named, and is named at a node. With none known it has neither,」
+// 「[Opus 5.6] and says so where it starts: why is what nodes.pbt was refused for, empty where nothing names one.」
+void putKeyless(ref ZBuf o, const(char)[] why, const(char)[] nodesAt) {
+    o.put("This session has no key and no name, so nothing sent to it arrives: ");
+    if (why.length > 0) { o.put(why); return; }
+    o.put("no node is named, by ground's controls or in ");
+    o.put(nodesAt);
+}
+
 // Whether the person said this name to the session: it stands in a prompt of
 // theirs, as ground wrote each one down.
 bool userSaid(const(char)[] sessionId, const(char)[] name) {
@@ -355,13 +365,12 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
     return 1;
 }
 
-// What Claude Code calls the session whose process is pid: `name` in
+// 「[Fable 5.2] What Claude Code keeps of the session whose process is pid, as it stands:」
 // 「[Opus 5.5] $CLAUDE_CONFIG_DIR/sessions/<pid>.json, else ~/.claude/sessions/<pid>.json,」
 // 「[Opus 5.5] where Claude Code keeps it. Null when there is none.」
-const(char)[] harnessName(int pid, char[] buf) {
+const(char)[] harnessFile(int pid, char[] into) {
     import core.stdc.stdlib : getenv;
     import core.stdc.stdio : fopen, fread, fclose;
-    import parse : extractJsonString;
     auto base = getenv("CLAUDE_CONFIG_DIR\0".ptr);
     const(char)[] tail = "/sessions/";
     if (base is null || base[0] == 0) {
@@ -379,10 +388,17 @@ const(char)[] harnessName(int pid, char[] buf) {
     path.put(".json");
     auto f = fopen(path.ptr(), "r");
     if (f is null) return null;
-    __gshared char[8192] json;
-    auto got = fread(json.ptr, 1, json.length, f);
+    auto got = fread(into.ptr, 1, into.length, f);
     fclose(f);
-    return extractJsonString(json[0 .. got], `"name"`, buf.ptr, buf.length);
+    return into[0 .. got];
+}
+
+// What Claude Code calls the session whose process is pid: `name` in that file.
+const(char)[] harnessName(int pid, char[] buf) {
+    import parse : extractJsonString;
+    __gshared char[8192] json;
+    auto kept = harnessFile(pid, json[]);
+    return kept is null ? null : extractJsonString(kept, `"name"`, buf.ptr, buf.length);
 }
 
 // ground name <name>: the session this ground runs in names itself, at the

@@ -87,6 +87,12 @@ RiteAttrs riteRecord(const Position p, const(char)[] rite, Verdict v, int code,
     a.put(micWord(p.mic));
     a.put(`","parent":"`);
     a.putEscaped(p.parent);
+    a.put(`","pbt":"`);
+    a.putEscaped(p.pbt);
+    a.put(`","pbt_repo":"`);
+    a.putEscaped(p.pbtRepo);
+    a.put(`","pbt_version":"`);
+    a.putEscaped(p.pbtVersion);
     a.put(`"}`);
     return a;
 }

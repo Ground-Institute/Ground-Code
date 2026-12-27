@@ -32,6 +32,7 @@ private enum {
     CURLOPT_WRITEFUNCTION  = 20_011,
     CURLOPT_TIMEOUT        = 13,
     CURLOPT_POSTFIELDS     = 10_015,
+    CURLOPT_CAINFO         = 10_065,
     CURLOPT_USERAGENT      = 10_018,
     CURLOPT_HTTPHEADER     = 10_023,
     CURLOPT_POSTFIELDSIZE  = 60,
@@ -89,6 +90,33 @@ struct Http {
 // 「[Opus 5.5] whoever's intention failed. A 4xx refuses what was asked, and is the asker's.」
 bool unserved(int status) {
     return status < 200 || status >= 500 || status == 429;
+}
+
+// "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
+// 「[Opus 5.6] Where a Linux keeps the certificates it trusts. The release is built in Alpine, whose libcurl knows」
+// 「[Opus 5.6] /etc/ssl/cert.pem alone: on t, a NixOS, 2026-12-25, every https request of ground's failed on it.」
+// 「[Opus 5.6] Debian, Ubuntu and NixOS keep the second, Fedora the third.」
+immutable string[3] CERTIFICATES = [
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+];
+
+// 「[Opus 5.6] The file certificates are read from: the one named, else the first that is there. Null is」
+// 「[Opus 5.6] neither, and libcurl keeps what it was built with, whose refusal says the path.」
+const(char)* certificates(const(char)* named, const(string)[] places, scope bool delegate(const(char)*) @nogc nothrow there) {
+    if (named !is null && named[0] != 0) return named;
+    foreach (place; places) if (there(place.ptr)) return place.ptr;
+    return null;
+}
+
+private void setCertificates(void* h) {
+    version (linux) {
+        import core.stdc.stdlib : getenv;
+        import core.sys.posix.unistd : access, R_OK;
+        auto at = certificates(getenv("SSL_CERT_FILE\0".ptr), CERTIFICATES[], (const(char)* p) => access(p, R_OK) == 0);
+        if (at !is null) curl_easy_setopt(h, CURLOPT_CAINFO, at);
+    }
 }
 
 private struct Sink {
@@ -207,6 +235,7 @@ private Http perform(const(char)[] url, const(char)[] body_, bool isPost,
     char[CURL_ERROR_SIZE] errBuf = 0;
 
     curl_easy_setopt(h, CURLOPT_URL, urlZ.ptr());
+    setCertificates(h);
     curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, protoZ.ptr());
     curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(h, CURLOPT_TIMEOUT, cast(long) timeoutSec);
@@ -332,6 +361,7 @@ private Http getToFile(const(char)[] url, const(char)[] token, bool signs, const
 
     char[CURL_ERROR_SIZE] errBuf = 0;
     curl_easy_setopt(h, CURLOPT_URL, urlZ.ptr());
+    setCertificates(h);
     curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, protoZ.ptr());
     curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(h, CURLOPT_TIMEOUT, cast(long) timeoutSec);

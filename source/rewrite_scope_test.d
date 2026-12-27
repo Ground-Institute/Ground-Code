@@ -131,3 +131,19 @@ scope {
 enum keepOneParsed = parsePbt(keepOneInput);
 static assert(keepOneParsed.ctrlPool[0].keepCount == 1);
 static assert(keepOneParsed.ctrlPool[0].keeps[0] == "https://api.acme.example");
+
+// "the solution isnt to block python"
+// "it's to also be able to deal with that somehow"
+// "like how we do phone numbers right ?"
+// 「[Opus 5.6] A name a rewrite holds, in a line a commit or a push adds, is found whatever wrote the line.」
+import control_handlers : addedStanding;
+
+enum PATCH = "--- a/ACME.txt\n+++ b/ACME.txt\n-ACME was here\n+made at ACME\n";
+enum GONE = "--- a/x\n+++ b/ACME.txt\n-ACME was here\n+made at geology\n";
+enum HOMED = "+++ b/x\n+in /Users/acme/code\n";
+
+static assert(addedStanding(golem(), PATCH, "/x/teranos/ground", "", "/Users/acme").pair == "ACME|geology");
+static assert(addedStanding(golem(), GONE, "/x/teranos/ground", "", "/Users/acme").done, "a line that goes, and a file's name, add nothing");
+static assert(addedStanding(golem(), HOMED, "/x/teranos/ground", "", "/Users/acme").pair == "$HOME|/home/golem");
+static assert(addedStanding(golem(), PATCH, "/x/clean", "", "/Users/acme").done, "a rewrite that does not stand here finds nothing");
+static assert(addedStanding(keeping(), "+at https://api.acme.example\n", "/x/teranos/ground", "", "").done, "a kept string is written as it is");

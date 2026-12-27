@@ -75,4 +75,15 @@ else
   echo "unconfigured: hook events and the courier opened no connection"
 fi
 
+# "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
+# 「[Opus 5.6] With a node named, it is asked over https by the certificates this machine keeps. github.com」
+# 「[Opus 5.6] stands in for the node: any answer of its is an answer, and one that never came is not.」
+apt-get install -y -qq ca-certificates >/dev/null
+mkdir -p /tmp/named/.local/share/ground
+printf 'qntx {\n  url: "https://github.com"\n}\n' > /tmp/named/.local/share/ground/nodes.pbt
+env -i HOME=/tmp/named PATH="$PATH" CLAUDE_CODE_SESSION_ID=stranger timeout 20 "$dir/ground" name Stranger > /tmp/said 2>&1 < /dev/null || true
+echo "== ground name, at a node over https"
+head -c 400 /tmp/said; echo
+grep -q -F 'https://github.com/auth/admit answered ' /tmp/said || fail "a node over https gave ground no answer"
+
 exit "$failed"
