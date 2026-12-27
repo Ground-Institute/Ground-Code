@@ -985,7 +985,7 @@ ScopeSet mergeScopes(const ScopeSet* a, const ScopeSet* b, const ScopeSet* c) {
 // pbt wins: `key value` on a line, blocks for nesting, quotes only when needed.
 // Human-writeable, LLM-writeable, machine-parseable. No ceremony.
 
-// pbts is every file under its version, as wind read it: what each ritual's file said.
+// 「[Opus 5.6] pbts is every file under its version, as wind read it: what each ritual's file said.」
 ParseResult parsePbt(string input, string pbts = "") {
     ParseResult result;
     size_t pos = 0;
