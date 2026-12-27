@@ -343,6 +343,8 @@ struct ParsedRitual {
     // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
     string pbt;
     string pbtVersion;
+    // "but what if its not git tracked"
+    string pbtText;
     ParsedRiteRef[16] refs;
     size_t refCount;
 }
@@ -983,16 +985,18 @@ ScopeSet mergeScopes(const ScopeSet* a, const ScopeSet* b, const ScopeSet* c) {
 // pbt wins: `key value` on a line, blocks for nesting, quotes only when needed.
 // Human-writeable, LLM-writeable, machine-parseable. No ceremony.
 
-ParseResult parsePbt(string input) {
+// pbts is every file under its version, as wind read it: what each ritual's file said.
+ParseResult parsePbt(string input, string pbts = "") {
     ParseResult result;
     size_t pos = 0;
-    string pbt, pbtVersion;
+    string pbt, pbtVersion, pbtText;
     size_t stamped;
 
     while (pos < input.length) {
         for (; stamped < result.ritualCount; stamped++) {
             result.rituals[stamped].pbt = pbt;
             result.rituals[stamped].pbtVersion = pbtVersion;
+            result.rituals[stamped].pbtText = pbtText;
         }
         skipWS(input, pos);
         if (pos >= input.length) break;
@@ -1009,6 +1013,7 @@ ParseResult parsePbt(string input) {
             assert(cut > 1 && line.length - cut == 40, "#pbt names a file and its version");
             pbt = line[0 .. cut - 1];
             pbtVersion = line[cut .. $];
+            pbtText = textOf(pbts, pbtVersion);
             continue;
         }
         if (input[pos] == '#') { skipLine(input, pos); continue; }
@@ -1142,11 +1147,27 @@ ParseResult parsePbt(string input) {
     for (; stamped < result.ritualCount; stamped++) {
         result.rituals[stamped].pbt = pbt;
         result.rituals[stamped].pbtVersion = pbtVersion;
+        result.rituals[stamped].pbtText = pbtText;
     }
     return result;
 }
 
 private:
+
+// 「[Opus 5.6] Entries of <version> <length>, a line break, the text and a line break.」
+string textOf(string pbts, string wanted) {
+    size_t at;
+    while (at < pbts.length) {
+        auto id = pbts[at .. at + 40];
+        at += 41;
+        size_t n;
+        for (; pbts[at] != '\n'; at++) n = n * 10 + (pbts[at] - '0');
+        at++;
+        if (id == wanted) return pbts[at .. at + n];
+        at += n + 1;
+    }
+    return "";
+}
 
 import lexer : skipWS, skipLine, expect, colon, splitMode, readWord, readName, readValue, parseInt;
 import pbt.read : isNameStart;

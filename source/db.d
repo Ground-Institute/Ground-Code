@@ -561,6 +561,11 @@ bool applySchema(sqlite3* db) {
     // 「[Opus 5.6] The .pbt it was read from and that file's version. Empty in a row written before these.」
     ensureColumn(db, "ritual_position", "pbt", "TEXT NOT NULL DEFAULT ''");
     ensureColumn(db, "ritual_position", "pbt_version", "TEXT NOT NULL DEFAULT ''");
+    // "but what if its not git tracked"
+    // 「[Opus 5.6] What each version performed says, once, so a version no commit holds can be read.」
+    enum pbtTextSchema = "CREATE TABLE IF NOT EXISTS pbt_text (version TEXT PRIMARY KEY, "
+        ~ "text TEXT NOT NULL, first_performance TEXT NOT NULL)\0";
+    sqlite3_exec(db, pbtTextSchema.ptr, null, null, null);
 
     // Who carries the performance. SessionStart writes it, from inside the
     // background session that is doing the walk.

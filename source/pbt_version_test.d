@@ -50,3 +50,39 @@ unittest {
     got = byPerformanceId(db, p.id);
     assert(got.valid && got.p.pbtVersion == SECOND);
 }
+
+// "but what if its not git tracked"
+// "what if i make a small change, run the ritual again,"
+// 「[Opus 5.6] The text a version names is kept by ground the first time it is performed, so a version」
+// 「[Opus 5.6] no commit holds is opened from the store.」
+private enum pond = "project { path: \"/alice/pond\" ritual swim { fruit } }\n";
+private enum withTexts = parsePbt(
+    "rites fruit { APPLE { run: `true` } }\n#pbt pond.pbt " ~ SECOND ~ "\n" ~ pond,
+    FIRST ~ " 9\nnot this\n\n" ~ SECOND ~ " 54\n" ~ pond ~ "\n");
+static assert(pond.length == 54);
+static assert(withTexts.rituals[0].pbtText == pond);
+
+private long oneNumber(sqlite3* db, string sql) {
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_stmt, sqlite3_column_int64, SQLITE_ROW;
+    sqlite3_stmt* st;
+    assert(sqlite3_prepare_v2(db, sql.ptr, -1, &st, null) == SQLITE_OK);
+    scope (exit) sqlite3_finalize(st);
+    assert(sqlite3_step(st) == SQLITE_ROW);
+    return sqlite3_column_int64(st, 0);
+}
+
+unittest {
+    static immutable parsed = withTexts;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    scope (exit) sqlite3_close(db);
+    assert(applySchema(db));
+    foreach (at; [1_798_000_000L, 1_798_000_060L]) {
+        Staged st;
+        assert(writePosition(db, preparePerformance(parsed, 0, "/alice/pond", at, st)));
+    }
+    assert(oneNumber(db, "SELECT count(*) FROM ritual_position\0") == 2);
+    assert(oneNumber(db, "SELECT count(*) FROM pbt_text\0") == 1, "each version's text once");
+    assert(oneNumber(db, "SELECT count(*) FROM ritual_position r JOIN pbt_text t ON t.version = r.pbt_version "
+        ~ "WHERE t.text = 'project { path: \"/alice/pond\" ritual swim { fruit } }\n'\0") == 2);
+}

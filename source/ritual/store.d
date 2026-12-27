@@ -69,7 +69,31 @@ bool writePosition(DB)(DB db, const Position p) {
                   0, rc, "", cast(string) p.ritual, "", "", "");
         return false;
     }
+    if (p.pbtText.length > 0) keepPbtText(db, p);
     return true;
+}
+
+// "but what if its not git tracked"
+// 「[Opus 5.6] The text of the version this performance was given, the first time it is performed.」
+// 「[Opus 5.6] One that could not be kept is an error said, and the performance goes on.」
+private void keepPbtText(DB)(DB db, const Position p) {
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
+                sqlite3_stmt, SQLITE_OK, SQLITE_DONE, SQLITE_TRANSIENT;
+    import exec : emitError;
+
+    enum sql = "INSERT OR IGNORE INTO pbt_text (version, text, first_performance) VALUES (?1, ?2, ?3)\0";
+    sqlite3_stmt* stmt;
+    auto rc = sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null);
+    if (rc == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, p.pbtVersion.ptr, cast(int) p.pbtVersion.length, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 2, p.pbtText.ptr, cast(int) p.pbtText.length, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 3, p.id.ptr, cast(int) p.id.length, SQLITE_TRANSIENT);
+        rc = sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+    }
+    if (rc != SQLITE_DONE)
+        emitError("ritual.pbt.keep", "could not keep the text of the .pbt version this performance was given",
+                  0, rc, "", cast(string) p.ritual, "", cast(string) p.id, cast(string) p.pbtVersion);
 }
 
 // The latest performance of a repo, whatever state it is in. Survives the
