@@ -1328,6 +1328,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
         mcpMsgBuf = Buf.init;
 
         foreach (ref sc; allScopes) {
+            if (rewritesLifted) break;
             if (sc.mcpTool.length == 0) continue;
             if (!scopeMatches(sc, cwd)) continue;
             // Check tool name ends with __<mcpTool>
