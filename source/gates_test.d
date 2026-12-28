@@ -56,6 +56,7 @@ unittest {
     sLater = of(later[]); sFailed = of(failed[]); sMcp = of(mcp[]);
     sMcp[0].mcpTool = "willow";
 
+    static immutable string[1] files = ["home/willow.nix"];
     __gshared Sand reminding;
     reminding = builtinSand;
     reminding.userPrompt = sPrompt[];
@@ -64,7 +65,7 @@ unittest {
     reminding.postToolUseDeferred = sLater[];
     reminding.postToolUseFailure = sFailed[];
     reminding.preToolUse = sMcp[];
-    reminding.projectFiles = ["home/willow.nix"];
+    reminding.projectFiles = files[];
     holdSand(&reminding);
     scope (exit) holdSand(null);
 
@@ -95,13 +96,13 @@ unittest {
     db = openDb();
     assert(db !is null);
     foreach (ref r; reminders)
-        assert(!attestationExists(db, r[0], r[1], "gates-off-turn"), r[1] ~ " fired with gates off");
+        assert(!attestationExists(db, r[0], r[1], "gates-off-turn"), r[1]);
     sqlite3_close(db);
 
     turn("gates-on-turn");
     db = openDb();
     assert(db !is null);
     foreach (ref r; reminders)
-        assert(attestationExists(db, r[0], r[1], "gates-on-turn"), r[1] ~ " fires with gates on");
+        assert(attestationExists(db, r[0], r[1], "gates-on-turn"), r[1]);
     sqlite3_close(db);
 }
