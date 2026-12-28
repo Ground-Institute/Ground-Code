@@ -822,7 +822,7 @@ struct PickUp {
 // "lets chamnge the default to fresh"
 // "and name the opt in perpetual"
 // "WHEN A RITUAL RUNS IT PICKS UP FROM THE PREVIOUS -BG SESSION"
-// The session that carried this ritual's latest performance in its project,
+// 「[Opus 5.6] The session that carried this ritual's latest performance in its project,」
 // 「[Opus 5.6] and which performance that was. Nothing, for a ritual that is not perpetual.」
 PickUp pickUpOf(DB)(DB db, bool perpetual, const(char)[] ritual, const(char)[] repo) {
     if (!perpetual) return PickUp.init;
@@ -867,7 +867,7 @@ bool setPickedUp(DB)(DB db, const(char)[] id, const(char)[] from) {
                   0, 0, "", "", "", cast(string) id, cast(string) from);
         return false;
     }
-    // A null pointer binds SQL NULL, and a fresh start is the empty text.
+    // 「[Opus 5.6] A null pointer binds SQL NULL, and a fresh start is the empty text.」
     auto said = from.length > 0 ? from : "";
     sqlite3_bind_text(stmt, 1, id.ptr, cast(int) id.length, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, said.ptr, cast(int) said.length, SQLITE_TRANSIENT);
