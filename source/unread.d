@@ -28,6 +28,13 @@ bool isNoise(const(char)[] name) {
     return false;
 }
 
+// "stop this from firing at Fable"
+// "and stop it from firing while gates off is enabled"
+bool claimsAsked(const(char)[] model, bool gatesOff) {
+    import control_handlers : modelExempt;
+    return !gatesOff && !modelExempt(model, "fable");
+}
+
 ZBuf buildUnreadClaimMessage(const(char)[][] filenames) {
     ZBuf buf;
     if (filenames.length == 0) return buf;
