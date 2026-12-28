@@ -103,6 +103,11 @@ static assert(both.text() ==
 // book: spawn-indexOf
 static assert(indexOf(model.text(), "--effort") < 0);
 
+// "Ground has no word for a ritual's effort (it passes a model only)"
+// 「[Opus 5.6] book: spawn-effort」
+enum effort = spawnScript("/r", "p-1", "p-1", "go", "", "sonnet", "", "high");
+static assert(indexOf(effort.text(), " --model 'sonnet' --effort 'high' 'go' ") > 0);
+
 // No model resolved is no flag.
 static assert(spawnScript("/r", "p-1", "p-1", "go", "", "").text() == bg.text());
 
