@@ -484,8 +484,8 @@ bool isRustProject(const(char)[] cwd) {
     if (cwd.length == 0) return false;
     __gshared char[512] pathBuf = 0;
     if (cwd.length + 11 >= pathBuf.length) return false;
-    pathBuf[0 .. cwd.length] = cwd[];
-    pathBuf[cwd.length .. cwd.length + 11] = "/Cargo.toml";
+    foreach (i, c; cwd) pathBuf[i] = c;
+    foreach (i, c; "/Cargo.toml") pathBuf[cwd.length + i] = c;
     pathBuf[cwd.length + 11] = 0;
     import core.sys.posix.sys.stat : stat_t, stat;
     stat_t st;
