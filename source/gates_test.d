@@ -80,7 +80,7 @@ unittest {
         handlePreToolUse(`{"tool_name":"mcp__x__willow","tool_input":{}}`, "/nonexistent", session);
         handlePostToolUse(`{"tool_name":"Bash","tool_input":{"command":"true"},"tool_response":{"stdout":""}}`, "/nonexistent", session);
         handlePostToolUseFailure(`{"tool_name":"Bash","error":"the willow"}`, "/nonexistent", session);
-        // The first reminder a Stop says ends it, so the reply is stopped on twice.
+        // 「[Opus 5.6] The first reminder a Stop says ends it, so the reply is stopped on twice.」
         foreach (i; 0 .. 2)
             handleStop(`{"last_assistant_message":"the willow is in home/willow.nix"}`, "/nonexistent", session);
     }
