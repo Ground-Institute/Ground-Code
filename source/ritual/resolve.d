@@ -207,6 +207,8 @@ struct Flattened {
     size_t count;
     // spawnScript is built from the walk, not from the pbt.
     string system;
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    string effort;
     // Ritual, project, top level: the nearest first.
     ParsedModels[3] models;
     // The same three layers, for where a performance reports.
@@ -309,6 +311,7 @@ Flattened flatten(PR)(auto ref const PR r, size_t ritualIdx) {
     if (ritualIdx >= r.ritualCount) return f;
     auto rit = r.rituals[ritualIdx];
     f.system = rit.system;
+    f.effort = rit.effort;
     f.models[0] = rit.models;
     f.models[2] = r.models;
     f.sentry[0] = rit.sentry;
@@ -450,6 +453,8 @@ struct ModelInputs {
     long fiveTenths;
     bool sevenKnown;
     long sevenTenths;
+    bool fableKnown;
+    long fableTenths;
 }
 
 struct ModelChoice {
@@ -497,6 +502,22 @@ ModelChoice resolveModel(const ParsedModels[3] layers, const ModelInputs i) {
     }
     c.model = DEFAULT_MODEL;
     return c;
+}
+
+// "Ground has no word for a ritual's effort (it passes a model only)"
+// 「[Opus 5.6] What a ritual says, or what the week that governs its model asks where that is lower: a flag」
+// 「[Opus 5.6] stands over the model's own setting, which is where the windows write (effort.d).」
+const(char)[] effortOf(const(char)[] said, const(char)[] model, const ModelInputs i) {
+    import effort : wantedFor, FABLE_LOW_AT, ACCOUNT_LOW_AT;
+    import control_handlers : modelExempt;
+    import proto : EFFORTS;
+    if (said.length == 0) return "";
+    auto asked = modelExempt(model, "fable")
+        ? wantedFor(i.fableKnown ? i.fableTenths : -1, FABLE_LOW_AT)
+        : wantedFor(i.sevenKnown ? i.sevenTenths : -1, ACCOUNT_LOW_AT);
+    if (asked.length == 0) return said;
+    foreach (e; EFFORTS) if (e == said || e == asked) return e;
+    return said;
 }
 
 // "the same rules for ritual agents should apply to subagents, they should cohere"

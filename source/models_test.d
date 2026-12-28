@@ -7,7 +7,7 @@ module models_test;
 // level is asked before any plain model, and the nearest plain model wins.
 
 import proto : parsePbt, validateRituals;
-import ritual : flatten, resolveModel, ModelInputs, DEFAULT_MODEL;
+import ritual : effortOf, flatten, resolveModel, ModelInputs, DEFAULT_MODEL;
 
 // "i do want layering"
 // book: models-globalRules
@@ -254,3 +254,25 @@ project {
 }
 `;
 static assert(!__traits(compiles, { enum bad = parsePbt(twoInRitualSrc); }));
+
+// "Ground has no word for a ritual's effort (it passes a model only)"
+// 「[Opus 5.6] A ritual's effort is what it says, or what the model's window asks where that is lower.」
+// book: models-effortOf
+static assert(effortOf("high", "opus", ModelInputs.init) == "high");
+static assert(effortOf("", "opus", weeks(990, 990)) == "", "a ritual that says none is given none");
+static assert(effortOf("xhigh", "opus", weeks(800, 0)) == "medium");
+static assert(effortOf("xhigh", "opus", weeks(950, 0)) == "low");
+static assert(effortOf("low", "opus", weeks(800, 0)) == "low", "the window never raises it");
+// 「[Opus 5.6] Fable's week is Fable's, and the account's week is every other model's.」
+static assert(effortOf("max", "fable", weeks(990, 0)) == "max");
+static assert(effortOf("max", "claude-fable-5-2", weeks(0, 850)) == "low");
+static assert(effortOf("max", "opus", weeks(0, 990)) == "max");
+
+private ModelInputs weeks(long account, long fable) {
+    ModelInputs i;
+    i.sevenKnown = true;
+    i.sevenTenths = account;
+    i.fableKnown = true;
+    i.fableTenths = fable;
+    return i;
+}

@@ -345,6 +345,48 @@ static assert(ritualModelsParsed.rituals[0].models.model == "fable");
 static assert(validateRituals(ritualModelsParsed).text() == "");
 
 
+// "Ground has no word for a ritual's effort (it passes a model only)"
+// book: proto_ritual-ritualEffortInput
+enum ritualEffortInput = `
+rites page {
+  WRITE {
+    eval: "true"
+  }
+}
+
+project {
+  path: "/src/proj"
+  ritual campaign {
+    effort: "high"
+    page
+  }
+}
+`;
+static assert(parsePbt(ritualEffortInput).rituals[0].effort == "high");
+static assert(parsePbt(ritualEffortInput).rituals[0].refCount == 1);
+static assert(validateRituals(parsePbt(ritualEffortInput)).text() == "");
+static assert(flatten(parsePbt(ritualEffortInput), 0).effort == "high");
+static assert(ritualParsed.rituals[0].effort == "");
+
+// book: proto_ritual-badEffortInput
+enum badEffortInput = `
+rites page {
+  WRITE {
+    eval: "true"
+  }
+}
+
+project {
+  path: "/src/proj"
+  ritual campaign {
+    effort: "hihg"
+    page
+  }
+}
+`;
+static assert(validateRituals(parsePbt(badEffortInput)).text()
+    == "ritual campaign: effort is low, medium, high, xhigh or max, and `hihg` is none of them");
+
 // book: proto_ritual-badFieldInput
 enum badFieldInput = `
 rites page {
