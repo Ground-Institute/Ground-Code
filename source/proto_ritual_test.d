@@ -346,7 +346,7 @@ static assert(validateRituals(ritualModelsParsed).text() == "");
 
 
 // "Ground has no word for a ritual's effort (it passes a model only)"
-// book: proto_ritual-ritualEffortInput
+// 「[Opus 5.6] book: proto_ritual-ritualEffortInput」
 enum ritualEffortInput = `
 rites page {
   WRITE {
@@ -368,7 +368,7 @@ static assert(validateRituals(parsePbt(ritualEffortInput)).text() == "");
 static assert(flatten(parsePbt(ritualEffortInput), 0).effort == "high");
 static assert(ritualParsed.rituals[0].effort == "");
 
-// book: proto_ritual-badEffortInput
+// 「[Opus 5.6] book: proto_ritual-badEffortInput」
 enum badEffortInput = `
 rites page {
   WRITE {
