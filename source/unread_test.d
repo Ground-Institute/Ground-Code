@@ -1,6 +1,6 @@
 module unread_test;
 
-import unread : buildUnreadClaimMessage, isNoise;
+import unread : buildUnreadClaimMessage, claimsAsked, isNoise;
 
 static assert(isNoise("flake.nix"));
 static assert(isNoise("/Users/me/ground/flake.nix"));
@@ -43,3 +43,10 @@ static assert(buildUnreadClaimMessage(["a.d", "b.d"]).slice ==
 // Three files — same plural shape
 static assert(buildUnreadClaimMessage(["a.d", "b.d", "c.d"]).slice ==
     "You referenced `a.d`, `b.d`, `c.d` but never Read them this session. Naming a file is claiming it — Read them in full before you mention them, including in passing or in pasted output.");
+
+static assert(!claimsAsked("claude-fable-5-2", false));
+static assert(claimsAsked("claude-opus-5-6", false));
+static assert(claimsAsked("", false));
+
+static assert(!claimsAsked("claude-opus-5-6", true));
+static assert(!claimsAsked("claude-fable-5-2", true));

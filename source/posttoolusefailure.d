@@ -13,6 +13,10 @@ int handlePostToolUseFailure(const(char)[] input, const(char)[] cwd, const(char)
     auto error = extractError(input);
     if (error is null) return 0;
 
+    // "i need to be able to say gates off"
+    import gates : gatesOff;
+    if (gatesOff(sessionId)) return 0;
+
     foreach (ref scope_; postToolUseFailureScopes) {
         if (!scopeMatches(scope_, cwd))
             continue;

@@ -255,7 +255,7 @@ bool takenOnDisk(const(char)[] path) {
     import core.sys.posix.sys.stat : stat, stat_t;
     char[1100] z = 0;
     if (path.length >= z.length) return true;
-    z[0 .. path.length] = path[];
+    foreach (i, c; path) z[i] = c;
     stat_t st;
     return stat(z.ptr, &st) == 0;
 }
