@@ -209,6 +209,9 @@ struct Flattened {
     string system;
     // "Ground has no word for a ritual's effort (it passes a model only)"
     string effort;
+    // "lets chamnge the default to fresh"
+    // "and name the opt in perpetual"
+    bool perpetual;
     // Ritual, project, top level: the nearest first.
     ParsedModels[3] models;
     // The same three layers, for where a performance reports.
@@ -312,6 +315,7 @@ Flattened flatten(PR)(auto ref const PR r, size_t ritualIdx) {
     auto rit = r.rituals[ritualIdx];
     f.system = rit.system;
     f.effort = rit.effort;
+    f.perpetual = rit.perpetual == "true";
     f.models[0] = rit.models;
     f.models[2] = r.models;
     f.sentry[0] = rit.sentry;

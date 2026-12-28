@@ -93,6 +93,8 @@ RiteAttrs riteRecord(const Position p, const(char)[] rite, Verdict v, int code,
     a.putEscaped(p.pbtRepo);
     a.put(`","pbt_version":"`);
     a.putEscaped(p.pbtVersion);
+    a.put(`","picked_up":"`);
+    a.putEscaped(p.pickedUp);
     a.put(`"}`);
     return a;
 }

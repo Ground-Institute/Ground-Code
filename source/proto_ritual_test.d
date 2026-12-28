@@ -368,6 +368,47 @@ static assert(validateRituals(parsePbt(ritualEffortInput)).text() == "");
 static assert(flatten(parsePbt(ritualEffortInput), 0).effort == "high");
 static assert(ritualParsed.rituals[0].effort == "");
 
+// "lets chamnge the default to fresh"
+// "and name the opt in perpetual"
+// 「[Opus 5.6] book: proto_ritual-perpetualInput」
+enum perpetualInput = `
+rites page {
+  WRITE {
+    eval: "true"
+  }
+}
+
+project {
+  path: "/src/proj"
+  ritual campaign {
+    perpetual: true
+    page
+  }
+}
+`;
+static assert(validateRituals(parsePbt(perpetualInput)).text() == "");
+static assert(flatten(parsePbt(perpetualInput), 0).perpetual);
+static assert(!flatten(parsePbt(ritualEffortInput), 0).perpetual);
+
+// 「[Opus 5.6] book: proto_ritual-badPerpetualInput」
+enum badPerpetualInput = `
+rites page {
+  WRITE {
+    eval: "true"
+  }
+}
+
+project {
+  path: "/src/proj"
+  ritual campaign {
+    perpetual: yes
+    page
+  }
+}
+`;
+static assert(validateRituals(parsePbt(badPerpetualInput)).text()
+    == "ritual campaign: perpetual is true or false, and `yes` is neither");
+
 // 「[Opus 5.6] book: proto_ritual-badEffortInput」
 enum badEffortInput = `
 rites page {
