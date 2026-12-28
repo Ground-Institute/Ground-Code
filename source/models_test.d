@@ -257,7 +257,7 @@ static assert(!__traits(compiles, { enum bad = parsePbt(twoInRitualSrc); }));
 
 // "Ground has no word for a ritual's effort (it passes a model only)"
 // 「[Opus 5.6] A ritual's effort is what it says, or what the model's window asks where that is lower.」
-// book: models-effortOf
+// 「[Opus 5.6] book: models-effortOf」
 static assert(effortOf("high", "opus", ModelInputs.init) == "high");
 static assert(effortOf("", "opus", weeks(990, 990)) == "", "a ritual that says none is given none");
 static assert(effortOf("xhigh", "opus", weeks(800, 0)) == "medium");
