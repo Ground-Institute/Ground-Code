@@ -1,6 +1,6 @@
 module stamp_test;
 
-import stamp : revStamp, pbtStamp, pbtEntry, slugOf;
+import stamp : revStamp, pbtStamp, pbtEntry, slugOf, whose, Whose;
 
 // 「[Opus 5.5] The commit an engine names is the one its tree is at: HEAD's whole id in a repository, and」
 // 「[Opus 5.5] nothing in a tree that is none, whatever .rev it was copied with.」
@@ -24,3 +24,15 @@ static assert(slugOf("https://github.com/alice/orchard") == "alice/orchard");
 static assert(slugOf("ssh://git@github.com/alice/orchard.git/") == "alice/orchard");
 static assert(slugOf("orchard") == "");
 static assert(slugOf("") == "");
+
+// "i need to be able to tell what version a ritual was given ritual performances"
+// 「[Opus 5.6] Copies of several repositories in one directory: .origins says, by what each name begins」
+// 「[Opus 5.6] with here, whose it is, and what is left is its name there. One it does not name is as it was.」
+private enum ORIGINS = "orchard- alice/orchard\npond- bob/pond\n";
+static assert(whose(ORIGINS, "", "orchard-pick.pbt") == Whose("alice/orchard", "pick.pbt"));
+static assert(whose(ORIGINS, "", "pond-swim.pbt") == Whose("bob/pond", "swim.pbt"));
+static assert(whose(ORIGINS, "", "comet.pbt") == Whose("", "comet.pbt"));
+static assert(whose(ORIGINS, "alice/laptop", "comet.pbt") == Whose("alice/laptop", "comet.pbt"));
+static assert(whose("", "alice/laptop", "orchard-pick.pbt") == Whose("alice/laptop", "orchard-pick.pbt"));
+static assert(whose("pond- bob/pond", "", "pond-swim.pbt") == Whose("bob/pond", "swim.pbt"));
+static assert(whose(ORIGINS, "", "pond-") == Whose("", "pond-"));

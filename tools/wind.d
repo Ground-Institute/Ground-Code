@@ -15,7 +15,7 @@ import std.string : indexOf, splitLines, strip;
 import filelist : renderFileList;
 import openapi : renderRoutes;
 import libgit2 : Repo;
-import stamp : revStamp, pbtStamp, pbtEntry, slugOf;
+import stamp : revStamp, pbtStamp, pbtEntry, slugOf, whose;
 
 // 「[Opus 5.5] What `git describe --tags --always` printed into .version, read by libgit2, and HEAD's whole id」
 // 「[Opus 5.5] into .rev: the engine names that commit when it asks for its comet (source/comet.d), where a」
@@ -279,12 +279,16 @@ string pbtTexts;  // every file read, as it was read, under its version
 /// someone happened to nest their folders.
 string readPbtDir(string dir, string repo) {
     string out_;
+    // 「[Opus 5.6] Copies of several repositories stand in one directory where a node builds a sand」
+    // 「[Opus 5.6] (teranos/QNTX server/comet/build.go), and it says whose each is.」
+    auto origins = exists(dir ~ "/.origins") ? cast(string) read(dir ~ "/.origins") : "";
     auto entries = dirEntries(dir, "*.pbt", SpanMode.shallow)
         .array
         .sort!((a, b) => a.name < b.name);
     foreach (entry; entries) {
         auto text = cast(string) read(entry.name);
-        out_ ~= pbtStamp(repo, baseName(entry.name), text) ~ text;
+        auto of = whose(origins, repo, baseName(entry.name));
+        out_ ~= pbtStamp(of.repo, of.name, text) ~ text;
         pbtTexts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n')
             out_ ~= '\n';
