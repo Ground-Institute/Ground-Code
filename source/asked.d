@@ -783,7 +783,7 @@ const(char)[] formAnswer(const(char)[] hookInput, char[] into) {
     auto word = message[from .. $];
     if (word.length == 0 || word.length > into.length) return null;
     foreach (c; word) if (c < 'a' || c > 'z') return null;
-    into[0 .. word.length] = word[];
+    foreach (i, c; word) into[i] = c;
     return into[0 .. word.length];
 }
 
@@ -794,7 +794,7 @@ const(char)[] notificationType(const(char)[] hookInput, char[] into) {
     scope (exit) json_object_put(v);
     auto type = text(v, "notification_type");
     if (type.length > into.length) return null;
-    into[0 .. type.length] = type[];
+    foreach (i, c; type) into[i] = c;
     return into[0 .. type.length];
 }
 
@@ -860,6 +860,7 @@ int formOnThePhone(const(char)[] sessionId) {
     import core.sys.posix.unistd : sleep, getppid, access, close, F_OK;
     import core.stdc.time : time;
     import libjsonc : parseJson, json_object_put;
+    import lineage : mtimeOf;
     import naming : sessionKeyFile, keptName;
     import nodeconfig : nodeHere;
 
@@ -868,7 +869,7 @@ int formOnThePhone(const(char)[] sessionId) {
     // 「[Fable 5.2] One waits a form. A file left empty by one that ended early is taken over.」
     stat_t st;
     if (stat(file.ptr(), &st) == 0) {
-        if (st.st_size > 0 || time(null) - st.st_mtime <= ON_THE_PHONE_AFTER_SECONDS + 60) return 0;
+        if (st.st_size > 0 || time(null) - mtimeOf(file.ptr()) <= ON_THE_PHONE_AFTER_SECONDS + 60) return 0;
         remove(file.ptr());
     }
     auto fd = open(file.ptr(), O_WRONLY | O_CREAT | O_EXCL, 384);
