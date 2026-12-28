@@ -104,7 +104,7 @@ static assert(both.text() ==
 static assert(indexOf(model.text(), "--effort") < 0);
 
 // "Ground has no word for a ritual's effort (it passes a model only)"
-// book: spawn-effort
+// 「[Opus 5.6] book: spawn-effort」
 enum effort = spawnScript("/r", "p-1", "p-1", "go", "", "sonnet", "", "high");
 static assert(indexOf(effort.text(), " --model 'sonnet' --effort 'high' 'go' ") > 0);
 
