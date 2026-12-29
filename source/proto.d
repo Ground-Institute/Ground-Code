@@ -318,6 +318,14 @@ struct ParsedSentry {
 // 「[Opus 5.5] The qntx { } block and its reader, in a module of their own for ground code.」
 public import qntxblock : ParsedQntx, parseQntxBlock;
 
+// 「[Opus 5.6] The levels `claude --effort` takes, lowest first.」
+immutable string[5] EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+bool isEffort(const(char)[] word) {
+    foreach (e; EFFORTS) if (e == word) return true;
+    return false;
+}
+
 // A ritual is the only thing that can be invoked, and it lives inside the
 // project whose env its rites read.
 struct ParsedRitual {
@@ -338,6 +346,11 @@ struct ParsedRitual {
     // "the parameter is the rite" — where a live performance goes when the
     // ritual fires again. Empty is every fire a performance of its own.
     string regoto;
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    string effort;
+    // "lets chamnge the default to fresh"
+    // "and name the opt in perpetual"
+    string perpetual;
     string badKey;
     // "i need to be able to tell what version a ritual was given ritual performances"
     // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
@@ -581,6 +594,13 @@ Wrong validateRituals(PR)(const PR r) {
         if (r.rituals[i].badKey.length > 0)
             return wrong("ritual ", r.rituals[i].name, ": unknown field `",
                          r.rituals[i].badKey, "`");
+        auto e = r.rituals[i].effort;
+        if (e.length > 0 && !isEffort(e))
+            return wrong("ritual ", r.rituals[i].name, ": effort is low, medium, high, xhigh or max, and `",
+                         e, "` is none of them");
+        auto on = r.rituals[i].perpetual;
+        if (on.length > 0 && on != "true" && on != "false")
+            return wrong("ritual ", r.rituals[i].name, ": perpetual is true or false, and `", on, "` is neither");
     }
 
     // A field no rite has. `cmd` gets its own line because it is a real word
@@ -2126,6 +2146,8 @@ ParsedRitual parseRitual(ref string input, ref size_t pos, string name, string p
                 if (refName == "system") r.system = val;
                 else if (refName == "tree") r.tree = val;
                 else if (refName == "regoto") r.regoto = val;
+                else if (refName == "effort") r.effort = val;
+                else if (refName == "perpetual") r.perpetual = val;
                 else r.badKey = refName;
                 continue;
             }

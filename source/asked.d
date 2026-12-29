@@ -446,7 +446,7 @@ private struct Laye {
         replied = r.len;
         if (r.status == 0) {
             replied = r.why().length < reply.length ? r.why().length : reply.length;
-            reply[0 .. replied] = r.why()[0 .. replied];
+            foreach (i, c; r.why()[0 .. replied]) reply[i] = c;
         }
         return r.status;
     }

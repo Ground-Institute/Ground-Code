@@ -702,3 +702,31 @@ unittest {
     assert(notes(db, q.ptr) >= 1, "a waiting rite is still spoken as CI");
     sqlite3_close(db);
 }
+
+// "Its check looks stale"
+// 「[Opus 5.6] A hold keeps when its check was asked, on the row, through the asks after it.」
+unittest {
+    import ritual : byPerformanceId;
+    auto db = memDb();
+    auto p = start("asking", stuckFlat.count);
+    p.id = "checked-1";
+    p.repo = "/src/stuck";
+    p.worktree = "/tmp";
+    auto r = advance(db, "sess", p, stuckFlat, 100);
+    assert(r.ran && r.applied && r.after.checkedAt == 100);
+    auto row = byPerformanceId(db, "checked-1");
+    assert(row.valid && row.p.checkedAt == 100);
+    r = advance(db, "sess", row.p, stuckFlat, 115);
+    assert(r.applied && byPerformanceId(db, "checked-1").p.checkedAt == 115);
+    sqlite3_close(db);
+}
+
+// 「[Opus 5.6] A check is quotes and newlines, and the note that carries it to the agent holds it whole.」
+unittest {
+    import immediate : writeNote, readImmediateMessage;
+    auto db = memDb();
+    __gshared char[8000] check = '"';
+    assert(writeNote(db, "sess-wide", "rite-open:x", check[]));
+    assert(readImmediateMessage(db, "/tmp", "sess-wide").message == check[]);
+    sqlite3_close(db);
+}
