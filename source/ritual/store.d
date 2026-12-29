@@ -12,15 +12,16 @@ bool writePosition(DB)(DB db, const Position p) {
                 sqlite3_bind_int64, sqlite3_stmt, SQLITE_OK, SQLITE_DONE, SQLITE_TRANSIENT;
     import exec : emitError;
 
-    enum sql = "INSERT INTO ritual_position (id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, mic, mic_at, said, holds, evals, edge, costgates, pbt, pbt_version, pbt_repo) "
-        ~ "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26) ON CONFLICT(id) DO UPDATE SET "
+    enum sql = "INSERT INTO ritual_position (id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, mic, mic_at, said, holds, evals, edge, costgates, pbt, pbt_version, pbt_repo, checked_at) "
+        ~ "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27) ON CONFLICT(id) DO UPDATE SET "
         // session, agent and agent_pid are absent on purpose: the binds own
         // them, and a whole-row update from a stale copy erased them.
         // costgates too: the row is born with them, and a copy read back carries none.
+        // 「[Opus 5.6] picked_up too: the start says it, once.」
         // 「[Opus 5.6] pbt, pbt_repo and pbt_version too: what a performance was given does not change.」
         ~ "branch=?4, worktree=?5, current=?6, states=?7, state=?8, rites=?9, "
         ~ "gotos=?12, parent=?13, thrown_at=?15, throws=?16, "
-        ~ "mic=?17, mic_at=?18, said=?19, holds=?20, evals=?21, edge=?22, rev=rev+1, updated_at=CURRENT_TIMESTAMP\0";
+        ~ "mic=?17, mic_at=?18, said=?19, holds=?20, evals=?21, edge=?22, checked_at=?27, rev=rev+1, updated_at=CURRENT_TIMESTAMP\0";
 
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) {
@@ -63,6 +64,7 @@ bool writePosition(DB)(DB db, const Position p) {
     sqlite3_bind_text(stmt, 25, pbtVersion.ptr, cast(int) pbtVersion.length, SQLITE_TRANSIENT);
     auto pbtRepo = p.pbtRepo.length > 0 ? p.pbtRepo : "";
     sqlite3_bind_text(stmt, 26, pbtRepo.ptr, cast(int) pbtRepo.length, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt, 27, p.checkedAt);
 
     auto rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -118,14 +120,14 @@ private void keepPbtText(DB)(DB db, const Position p) {
 // worktree, and survives finishing — a terminal state is the verdict, and a
 // query that returns only live ones hides what you walked away to collect.
 Restored readPosition(DB)(DB db, const(char)[] repo) {
-    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo "
+    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo, picked_up, checked_at "
         ~ "FROM ritual_position WHERE repo = ?1 ORDER BY updated_at DESC LIMIT 1\0";
     return readOne(db, sql, repo);
 }
 
 // The performance being done in this tree.
 Restored readPositionAt(DB)(DB db, const(char)[] worktree) {
-    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo "
+    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo, picked_up, checked_at "
         ~ "FROM ritual_position WHERE worktree = ?1 ORDER BY updated_at DESC LIMIT 1\0";
     return readOne(db, sql, worktree);
 }
@@ -165,7 +167,8 @@ private Restored readOne(DB)(DB db, string sql, const(char)[] key) {
     __gshared char[256] pbtBuf = 0;
     __gshared char[40] pbtVersionBuf = 0;
     __gshared char[256] pbtRepoBuf = 0;
-    size_t pbtLen, pbtVersionLen, pbtRepoLen;
+    __gshared char[80] pickedBuf = 0;
+    size_t pbtLen, pbtVersionLen, pbtRepoLen, pickedLen;
     size_t idLen, repoLen, nameLen, branchLen, treeLen, rowLen, namesLen, sessLen, agentLen, parentLen;
 
     bool whole = true;
@@ -196,6 +199,9 @@ private Restored readOne(DB)(DB db, string sql, const(char)[] key) {
     whole &= copyText(sqlite3_column_text(stmt, 23), pbtBuf.ptr, pbtBuf.length, pbtLen);
     whole &= copyText(sqlite3_column_text(stmt, 24), pbtVersionBuf.ptr, pbtVersionBuf.length, pbtVersionLen);
     whole &= copyText(sqlite3_column_text(stmt, 25), pbtRepoBuf.ptr, pbtRepoBuf.length, pbtRepoLen);
+    whole &= copyText(sqlite3_column_text(stmt, 26), pickedBuf.ptr, pickedBuf.length, pickedLen);
+
+    auto checkedAt = sqlite3_column_int64(stmt, 27);
 
     auto wordPtr = sqlite3_column_text(stmt, 7);
     RitualState st = RitualState.Live;
@@ -235,6 +241,7 @@ private Restored readOne(DB)(DB db, string sql, const(char)[] key) {
     r.p.pbt = pbtBuf[0 .. pbtLen];
     r.p.pbtVersion = pbtVersionBuf[0 .. pbtVersionLen];
     r.p.pbtRepo = pbtRepoBuf[0 .. pbtRepoLen];
+    r.p.pickedUp = pickedBuf[0 .. pickedLen];
     r.p.agentPid = pid;
     r.p.thrownAt = thrown;
     r.p.throws = throwCount;
@@ -254,6 +261,7 @@ private Restored readOne(DB)(DB db, string sql, const(char)[] key) {
     r.p.gotos = gotoCount;
     r.p.holds = holdCount;
     r.p.evals = evalCount;
+    r.p.checkedAt = checkedAt;
     return r;
 }
 
@@ -267,12 +275,12 @@ bool writePositionIf(DB)(DB db, const Position p, long expectedRev) {
 
     // An upsert and not an UPDATE: a performance's first write creates the row,
     // and a guarded UPDATE would refuse it for having no revision to match.
-    enum sql = "INSERT INTO ritual_position (id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge) "
-        ~ "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 + 1, ?18, ?19, ?20, ?21, ?22, ?23) ON CONFLICT(id) DO UPDATE SET "
+    enum sql = "INSERT INTO ritual_position (id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, checked_at) "
+        ~ "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 + 1, ?18, ?19, ?20, ?21, ?22, ?23, ?24) ON CONFLICT(id) DO UPDATE SET "
         // session, agent and agent_pid are absent on purpose: the binds own them.
         ~ "branch=?4, worktree=?5, current=?6, states=?7, state=?8, rites=?9, "
         ~ "gotos=?12, parent=?13, thrown_at=?15, throws=?16, "
-        ~ "mic=?18, mic_at=?19, said=?20, holds=?21, evals=?22, edge=?23, rev=rev+1, updated_at=CURRENT_TIMESTAMP WHERE ritual_position.rev=?17\0";
+        ~ "mic=?18, mic_at=?19, said=?20, holds=?21, evals=?22, edge=?23, checked_at=?24, rev=rev+1, updated_at=CURRENT_TIMESTAMP WHERE ritual_position.rev=?17\0";
 
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
@@ -303,6 +311,7 @@ bool writePositionIf(DB)(DB db, const Position p, long expectedRev) {
     sqlite3_bind_int64(stmt, 21, cast(long) p.holds);
     sqlite3_bind_int64(stmt, 22, cast(long) p.evals);
     sqlite3_bind_int64(stmt, 23, cast(long) p.edge);
+    sqlite3_bind_int64(stmt, 24, p.checkedAt);
 
     auto rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -415,7 +424,7 @@ const(char)[] sessionOfAgent(DB)(DB db, const(char)[] agentId) {
 
 // The performance a session carries, once it is bound.
 Restored byAgentSession(DB)(DB db, const(char)[] sessionId) {
-    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo "
+    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo, picked_up, checked_at "
         ~ "FROM ritual_position WHERE session = ?1 ORDER BY updated_at DESC LIMIT 1\0";
     return readOne(db, sql, sessionId);
 }
@@ -471,7 +480,7 @@ Restored byHandle(DB)(DB db, const(char)[] handle) {
     sqlite3_finalize(stmt);
     if (!found) return Restored(false);
 
-    enum byId = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo "
+    enum byId = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo, picked_up, checked_at "
         ~ "FROM ritual_position WHERE id = ?1\0";
     return readOne(db, byId, idBuf[0 .. idLen]);
 }
@@ -514,7 +523,7 @@ private Restored stateHere(DB)(DB db, const(char)[] cwd, const(char)[] want) {
     sqlite3_finalize(stmt);
     if (!found) return Restored(false);
 
-    enum byId = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo "
+    enum byId = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo, picked_up, checked_at "
         ~ "FROM ritual_position WHERE id = ?1\0";
     return readOne(db, byId, idBuf[0 .. idLen]);
 }
@@ -810,38 +819,77 @@ const(char)[] projectsDirInto(char[] buf) {
     return buf[0 .. n + tail.length];
 }
 
+struct PickUp {
+    const(char)[] session;
+    const(char)[] performance;
+}
+
+// "lets chamnge the default to fresh"
+// "and name the opt in perpetual"
 // "WHEN A RITUAL RUNS IT PICKS UP FROM THE PREVIOUS -BG SESSION"
-// The session that carried this ritual's latest performance in its project.
-const(char)[] lastSessionOf(DB)(DB db, const(char)[] ritual, const(char)[] repo) {
+// 「[Opus 5.6] The session that carried this ritual's latest performance in its project,」
+// 「[Opus 5.6] and which performance that was. Nothing, for a ritual that is not perpetual.」
+PickUp pickUpOf(DB)(DB db, bool perpetual, const(char)[] ritual, const(char)[] repo) {
+    if (!perpetual) return PickUp.init;
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_column_text, sqlite3_stmt, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT;
     import exec : emitError;
 
-    enum sql = "SELECT session FROM ritual_position WHERE ritual = ?1 AND repo = ?2 "
+    enum sql = "SELECT session, id FROM ritual_position WHERE ritual = ?1 AND repo = ?2 "
         ~ "AND session != '' ORDER BY rowid DESC LIMIT 1\0";
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) {
         emitError("ritual.session.read", "could not ask which session carried the ritual last",
                   0, 0, "", cast(string) ritual, "", "", "");
-        return null;
+        return PickUp.init;
     }
     sqlite3_bind_text(stmt, 1, ritual.ptr, cast(int) ritual.length, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 2, repo.ptr, cast(int) repo.length, SQLITE_TRANSIENT);
 
     __gshared char[80] found = 0;
-    size_t n;
-    if (sqlite3_step(stmt) == SQLITE_ROW && !copyText(sqlite3_column_text(stmt, 0), found.ptr, found.length, n)) {
+    __gshared char[80] by = 0;
+    size_t n, m;
+    if (sqlite3_step(stmt) == SQLITE_ROW
+        && !(copyText(sqlite3_column_text(stmt, 0), found.ptr, found.length, n)
+             && copyText(sqlite3_column_text(stmt, 1), by.ptr, by.length, m))) {
         cutSaid("the value read is wider than ground reads, so it is taken as absent", found[0 .. n]);
         n = 0;
     }
     sqlite3_finalize(stmt);
-    return n > 0 ? found[0 .. n] : null;
+    return n > 0 ? PickUp(found[0 .. n], by[0 .. m]) : PickUp.init;
+}
+
+// 「[Opus 5.6] What the start picked up from, on the row of the performance it started.」
+bool setPickedUp(DB)(DB db, const(char)[] id, const(char)[] from) {
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
+                sqlite3_changes, sqlite3_stmt, SQLITE_OK, SQLITE_DONE, SQLITE_TRANSIENT;
+    import exec : emitError;
+
+    enum sql = "UPDATE ritual_position SET picked_up = ?2 WHERE id = ?1\0";
+    sqlite3_stmt* stmt;
+    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) {
+        emitError("ritual.pickedup.write", "could not keep which performance this one picked up from",
+                  0, 0, "", "", "", cast(string) id, cast(string) from);
+        return false;
+    }
+    // 「[Opus 5.6] A null pointer binds SQL NULL, and a fresh start is the empty text.」
+    auto said = from.length > 0 ? from : "";
+    sqlite3_bind_text(stmt, 1, id.ptr, cast(int) id.length, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, said.ptr, cast(int) said.length, SQLITE_TRANSIENT);
+    auto rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE || sqlite3_changes(db) == 0) {
+        emitError("ritual.pickedup.write", "which performance this one picked up from did not land on its row",
+                  0, rc, "", "", "", cast(string) id, cast(string) from);
+        return false;
+    }
+    return true;
 }
 
 // The rite already ran, so a write that lost its revision needs the current
 // one — not a second run of the rite.
 Restored byPerformanceId(DB)(DB db, const(char)[] id) {
-    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo "
+    enum sql = "SELECT id, repo, ritual, branch, worktree, current, states, state, rites, session, agent, gotos, parent, agent_pid, thrown_at, throws, rev, mic, mic_at, said, holds, evals, edge, pbt, pbt_version, pbt_repo, picked_up, checked_at "
         ~ "FROM ritual_position WHERE id = ?1\0";
     return readOne(db, sql, id);
 }

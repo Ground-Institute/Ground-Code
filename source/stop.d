@@ -343,7 +343,11 @@ int handleStop(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) 
     {
         import matcher : containsExact;
         import controls : projectFiles;
-        if (lastMsg !is null && projectFiles.length > 0) {
+        import db : modelOf;
+        import gates : gatesOff;
+        import unread : claimsAsked;
+        if (lastMsg !is null && projectFiles.length > 0
+            && claimsAsked(modelOf(db, sessionId).model(), gatesOff(sessionId))) {
             import db : fileAttestationExists, attestationExists, attestControlFire;
             import unread : buildUnreadClaimMessage;
 

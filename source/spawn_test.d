@@ -103,6 +103,11 @@ static assert(both.text() ==
 // book: spawn-indexOf
 static assert(indexOf(model.text(), "--effort") < 0);
 
+// "Ground has no word for a ritual's effort (it passes a model only)"
+// 「[Opus 5.6] book: spawn-effort」
+enum effort = spawnScript("/r", "p-1", "p-1", "go", "", "sonnet", "", "high");
+static assert(indexOf(effort.text(), " --model 'sonnet' --effort 'high' 'go' ") > 0);
+
 // No model resolved is no flag.
 static assert(spawnScript("/r", "p-1", "p-1", "go", "", "").text() == bg.text());
 
@@ -158,11 +163,13 @@ static assert(again.text() ==
 // A ritual that has never run has no session to pick up, and starts one.
 static assert(spawnScript("/r", "", "p-2", "go", "", "", "").text() == here.text());
 
+// "lets chamnge the default to fresh"
+// "and name the opt in perpetual"
 // The session to pick up is the one that carried the ritual's latest
 // performance in its project. A performance whose agent was never bound
 // carried nobody.
 unittest {
-    import ritual : lastSessionOf, writePosition, start;
+    import ritual : pickUpOf, setPickedUp, byPerformanceId, writePosition, start;
     import db : sqlite3, sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
 
     sqlite3* db;
@@ -178,19 +185,30 @@ unittest {
         assert(writePosition(db, p));
     }
 
-    assert(lastSessionOf(db, "probe", "/src/proj") is null);
+    assert(pickUpOf(db, true, "probe", "/src/proj").session.length == 0);
     performed("probe", "probe-1", "aaaa");
     performed("probe", "probe-2", "bbbb");
     performed("probe", "probe-3", "");
     performed("other", "other-1", "cccc");
-    assert(lastSessionOf(db, "probe", "/src/proj") == "bbbb");
-    assert(lastSessionOf(db, "probe", "/src/else") is null);
+    assert(pickUpOf(db, true, "probe", "/src/proj").session == "bbbb");
+    assert(pickUpOf(db, true, "probe", "/src/proj").performance == "probe-2");
+    assert(pickUpOf(db, true, "probe", "/src/else").session.length == 0);
+    assert(pickUpOf(db, false, "probe", "/src/proj").session.length == 0, "a ritual that is not perpetual starts fresh");
 
     // A dead performance halted after a later one started is not the later one.
     import db : sqlite3_exec;
     assert(sqlite3_exec(db, "UPDATE ritual_position SET updated_at = datetime('now', '+1 hour') WHERE id = 'probe-1'\0".ptr,
                         null, null, null) == SQLITE_OK);
-    assert(lastSessionOf(db, "probe", "/src/proj") == "bbbb");
+    assert(pickUpOf(db, true, "probe", "/src/proj").session == "bbbb");
+
+    // 「[Opus 5.6] The run says which run it picked up from, and a later write of its row keeps that.」
+    assert(setPickedUp(db, "probe-3", "probe-2"));
+    auto run = byPerformanceId(db, "probe-3");
+    assert(run.valid && run.p.pickedUp == "probe-2");
+    assert(writePosition(db, run.p));
+    assert(byPerformanceId(db, "probe-3").p.pickedUp == "probe-2");
+    assert(byPerformanceId(db, "probe-2").p.pickedUp == "");
+    assert(!setPickedUp(db, "nobody", "probe-2"));
     sqlite3_close(db);
 }
 

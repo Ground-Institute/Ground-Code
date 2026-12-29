@@ -130,7 +130,7 @@ static assert(briefing(shipFresh, ritualEvalFlat).text()
     == "Performing ritual ship, rite 1 of 3: KEPT");
 static assert(briefing(shipFresh, ritualEvalFlat, true).text()
     == "Performing ritual ship, rite 1 of 3: KEPT. "
-    ~ "It is met when the answer is yes: Is nothing left uncommitted?");
+    ~ "It is met when the answer is yes: Is nothing left uncommitted? The check: git diff --quiet");
 
 import ritual : step;
 import rite : Verdict;
@@ -139,7 +139,44 @@ static assert(briefing(shipSecond, ritualEvalFlat).text()
     == "Performing ritual ship, rite 2 of 3: DIRTY. Commit what you changed. Still dirty.");
 static assert(briefing(shipSecond, ritualEvalFlat, true).text()
     == "Performing ritual ship, rite 2 of 3: DIRTY. "
-    ~ "It is met when the answer is no: Is nothing left uncommitted? Still dirty.");
+    ~ "It is met when the answer is no: Is nothing left uncommitted? Still dirty. The check: git diff --quiet");
+
+// "I can't see what it checks"
+// "Its check looks stale"
+// 「[Opus 5.6] Held, the agent is told the check itself, when ground last asked it, and what it answered.」
+private auto heldAt(P)(P p, long at) {
+    auto h = step(p, Verdict.Hold);
+    h.checkedAt = at;
+    return h;
+}
+static assert(briefing(heldAt(shipFresh, 86_094), ritualEvalFlat, true).text()
+    == "Performing ritual ship, rite 1 of 3: KEPT. "
+    ~ "It is met when the answer is yes: Is nothing left uncommitted? "
+    ~ "Checked at 23:54:54, and the answer was no. The check: git diff --quiet");
+static assert(briefing(heldAt(shipSecond, 86_094), ritualEvalFlat, true).text()
+    == "Performing ritual ship, rite 2 of 3: DIRTY. "
+    ~ "It is met when the answer is no: Is nothing left uncommitted? Still dirty. "
+    ~ "Checked at 23:54:54, and the answer was yes. The check: git diff --quiet");
+static assert(briefing(heldAt(shipFresh, 86_094), ritualEvalFlat).text() == briefing(shipFresh, ritualEvalFlat).text());
+
+// 「[Opus 5.6] What was asked of one rite says nothing of the next.」
+static assert(step(heldAt(shipFresh, 86_094), Verdict.Advance).checkedAt == 0);
+import ritual : jump, rewind;
+static assert(jump(heldAt(shipFresh, 86_094), 1).checkedAt == 0);
+static assert(jump(heldAt(shipFresh, 86_094), 0).checkedAt == 86_094);
+static assert(rewind(heldAt(shipFresh, 86_094), 0).checkedAt == 0);
+
+// 「[Opus 5.6] A check too long to say whole is named, never cut.」
+private auto withEval(F)(F f, string eval) { f.rites[0].eval = eval; return f; }
+private template rep(string s, int n) {
+    static if (n <= 0) enum rep = "";
+    else enum rep = s ~ rep!(s, n - 1);
+}
+enum wideHeld = briefing(heldAt(shipFresh, 86_094), withEval(ritualEvalFlat, rep!(rep!("xxxxxxxxxx", 30), 30)), true);
+static assert(!wideHeld.over);
+static assert(wideHeld.text() == "Performing ritual ship, rite 1 of 3: KEPT. "
+    ~ "It is met when the answer is yes: Is nothing left uncommitted? "
+    ~ "Checked at 23:54:54, and the answer was no. The check is 9000 bytes, more than is said here: it is KEPT's eval in the ritual's pbt");
 
 // 「[Fable 5.2] A carried eval reads as it did, fresh and held.」
 enum shipThird = step(shipSecond, Verdict.Advance);
@@ -148,6 +185,8 @@ static assert(briefing(shipThird, ritualEvalFlat).text()
     ~ "It is met when this exits 0: git push -q");
 static assert(briefing(shipThird, ritualEvalFlat, true).text()
     == briefing(shipThird, ritualEvalFlat).text());
+static assert(briefing(heldAt(shipThird, 86_094), ritualEvalFlat, true).text()
+    == briefing(shipThird, ritualEvalFlat).text() ~ ". Checked at 23:54:54");
 
 // 「[Fable 5.2] book: proto_eval-absentEvalInput」
 enum absentEvalInput = `

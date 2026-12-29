@@ -571,6 +571,10 @@ bool applySchema(sqlite3* db) {
     // Who carries the performance. SessionStart writes it, from inside the
     // background session that is doing the walk.
     ensureColumn(db, "ritual_position", "session", "TEXT");
+    // 「[Opus 5.6] The performance it picked up from: empty is fresh, NULL is a row nobody asked it of.」
+    ensureColumn(db, "ritual_position", "picked_up", "TEXT");
+    // 「[Opus 5.6] When the rite it stands on was last asked and held, 0 for not yet.」
+    ensureColumn(db, "ritual_position", "checked_at", "INTEGER NOT NULL DEFAULT 0");
     ensureColumn(db, "ritual_position", "agent", "TEXT");
     ensureColumn(db, "ritual_position", "gotos", "INTEGER NOT NULL DEFAULT 0");
     ensureColumn(db, "ritual_position", "parent", "TEXT");

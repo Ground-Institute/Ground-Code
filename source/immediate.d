@@ -37,7 +37,7 @@ enum MESSAGE_CAP = 16384;
 // What goes between the quotes of a JSON string. Dropping a character instead
 // of escaping it hands over a command that cannot be pasted; passing a newline
 // through raw makes the row invalid JSON, which every json_extract then misses.
-void putJsonString(ref ZBuf buf, const(char)[] s) {
+void putJsonString(B)(ref B buf, const(char)[] s) {
     foreach (c; s) {
         if (c == '"') buf.put(`\"`);
         else if (c == '\\') buf.put(`\\`);
@@ -780,7 +780,10 @@ bool writeNote(sqlite3* db,
     idBuf.put(":");
     idBuf.put(key);
 
-    __gshared ZBuf attrBuf;
+    // 「[Opus 5.6] Room for a whole briefing with every byte of it escaped: a note cut short is a row no」
+    // 「[Opus 5.6] reader can parse.」
+    import zbuf : ZBufOf;
+    __gshared ZBufOf!(2 * 8192 + 1024) attrBuf;
     attrBuf.reset();
     attrBuf.put(`{"detail":"`);
     putJsonString(attrBuf, detail);
