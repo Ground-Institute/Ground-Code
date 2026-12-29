@@ -64,6 +64,13 @@ Became whatBecameOf(json_object* saidByLaye) {
     return state == "answered" ? Became.answeredOnThePhone : Became.declinedOnThePhone;
 }
 
+// "we make sure its not hidden"
+// 「[Fable 5.2] Why laye could not put a waiting ask on the phone as it should be, in laye's words; empty where it could.」
+// 「[Fable 5.2] On 2026-12-29 the phone took no fourth activity for hours, and every session that asked waited as if shown.」
+const(char)[] notShownOnThePhone(json_object* saidByLaye) {
+    return text(saidByLaye, "state") == "waiting" ? text(saidByLaye, "phone") : null;
+}
+
 alias Answer = ZBufOf!(128 * 1024);
 
 bool answerForClaudeCode(const(char)[] toolInput, const(char)[] answers, ref Answer o) {
@@ -581,6 +588,7 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
     else { fwrite(id.data.ptr, 1, id.len, f); fclose(f); }
 
     bool toldUnreached;
+    bool toldNotShown;
     while (true) {
         if (!dialogDismissed) sleep(ASK_AGAIN_AFTER_SECONDS);
         // 「[Fable 5.2] PostToolUse took the id and said it to laye.」
@@ -614,6 +622,10 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
         final switch (said is null ? Became.unread : whatBecameOf(said)) {
             case Became.waiting:
                 toldUnreached = false;
+                auto notShown = notShownOnThePhone(said);
+                if (notShown.length && !toldNotShown)
+                    failed("asked.not-shown", "this is asked at laye, and is not on the phone as it should be", sessionId, notShown);
+                toldNotShown = notShown.length != 0;
                 break;
             case Became.unread:
                 if (!toldUnreached) failed("asked.unread", "laye did not say what became of this ask; it is asked again", sessionId, laye.said());

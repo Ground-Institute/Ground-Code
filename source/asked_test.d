@@ -18,6 +18,19 @@ unittest {
 }
 
 unittest {
+    import libjsonc : parseJson, json_object_put;
+    static string notShown(const(char)[] said) {
+        auto v = parseJson(said);
+        scope (exit) json_object_put(v);
+        return notShownOnThePhone(v).idup;
+    }
+    assert(notShown(`{"state":"waiting","answered":0,"of":1,"shown":"Yes"}`) == "", "on the phone as it should be");
+    assert(notShown(`{"state":"waiting","answered":0,"of":1,"shown":"Yes","phone":"Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most"}`)
+        == "Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most");
+    assert(notShown(`{"state":"answered","by":"a person","answers":{},"phone":"x"}`) == "", "answered: nothing waits to be shown");
+}
+
+unittest {
     import libjsonc : parseJson, jsonField, json_object_put, json_object_get_string;
     import core.stdc.string : strcmp;
     __gshared Answer o;
