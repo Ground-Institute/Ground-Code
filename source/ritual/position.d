@@ -50,6 +50,8 @@ struct Position {
     const(char)[] agentSession; // the session of the agent carrying it
     const(char)[] parent;  // the session that started it, and is owed the news
     const(char)[] agent;   // the agent carrying it, if one was started with it
+    // 「[Opus 5.6] The performance whose session it picked up from, empty for one that started fresh.」
+    const(char)[] pickedUp;
     int agentPid;          // the process carrying it, so an ending can end it
     long thrownAt;         // when the rite last threw the mic back at the agent
     size_t current;

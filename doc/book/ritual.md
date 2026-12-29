@@ -44,6 +44,12 @@ A ritual sets its own model, nearer than its project or the top level.
 ## 「[Opus 5.6] proto_ritual-ritualEffortInput」
 「[Opus 5.6] How hard the ritual's agent thinks. A week that asks for less than this still gets it, and a ritual that says nothing leaves it to the model's own setting.」
 
+## 「[Opus 5.6] proto_ritual-perpetualInput」
+「[Opus 5.6] A perpetual ritual picks up the session of its last run. Every other ritual starts each run fresh.」
+
+## 「[Opus 5.6] proto_ritual-badPerpetualInput」
+「[Opus 5.6] Refused rather than read as false: the ritual would start fresh while its pbt seems to say otherwise.」
+
 ## 「[Opus 5.6] proto_ritual-badEffortInput」
 「[Opus 5.6] Refused by name: a level claude does not have would only be found out when the agent is started.」
 

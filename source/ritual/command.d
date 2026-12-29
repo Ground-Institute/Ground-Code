@@ -132,28 +132,36 @@ bool spawnPerformance(const Position p, const Flattened flat, const(char)[] root
 
     import ritual.resolve : effortOf, resolveModel, ModelInputs;
     ModelInputs inputs;
-    const(char)[] resume;
+    import ritual.store : PickUp, pickUpOf, setPickedUp;
+    PickUp last;
     {
         import db : openDb, sqlite3_close;
-        import ritual.store : lastSessionOf;
         auto db = openDb();
         if (db !is null) {
-            resume = lastSessionOf(db, p.ritual, p.repo);
+            last = pickUpOf(db, flat.perpetual, p.ritual, p.repo);
             inputs = modelInputs(db);
             sqlite3_close(db);
         }
     }
     // 「[Opus 5.5] A session whose transcript is gone is not resumed: resumed, it ends at once and the walk」
     // 「[Opus 5.5] has nobody in it. A new one is started, and that is said.」
-    if (resume.length > 0) {
+    if (last.session.length > 0) {
         import ritual.store : transcriptStands, projectsDirInto;
         import exec : emitError;
         char[4096] projectsBuf = 0;
-        if (!transcriptStands(projectsDirInto(projectsBuf[]), resume)) {
+        if (!transcriptStands(projectsDirInto(projectsBuf[]), last.session)) {
             emitError("ritual.spawn.resume",
                       "the ritual's last session has no transcript left, so a new session carries this performance",
-                      0, 1, cast(string) p.parent, cast(string) p.ritual, "", cast(string) p.id, cast(string) resume);
-            resume = null;
+                      0, 1, cast(string) p.parent, cast(string) p.ritual, "", cast(string) p.id, cast(string) last.session);
+            last = PickUp.init;
+        }
+    }
+    {
+        import db : openDb, sqlite3_close;
+        auto db = openDb();
+        if (db !is null) {
+            cast(void) setPickedUp(db, p.id, last.performance);
+            sqlite3_close(db);
         }
     }
     auto choice = resolveModel(flat.models, inputs);
@@ -164,7 +172,7 @@ bool spawnPerformance(const Position p, const Flattened flat, const(char)[] root
                   0, 1, cast(string) p.parent, cast(string) p.ritual, "", "",
                   cast(string) choice.missing);
 
-    auto script = spawnScript(root, treeName, p.id, brief.text(), flat.system, model, resume,
+    auto script = spawnScript(root, treeName, p.id, brief.text(), flat.system, model, last.session,
                               effortOf(flat.effort, model, inputs));
     // No agent is better than a truncated one: the command that starts it
     // carries the briefing, and half a briefing is a different instruction.
