@@ -1,8 +1,8 @@
 module deathnote;
 
-// A driver ended by a signal it can catch writes which one to a file named by
-// its pid, and the sweep that finds it gone reads the file. SIGKILL cannot be
-// caught, so a driver it ends is still gone without a word.
+// 「[Opus 5.6] A driver ended by a signal it can catch writes which one to a file named by」
+// 「[Opus 5.6] its pid, and the sweep that finds it gone reads the file. SIGKILL cannot be」
+// 「[Opus 5.6] caught, so a driver it ends is still gone without a word.」
 
 import core.sys.posix.signal : SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV, SIGSYS;
 
@@ -23,8 +23,8 @@ const(char)[] signalName(int sig) @nogc nothrow {
     }
 }
 
-// The note is the number and a newline: written from a signal handler, which
-// may call nothing that allocates or locks.
+// 「[Opus 5.6] The note is the number and a newline: written from a signal handler, which」
+// 「[Opus 5.6] may call nothing that allocates or locks.」
 size_t deathNoteInto(int sig, char[] dest) @nogc nothrow {
     char[12] d = 0;
     size_t n;
@@ -45,8 +45,8 @@ int signalIn(const(char)[] note) @nogc nothrow {
 
 private __gshared char[512] notePath = 0;
 
-// ~/.local/share/ground/drive-<pid>.died, zero-terminated into dest.
-// Built once at start: the handler only reads what this wrote.
+// 「[Opus 5.6] ~/.local/share/ground/drive-<pid>.died, zero-terminated into dest.」
+// 「[Opus 5.6] Built once at start: the handler only reads what this wrote.」
 private size_t notePathInto(long pid, ref char[512] dest) {
     import sky : buildGroundPath;
     char[24] digits = 0;
@@ -71,7 +71,7 @@ private extern (C) void writeDeathNote(int sig) nothrow @nogc {
     _exit(128 + sig);
 }
 
-// From the driver, once, as it starts.
+// 「[Opus 5.6] From the driver, once, as it starts.」
 void armDeathNote(long pid) {
     import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, signal,
                                    SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGPIPE, SIG_IGN;
@@ -80,11 +80,11 @@ void armDeathNote(long pid) {
     act.sa_handler = &writeDeathNote;
     sigemptyset(&act.sa_mask);
     foreach (sig; [SIGHUP, SIGINT, SIGQUIT, SIGTERM]) sigaction(sig, &act, null);
-    // A reader that is gone is an error on the write, not the end of the driver.
+    // 「[Opus 5.6] A reader that is gone is an error on the write, not the end of the driver.」
     signal(SIGPIPE, SIG_IGN);
 }
 
-// The signal a gone driver noted, or 0. Read once: the note is removed.
+// 「[Opus 5.6] The signal a gone driver noted, or 0. Read once: the note is removed.」
 int readDeathNote(long pid) {
     import core.stdc.stdio : fopen, fread, fclose, remove;
     __gshared char[512] path = 0;
@@ -140,7 +140,7 @@ private extern (C) nothrow @nogc {
     int mkdir(const(char)* path, uint mode); // as errors.d declares it
 }
 
-// ~/.local/share/ground/deathnotes, zero-terminated into dest.
+// 「[Opus 5.6] ~/.local/share/ground/deathnotes, zero-terminated into dest.」
 size_t deathNotesDirInto(ref char[512] dest) {
     import sky : buildGroundPath;
     return buildGroundPath(dest, DIR, "", "");
