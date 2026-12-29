@@ -118,13 +118,21 @@ private __gshared size_t sessionLen;
 private __gshared char[256] doing = 0;
 private __gshared size_t doingLen;
 private __gshared size_t imageAt;
+private __gshared bool fixed;
 private __gshared align(16) ubyte[64 * 1024] ownStack;
 
-private struct DlInfo { const(char)* fname; void* fbase; const(char)* sname; void* saddr; }
+// 「[Opus 5.6] Where the program's own code begins, as the linker says it: a static one has no loader to ask.」
+version (OSX) private extern (C) extern __gshared ubyte _mh_execute_header;
+else private extern (C) extern __gshared ubyte __executable_start;
+
+// 「[Opus 5.6] A static ground is musl's, which names no calls: it says their addresses, and addr2line」
+// 「[Opus 5.6] names them from the binary of that commit, which keeps its symbols.」
+version (CRuntime_Musl) {} else version = NamesCalls;
 private extern (C) nothrow @nogc {
-    int dladdr(const(void)* addr, DlInfo* info);
-    int backtrace(void** buffer, int size);
-    void backtrace_symbols_fd(const(void*)* buffer, int size, int fd);
+    version (NamesCalls) {
+        int backtrace(void** buffer, int size);
+        void backtrace_symbols_fd(const(void*)* buffer, int size, int fd);
+    }
     uint alarm(uint seconds);
     int mkdir(const(char)* path, uint mode); // as errors.d declares it
 }
@@ -159,8 +167,12 @@ void leaveDeathNotesIn(ref char[512] dir, const(char)[] name) {
     notesDirLen = 0;
     while (notesDirLen < notesDir.length && notesDir[notesDirLen] != 0) notesDirLen++;
     keep(program, programLen, name);
-    DlInfo here;
-    if (dladdr(&leaveDeathNotesIn, &here) != 0) imageAt = cast(size_t) here.fbase;
+    version (OSX) imageAt = cast(size_t) &_mh_execute_header;
+    else {
+        imageAt = cast(size_t) &__executable_start;
+        // 「[Opus 5.6] An ELF of type 2 is loaded where its symbols say, so an address in it is said as it is.」
+        fixed = *cast(const(ushort)*) (imageAt + 16) == 2;
+    }
 
     // 「[Opus 5.6] Out of stack there is none left to write from.」
     stack_t own;
@@ -201,6 +213,28 @@ private size_t diedAt(void* context) nothrow @nogc {
         } else version (AArch64) return cast(size_t) c.uc_mcontext.pc;
         else return 0;
     } else return 0;
+}
+
+// 「[Opus 5.6] The frame it died in, and its stack, for the calls that led there.」
+version (CRuntime_Musl) private void framesAt(void* context, out size_t frame, out size_t stack) nothrow @nogc {
+    import core.sys.posix.ucontext : ucontext_t;
+    if (context is null) return;
+    auto c = cast(ucontext_t*) context;
+    version (X86_64) {
+        import core.sys.posix.ucontext : REG_RBP, REG_RSP;
+        frame = cast(size_t) c.uc_mcontext.gregs[REG_RBP];
+        stack = cast(size_t) c.uc_mcontext.gregs[REG_RSP];
+    } else version (AArch64) {
+        frame = cast(size_t) c.uc_mcontext.regs[29];
+        stack = cast(size_t) c.uc_mcontext.sp;
+    }
+}
+
+// 「[Opus 5.6] An address as addr2line takes it, or 0 when it is not in the program.」
+private size_t inProgram(size_t at) nothrow @nogc {
+    enum IMAGE_MAX = 64 * 1024 * 1024;
+    if (at < imageAt || at - imageAt >= IMAGE_MAX) return 0;
+    return fixed ? at : at - imageAt;
 }
 
 private size_t hexInto(size_t v, char[] dest) nothrow @nogc {
@@ -246,10 +280,8 @@ private extern (C) void crashed(int sig, siginfo_t*, void* context) nothrow @nog
     if (n < b.length) b[n++] = 0; else b[$ - 1] = 0;
     auto fd = open(&b[0], O_WRONLY | O_CREAT | O_TRUNC, 420); // 0644
 
-    auto at = diedAt(context);
-    enum IMAGE_MAX = 64 * 1024 * 1024;
-    // 「[Opus 5.6] How far into the program, which is the same from run to run; nothing when it died outside it.」
-    auto inIt = imageAt != 0 && at >= imageAt && at - imageAt < IMAGE_MAX;
+    // 「[Opus 5.6] The same from run to run, and nothing when it died outside its own code.」
+    auto at = inProgram(diedAt(context));
     n = 0;
     num(cast(ulong) sig); put("\n");
     put(program[0 .. programLen]); put("\n");
@@ -259,7 +291,7 @@ private extern (C) void crashed(int sig, siginfo_t*, void* context) nothrow @nog
     put(doing[0 .. doingLen]); put("\n");
     num(cast(ulong) time(null)); put("\n");
     char[18] hex = 0;
-    if (inIt) put(hex[0 .. hexInto(at - imageAt, hex[])]);
+    if (at != 0) put(hex[0 .. hexInto(at, hex[])]);
     put("\n");
 
     // 「[Opus 5.6] No file to be had, the note goes to stderr, whoever holds that.」
@@ -277,9 +309,28 @@ private extern (C) void crashed(int sig, siginfo_t*, void* context) nothrow @nog
         }
     }
 
-    void*[32] calls = null;
-    auto deep = backtrace(&calls[0], cast(int) calls.length);
-    if (deep > 0) backtrace_symbols_fd(cast(const(void*)*) &calls[0], deep, to);
+    version (NamesCalls) {
+        void*[32] calls = null;
+        auto deep = backtrace(&calls[0], cast(int) calls.length);
+        if (deep > 0) backtrace_symbols_fd(cast(const(void*)*) &calls[0], deep, to);
+    } else {
+        // 「[Opus 5.6] Each frame holds the one before it and where it returns to. C that keeps no frames ends」
+        // 「[Opus 5.6] the walk; each call is written as it is found, so what was read is kept.」
+        size_t frame, stack;
+        framesAt(context, frame, stack);
+        enum STACK_MAX = 8 * 1024 * 1024;
+        foreach (_; 0 .. 32) {
+            if (frame < stack || frame - stack > STACK_MAX || (frame & 7) != 0) break;
+            auto next = (cast(const(size_t)*) frame)[0];
+            auto call = inProgram((cast(const(size_t)*) frame)[1]);
+            if (call == 0) break;
+            n = 0;
+            put(hex[0 .. hexInto(call, hex[])]); put("\n");
+            cast(void) write(to, &b[0], n);
+            if (next <= frame) break;
+            frame = next;
+        }
+    }
     if (fd >= 0) close(fd);
     cast(void) alarm(0);
     cast(void) raise(sig);
