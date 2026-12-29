@@ -404,7 +404,17 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
     // stderr and nothing else. Registered since forever, handled by nobody.
     if (event == HookEvent.Notification) {
         import notification : handleNotification;
-        return handleNotification(input, cwd, sessionId);
+        import asked : waitedOnThePerson;
+        auto noticed = handleNotification(input, cwd, sessionId);
+        if (waitedOnThePerson) outSkipTiming = true;
+        return noticed;
+    }
+
+    // 「[Fable 5.2] A connector's form is about to open: what it asks is kept, and nothing is answered here.」
+    if (event == HookEvent.Elicitation) {
+        import asked : formAsks;
+        formAsks(input, sessionId);
+        return 0;
     }
 
     if (event == HookEvent.PreCompact) {
