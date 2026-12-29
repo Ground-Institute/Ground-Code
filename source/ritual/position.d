@@ -71,6 +71,9 @@ struct Position {
     // "something is always holding the mic"
     Mic mic;
     long micAt;
+    // "Its check looks stale"
+    // 「[Opus 5.6] When the rite it stands on was last asked and held. 0 for one not asked yet.」
+    long checkedAt;
     long said;             // the words already spoken, so they cannot repeat
     RiteState[MAX_RITES] states;
     RitualState state;
@@ -154,6 +157,7 @@ Position step(Position p, Verdict v) {
         p.current++;
         p.throws = 0;
         p.evals = 0;
+        p.checkedAt = 0;
         if (p.current >= p.edge) p.state = RitualState.Done;
         break;
     case Verdict.Hold:
@@ -213,7 +217,7 @@ Position abort(Position p) {
 // ritual is about to walk over it again.
 Position jump(Position p, size_t target) {
     if (target >= p.riteCount) return p;
-    if (target != p.current) p.throws = 0;
+    if (target != p.current) { p.throws = 0; p.checkedAt = 0; }
     p.current = target;
     if (p.state == RitualState.Done) p.state = RitualState.Live;
     return p;

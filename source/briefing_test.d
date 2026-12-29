@@ -129,7 +129,7 @@ private template rep(string s, int n) {
 private enum k100 = rep!("wordwordw ", 10);
 
 enum longSrc = `
-rites big { ONE { eval: "true"  msg: "` ~ rep!(k100, 13) ~ `" } }
+rites big { ONE { eval: "true"  msg: "` ~ rep!(k100, 83) ~ `" } }
 
 project {
   path: "/src/proj"
