@@ -347,6 +347,9 @@ struct ParsedRitual {
     string regoto;
     // "Ground has no word for a ritual's effort (it passes a model only)"
     string effort;
+    // "lets chamnge the default to fresh"
+    // "and name the opt in perpetual"
+    string perpetual;
     string badKey;
     // "i need to be able to tell what version a ritual was given ritual performances"
     // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
@@ -594,6 +597,9 @@ Wrong validateRituals(PR)(const PR r) {
         if (e.length > 0 && !isEffort(e))
             return wrong("ritual ", r.rituals[i].name, ": effort is low, medium, high, xhigh or max, and `",
                          e, "` is none of them");
+        auto on = r.rituals[i].perpetual;
+        if (on.length > 0 && on != "true" && on != "false")
+            return wrong("ritual ", r.rituals[i].name, ": perpetual is true or false, and `", on, "` is neither");
     }
 
     // A field no rite has. `cmd` gets its own line because it is a real word
@@ -2138,6 +2144,7 @@ ParsedRitual parseRitual(ref string input, ref size_t pos, string name, string p
                 else if (refName == "tree") r.tree = val;
                 else if (refName == "regoto") r.regoto = val;
                 else if (refName == "effort") r.effort = val;
+                else if (refName == "perpetual") r.perpetual = val;
                 else r.badKey = refName;
                 continue;
             }
