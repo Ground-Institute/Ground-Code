@@ -61,6 +61,7 @@ Position rewind(Position p, size_t target, size_t edge) {
     p = jump(p, target);
     p.gotos = 0;
     p.evals = 0;
+    p.checkedAt = 0;
     p.holds = 0;
     p.throws = 0;
     foreach (i; target .. p.riteCount) p.states[i] = RiteState.Never;

@@ -472,7 +472,8 @@ int handleDrive(int argc, const(char)** argv) {
         foreach (i; 0 .. parsed.ritualCount) {
             if (parsed.rituals[i].name != found.p.ritual) continue;
             auto flat = flatten(parsed, i);
-            auto res = advance(db, found.p.agentSession, found.p, flat, cast(long) time(null),
+            auto askedAt = cast(long) time(null);
+            auto res = advance(db, found.p.agentSession, found.p, flat, askedAt,
                                shell.script);
             if (!res.ran) break;
 
@@ -513,9 +514,12 @@ int handleDrive(int argc, const(char)** argv) {
             // A rite the agent has not met, said to the agent. Its watcher
             // delivers this as a wake — the driver otherwise notices a stall
             // every fifteen seconds and tells nobody.
-            if (opensRite(res) && found.p.agentSession.length > 0)
+            if (opensRite(res) && found.p.agentSession.length > 0) {
+                auto stood = found.p;
+                stood.checkedAt = askedAt;
                 writeNote(db, found.p.agentSession, openKey(found.p).text(),
-                          briefing(found.p, flat, true).text());
+                          briefing(stood, flat, true).text());
+            }
 
             if (movesWalk(res, found.p)) {
                 moved = true;
