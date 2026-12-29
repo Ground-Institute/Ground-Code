@@ -314,6 +314,10 @@ ImmediateMsg readImmediateMessage(sqlite3* db, const(char)[] cwd, const(char)[] 
             }
         }
 
+        // 「[Fable 5.2] Asked before the close: the attributes are the statement's, and sqlite frees them with it.」
+        // 「[Fable 5.2] Asked after it, the courier died 78 times and the hook 25 in T's ritual box, 2026-12-29,」
+        // 「[Fable 5.2] and nothing written for the agent was handed over from the first of them on.」
+        auto resolved = indexOf(attrs, `"outcome":"found"`) >= 0;
         sqlite3_finalize(stmt);
         return ImmediateMsg(
             idBuf[0 .. idLen],
@@ -325,7 +329,7 @@ ImmediateMsg readImmediateMessage(sqlite3* db, const(char)[] cwd, const(char)[] 
             shaBuf[0 .. shaLen],
             tokenBuf[0 .. tokenLen],
             pushTime,
-            indexOf(attrs, `"outcome":"found"`) >= 0,
+            resolved,
         );
     }
 
