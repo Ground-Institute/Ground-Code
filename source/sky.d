@@ -244,7 +244,7 @@ bool batchFits(size_t used, size_t cap, size_t message) {
     return used + 1 + "ground: ".length + message <= cap;
 }
 
-private bool pidAlive(long pid) {
+bool pidAlive(long pid) {
     return pid > 0 && kill(cast(int) pid, 0) == 0;
 }
 
@@ -461,6 +461,14 @@ int handleSky(int argc, const(char)** argv) {
         }
     }
 
+    // 「[Opus 5.6] The death notes first: the one before this is then written down as what ended it, not as」
+    // 「[Opus 5.6] gone without a word.」
+    {
+        import deathnote : deathNoteFor, readDeathNotes;
+        deathNoteFor(sessionId, cwd);
+        cast(void) readDeathNotes(&pidAlive);
+    }
+
     // A second watcher on a tree is a second walker. Refused, it says so: the
     // session it was spawned for is then watched by the one holding the tree,
     // or by nobody, and the record is how that is told apart later.
@@ -670,6 +678,9 @@ int handleSky(int argc, const(char)** argv) {
         {
             import errors : scanVanishedWrappers;
             cast(void) scanVanishedWrappers(cast(string) sessionId, &pidAlive);
+            import deathnote : deathNoteFor, readDeathNotes;
+            deathNoteFor(sessionId, cwd);
+            cast(void) readDeathNotes(&pidAlive);
         }
         auto db = openDb();
         // "errors should go to sentry as errors"

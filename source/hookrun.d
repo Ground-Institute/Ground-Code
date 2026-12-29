@@ -289,6 +289,13 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
     if (eventName is null) return 0;
     outEventName = eventName;
 
+    {
+        import deathnote : deathNoteFor, readDeathNotes;
+        import sky : pidAlive;
+        deathNoteFor(sessionId, eventName);
+        cast(void) readDeathNotes(&pidAlive);
+    }
+
     // Attest every event — even ones we don't handle yet
     {
         import db : openDb, attestEvent, sqlite3_close, dbUnusable, dbFailureMessage, lockWaitUs;
