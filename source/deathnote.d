@@ -123,7 +123,10 @@ private __gshared align(16) ubyte[64 * 1024] ownStack;
 
 // 「[Opus 5.6] Where the program's own code begins, as the linker says it: a static one has no loader to ask.」
 version (OSX) private extern (C) extern __gshared ubyte _mh_execute_header;
-else private extern (C) extern __gshared ubyte __executable_start;
+else {
+    private extern (C) extern __gshared ubyte __executable_start;
+    private extern (C) extern __gshared ubyte etext;
+}
 
 // 「[Opus 5.6] A static ground is musl's, which names no calls: it says their addresses, and addr2line」
 // 「[Opus 5.6] names them from the binary of that commit, which keeps its symbols.」
@@ -232,8 +235,9 @@ version (CRuntime_Musl) private void framesAt(void* context, out size_t frame, o
 
 // 「[Opus 5.6] An address as addr2line takes it, or 0 when it is not in the program.」
 private size_t inProgram(size_t at) nothrow @nogc {
-    enum IMAGE_MAX = 64 * 1024 * 1024;
-    if (at < imageAt || at - imageAt >= IMAGE_MAX) return 0;
+    version (OSX) auto end = imageAt + 64 * 1024 * 1024;
+    else auto end = cast(size_t) &etext;
+    if (at < imageAt || at >= end) return 0;
     return fixed ? at : at - imageAt;
 }
 
@@ -314,18 +318,31 @@ private extern (C) void crashed(int sig, siginfo_t*, void* context) nothrow @nog
         auto deep = backtrace(&calls[0], cast(int) calls.length);
         if (deep > 0) backtrace_symbols_fd(cast(const(void*)*) &calls[0], deep, to);
     } else {
-        // 「[Opus 5.6] Each frame holds the one before it and where it returns to. C that keeps no frames ends」
-        // 「[Opus 5.6] the walk; each call is written as it is found, so what was read is kept.」
+        // 「[Opus 5.6] Each line is written as it is found, so what was read is kept.」
         size_t frame, stack;
         framesAt(context, frame, stack);
         enum STACK_MAX = 8 * 1024 * 1024;
+        // 「[Opus 5.6] C that keeps no frames stands between where it died and the last frame ground kept. What」
+        // 「[Opus 5.6] points into the program there is said as found on the stack, which may be a call or be left over.」
+        auto kept = frame >= stack && frame - stack <= STACK_MAX && (frame & 7) == 0;
+        auto top = kept && frame - stack < 4096 ? frame : stack + 4096;
+        size_t seen;
+        for (auto w = (stack + 7) & ~cast(size_t) 7; stack != 0 && w < top && seen < 16; w += size_t.sizeof) {
+            auto held = inProgram(*cast(const(size_t)*) w);
+            if (held == 0) continue;
+            seen++;
+            n = 0;
+            put("on its stack "); put(hex[0 .. hexInto(held, hex[])]); put("\n");
+            cast(void) write(to, &b[0], n);
+        }
+        // 「[Opus 5.6] Each frame holds the one before it and where it returns to.」
         foreach (_; 0 .. 32) {
             if (frame < stack || frame - stack > STACK_MAX || (frame & 7) != 0) break;
             auto next = (cast(const(size_t)*) frame)[0];
             auto call = inProgram((cast(const(size_t)*) frame)[1]);
             if (call == 0) break;
             n = 0;
-            put(hex[0 .. hexInto(call, hex[])]); put("\n");
+            put("called from "); put(hex[0 .. hexInto(call, hex[])]); put("\n");
             cast(void) write(to, &b[0], n);
             if (next <= frame) break;
             frame = next;
