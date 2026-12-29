@@ -327,6 +327,16 @@ int handleNotification(const(char)[] input, const(char)[] cwd, const(char)[] ses
     import db : openDb, sqlite3_close;
     import parse : writeJsonString;
 
+    // 「[Fable 5.2] A connector's form: open, the phone is told when the person does not answer it; answered,」
+    // 「[Fable 5.2] the phone is told that too. What ground has to say waits for the next of these.」
+    {
+        import asked : notificationType, formOnThePhone, formAnswered;
+        char[64] kept = 0;
+        auto type = notificationType(input, kept[]);
+        if (type == "elicitation_dialog") return formOnThePhone(sessionId);
+        if (type == "elicitation_response") formAnswered(input, sessionId);
+    }
+
     auto db = openDb();
     if (db is null) return 0;
     auto n = noticeFor(db, cwd, sessionId);

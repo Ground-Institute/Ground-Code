@@ -64,6 +64,13 @@ Became whatBecameOf(json_object* saidByLaye) {
     return state == "answered" ? Became.answeredOnThePhone : Became.declinedOnThePhone;
 }
 
+// "we make sure its not hidden"
+// 「[Fable 5.2] Why laye could not put a waiting ask on the phone as it should be, in laye's words; empty where it could.」
+// 「[Fable 5.2] On 2026-12-29 the phone took no fourth activity for hours, and every session that asked waited as if shown.」
+const(char)[] notShownOnThePhone(json_object* saidByLaye) {
+    return text(saidByLaye, "state") == "waiting" ? text(saidByLaye, "phone") : null;
+}
+
 alias Answer = ZBufOf!(128 * 1024);
 
 bool answerForClaudeCode(const(char)[] toolInput, const(char)[] answers, ref Answer o) {
@@ -492,7 +499,7 @@ private const(char)[] yesTo(const(char)[] words) {
 int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
     import core.stdc.stdio : stdout, fputs, fflush, fopen, fclose, fwrite, remove;
     import core.stdc.string : strlen;
-    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM;
+    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM, SIGHUP, SIGINT;
     import core.sys.posix.unistd : sleep, getppid, access, F_OK;
     import libjsonc : parseJson, jsonField, json_object_put;
     import naming : sessionKeyFile, keptName;
@@ -508,6 +515,11 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
     act.sa_handler = &onDismissed;
     sigemptyset(&act.sa_mask);
     sigaction(SIGTERM, &act, null);
+    // "there si something stuck on my phone"
+    // 「[Fable 5.2] A terminal that closes ends the hook with SIGHUP, which said nothing to laye: on 2026-12-28」
+    // 「[Fable 5.2] an ask of a closed session stood on the phone, and laye started it again at its five hours.」
+    sigaction(SIGHUP, &act, null);
+    sigaction(SIGINT, &act, null);
     auto claudeCode = getppid();
     waitedOnThePerson = true;
 
@@ -576,6 +588,7 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
     else { fwrite(id.data.ptr, 1, id.len, f); fclose(f); }
 
     bool toldUnreached;
+    bool toldNotShown;
     while (true) {
         if (!dialogDismissed) sleep(ASK_AGAIN_AFTER_SECONDS);
         // 「[Fable 5.2] PostToolUse took the id and said it to laye.」
@@ -586,16 +599,17 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
             if (!dialogDismissed) {
                 // 「[Fable 5.2] A quiz's answers are PostToolUse's to say, which comes as it is answered.」
                 if (kind == Kind.quiz) return 0;
-                forget();
                 if (!laye.answeredHere(yesTo(asks.words.slice())))
                     failed("asked.answered", "laye was not told the terminal answered this: the phone still shows it", sessionId, laye.said());
+                forget();
                 return 0;
             }
         }
         if (dialogDismissed || getppid() != claudeCode) {
-            forget();
+            // 「[Fable 5.2] laye first: a hook that is ended while it tells laye leaves the id for whoever comes next.」
             if (!laye.answeredHere(null))
                 failed("asked.dismissed", "laye was not told this was dismissed: the phone still shows it", sessionId, laye.said());
+            forget();
             return 0;
         }
         status = laye.whatBecame();
@@ -608,6 +622,10 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
         final switch (said is null ? Became.unread : whatBecameOf(said)) {
             case Became.waiting:
                 toldUnreached = false;
+                auto notShown = notShownOnThePhone(said);
+                if (notShown.length && !toldNotShown)
+                    failed("asked.not-shown", "this is asked at laye, and is not on the phone as it should be", sessionId, notShown);
+                toldNotShown = notShown.length != 0;
                 break;
             case Became.unread:
                 if (!toldUnreached) failed("asked.unread", "laye did not say what became of this ask; it is asked again", sessionId, laye.said());
@@ -714,4 +732,243 @@ void answeredInTheTerminal(const(char)[] input, const(char)[] sessionId) {
     laye.url.put(id);
     if (!laye.answeredHere(answers))
         failed("asked.answered", "laye was not told the terminal answered this: the phone still shows it", sessionId, laye.said());
+}
+
+// "a quiz, a permission prompt, a plan approval, a form from a connector"
+//
+// 「[Fable 5.2] Seen on 2.1.358, 2026-12-28: Claude Code shows a connector's form only after its Elicitation hook」
+// 「[Fable 5.2] has ended, and takes no answer to an open form from a hook. Its Notification says elicitation_dialog」
+// 「[Fable 5.2] while the form is open and elicitation_response once it is answered, and names neither the connector」
+// 「[Fable 5.2] nor what it asks. So what the form asks is kept as the Elicitation hook hears it, the phone says after」
+// 「[Fable 5.2] the 4 minutes that it waits, and it is answered at its terminal alone.」
+enum FORM_ASKS = "form-asks";
+enum FORM_ON_THE_PHONE = "form-asked";
+enum DISMISS = "dismiss"; // 「[Fable 5.2] as laye's island says it (laye-front island.rs DISMISS)」
+enum A_FORM = "A connector asks a form";
+
+private bool beside(const(char)[] sessionId, const(char)[] name, ref ZBuf path) {
+    import core.stdc.string : strlen;
+    import naming : sessionKeyFile;
+    auto at = sessionKeyFile(sessionId);
+    if (at is null) return false;
+    path.reset();
+    path.put(at[0 .. strlen(at) - "key".length]);
+    path.put(name);
+    return !path.over;
+}
+
+// 「[Fable 5.2] What a form asks, as the person reads it: the connector by name, and its own words.」
+bool formWords(const(char)[] hookInput, ref ZBufOf!2048 words) {
+    import libjsonc : parseJson, json_object_put;
+    words.reset();
+    auto v = parseJson(hookInput);
+    if (v is null) return false;
+    scope (exit) json_object_put(v);
+    auto server = text(v, "mcp_server_name");
+    auto message = text(v, "message");
+    if (server.length == 0 && message.length == 0) return false;
+    words.put(server.length > 0 ? server : "A connector");
+    words.put(" asks");
+    if (message.length > 0) {
+        words.put(": ");
+        words.put(clip(message, WHAT_AT_MOST));
+    } else {
+        words.put(" a form");
+    }
+    return !words.over;
+}
+
+// 「[Fable 5.2] The form as laye asks a person: its one answer takes it off the phone, and answers nothing.」
+bool formAskingOf(const(char)[] words, const(char)[] sessionName, ref Asking o) {
+    o.reset();
+    o.put(`{"questions":[{"question":"`);
+    putText(o, words.length > 0 ? words : A_FORM);
+    o.put(`","header":"Form","options":[{"label":"` ~ DISMISS ~ `","description":"It is answered at the terminal of `);
+    putText(o, sessionName);
+    o.put(`."}],"multiSelect":false}]}`);
+    return !o.over;
+}
+
+// 「[Fable 5.2] How a form was answered, of Claude Code's own words for it: accept, decline or cancel.」
+const(char)[] formAnswer(const(char)[] hookInput, char[] into) {
+    import libjsonc : parseJson, json_object_put;
+    auto v = parseJson(hookInput);
+    if (v is null) return null;
+    scope (exit) json_object_put(v);
+    auto message = text(v, "message");
+    auto from = message.length;
+    while (from > 0 && message[from - 1] != ' ') from--;
+    auto word = message[from .. $];
+    if (word.length == 0 || word.length > into.length) return null;
+    foreach (c; word) if (c < 'a' || c > 'z') return null;
+    foreach (i, c; word) into[i] = c;
+    return into[0 .. word.length];
+}
+
+const(char)[] notificationType(const(char)[] hookInput, char[] into) {
+    import libjsonc : parseJson, json_object_put;
+    auto v = parseJson(hookInput);
+    if (v is null) return null;
+    scope (exit) json_object_put(v);
+    auto type = text(v, "notification_type");
+    if (type.length > into.length) return null;
+    foreach (i, c; type) into[i] = c;
+    return into[0 .. type.length];
+}
+
+// 「[Fable 5.2] The Elicitation hook: a form is about to open. What it asks is kept, and it opens.」
+void formAsks(const(char)[] input, const(char)[] sessionId) {
+    import core.stdc.stdio : fopen, fclose, fwrite;
+    formAnswered(null, sessionId);
+    __gshared ZBufOf!2048 words;
+    __gshared ZBuf file;
+    if (!formWords(input, words) || !beside(sessionId, FORM_ASKS, file)) return;
+    auto f = fopen(file.ptr(), "wb");
+    if (f is null) {
+        failed("asked.form", "what the form asks was not kept: the phone will not say what it is", sessionId, words.slice());
+        return;
+    }
+    fwrite(words.data.ptr, 1, words.len, f);
+    fclose(f);
+}
+
+// 「[Fable 5.2] The form was answered at its terminal: laye is told where it stood on the phone.」
+void formAnswered(const(char)[] input, const(char)[] sessionId) {
+    import core.stdc.stdio : remove;
+    import naming : sessionKeyFile;
+    import nodeconfig : nodeHere;
+    __gshared ZBuf file;
+    char[2048] asksKept = 0;
+    char[128] idKept = 0;
+    char[32] how = 0;
+    if (!beside(sessionId, FORM_ASKS, file)) return;
+    auto words = taken(file.ptr(), asksKept[]);
+    if (!beside(sessionId, FORM_ON_THE_PHONE, file)) return;
+    auto id = taken(file.ptr(), idKept[]);
+    if (id.length == 0) return;
+
+    auto answer = input.length > 0 ? formAnswer(input, how[]) : null;
+    __gshared ZBufOf!8192 answers;
+    answers.reset();
+    answers.put(`{"`);
+    putText(answers, words.length > 0 ? words : A_FORM);
+    answers.put(`":"`);
+    putText(answers, answer.length > 0 ? answer : "answered");
+    answers.put(`"}`);
+
+    __gshared Laye laye;
+    laye.signsWith = sessionKeyFile(sessionId);
+    laye.url.reset();
+    laye.url.put(nodeHere().saidAt);
+    laye.url.put("/laye/asked/");
+    laye.url.put(id);
+    if (!laye.answeredHere(answers.slice()))
+        failed("asked.form.answered", "laye was not told the terminal answered this form: the phone still shows it", sessionId, laye.said());
+}
+
+// "if i dont answer in like 4 minutes"
+//
+// 「[Fable 5.2] The Notification that a form is open. The phone is told once the 4 minutes are over and it is」
+// 「[Fable 5.2] still open; then this ends, and the Notification that it was answered takes it off the phone.」
+int formOnThePhone(const(char)[] sessionId) {
+    import core.stdc.stdio : fopen, fclose, fwrite, fread, remove;
+    import core.sys.posix.fcntl : open, O_WRONLY, O_CREAT, O_EXCL;
+    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM, SIGHUP, SIGINT;
+    import core.sys.posix.sys.stat : stat, stat_t;
+    import core.sys.posix.unistd : sleep, getppid, access, close, F_OK;
+    import core.stdc.time : time;
+    import libjsonc : parseJson, json_object_put;
+    import lineage : mtimeOf;
+    import naming : sessionKeyFile, keptName;
+    import nodeconfig : nodeHere;
+
+    __gshared ZBuf file;
+    if (!beside(sessionId, FORM_ON_THE_PHONE, file)) return 0;
+    // 「[Fable 5.2] One waits a form. A file left empty by one that ended early is taken over.」
+    stat_t st;
+    if (stat(file.ptr(), &st) == 0) {
+        if (st.st_size > 0 || time(null) - mtimeOf(file.ptr()) <= ON_THE_PHONE_AFTER_SECONDS + 60) return 0;
+        remove(file.ptr());
+    }
+    auto fd = open(file.ptr(), O_WRONLY | O_CREAT | O_EXCL, 384);
+    if (fd < 0) return 0;
+    close(fd);
+
+    sigaction_t act;
+    act.sa_handler = &onDismissed;
+    sigemptyset(&act.sa_mask);
+    sigaction(SIGTERM, &act, null);
+    sigaction(SIGHUP, &act, null);
+    sigaction(SIGINT, &act, null);
+    auto claudeCode = getppid();
+    waitedOnThePerson = true;
+
+    auto terminal = Terminal(claudeCode, sessionId);
+    foreach (second; 0 .. ON_THE_PHONE_AFTER_SECONDS) {
+        if (!dialogDismissed) sleep(1);
+        if (access(file.ptr(), F_OK) != 0) return 0;
+        if (dialogDismissed || getppid() != claudeCode || terminal.answered()) {
+            remove(file.ptr());
+            return 0;
+        }
+    }
+
+    auto here = nodeHere();
+    auto signsWith = sessionKeyFile(sessionId);
+    string unreachable = here.saidAt.length == 0 ? "ground names no laye here"
+        : signsWith is null || access(signsWith, F_OK) != 0 ? "this session has no name at laye yet" : null;
+    if (unreachable !is null) {
+        remove(file.ptr());
+        failed("asked.form", unreachable, sessionId, "");
+        return 0;
+    }
+
+    char[2048] asksKept = 0;
+    const(char)[] words;
+    __gshared ZBuf asksFile;
+    if (beside(sessionId, FORM_ASKS, asksFile)) {
+        if (auto f = fopen(asksFile.ptr(), "rb")) {
+            words = asksKept[0 .. fread(asksKept.ptr, 1, asksKept.length, f)];
+            fclose(f);
+        }
+    }
+
+    __gshared Asking asking;
+    char[256] called = 0;
+    if (!formAskingOf(words, keptName(signsWith, here.saidAt, called[]), asking)) {
+        remove(file.ptr());
+        failed("asked.form", "ground could not word what the form asks", sessionId, words);
+        return 0;
+    }
+
+    __gshared Laye laye;
+    laye.signsWith = signsWith;
+    laye.url.reset();
+    laye.url.put(here.saidAt);
+    laye.url.put("/laye/asked");
+    auto status = laye.ask(asking.slice());
+    __gshared ZBuf id;
+    id.reset();
+    if (status == 200) {
+        auto said = parseJson(laye.said());
+        id.put(text(said, "id"));
+        if (said !is null) json_object_put(said);
+    }
+    if (id.len == 0) {
+        remove(file.ptr());
+        failed("asked.form", "laye did not take the form: ", sessionId, laye.said());
+        return 0;
+    }
+    // 「[Fable 5.2] Answered at the terminal while laye was asked: laye is told at once.」
+    auto f = access(file.ptr(), F_OK) == 0 ? fopen(file.ptr(), "wb") : null;
+    if (f is null) {
+        laye.url.put("/");
+        laye.url.put(id.slice());
+        if (!laye.answeredHere(`{"` ~ A_FORM ~ `":"answered"}`))
+            failed("asked.form.answered", "laye was not told the terminal answered this form: the phone still shows it", sessionId, laye.said());
+        return 0;
+    }
+    fwrite(id.data.ptr, 1, id.len, f);
+    fclose(f);
+    return 0;
 }
