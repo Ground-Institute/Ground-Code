@@ -89,6 +89,17 @@ int handleLaye(int argc, const(char)** argv) {
     __gshared ZBuf say;
     say.reset();
     if (!laye.present || laye.url.length == 0) {
+        // 「[Opus 5.6] nodes.pbt says which laye, and nothing of who governs it: that is a pbt's to say.」
+        import nodeconfig : nodeHere, nodesPath;
+        auto here = nodeHere();
+        if (here.saidAt.length > 0 && here.saidAt != here.sandUrl) {
+            say.put(here.saidAt);
+            say.put(": ");
+            say.put(nodesPath());
+            say.put(" names it, and this ground's controls name nobody who administers it\n");
+            fputs(say.ptr(), stderr);
+            return 1;
+        }
         fputs("ground laye: this ground's controls name no laye: laye { url: }\n", stderr);
         return 1;
     }
