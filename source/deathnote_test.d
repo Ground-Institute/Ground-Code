@@ -139,7 +139,7 @@ unittest {
 }
 
 // "A ground program that dies of a crash is still said nowhere but the kernel log."
-// book: deathnote-programs
+// 「[Opus 5.6] book: deathnote-programs」
 static assert(contains(import("source/main.d"), `leaveDeathNotes("ground")`));
 static assert(contains(import("bin/ground_hook.d"), `leaveDeathNotes("ground_hook")`));
 static assert(contains(import("bin/ground_sky.d"), `leaveDeathNotes("ground_sky")`));
