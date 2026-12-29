@@ -17,7 +17,7 @@ private alias RoundupFn = extern (C) int function(int);
 private alias InitFn = extern (C) int function(void*);
 private alias ShutdownFn = extern (C) void function(void*);
 
-// sqlite3_mem_methods, as sqlite3.h lays it out.
+// 「[Fable 5.2] sqlite3_mem_methods, as sqlite3.h lays it out.」
 private struct MemMethods {
     MallocFn xMalloc;
     FreeFn xFree;
@@ -63,7 +63,7 @@ unittest {
     sqlite3* db;
     assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
     scope (exit) sqlite3_close(db);
-    // A lookaside slot goes back to its list without the allocator hearing of it.
+    // 「[Fable 5.2] A lookaside slot goes back to its list without the allocator hearing of it.」
     assert(sqlite3_db_config(db, SQLITE_DBCONFIG_LOOKASIDE, cast(void*) null, 0, 0) == SQLITE_OK);
     assert(applySchema(db));
 
