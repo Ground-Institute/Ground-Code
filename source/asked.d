@@ -492,7 +492,7 @@ private const(char)[] yesTo(const(char)[] words) {
 int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
     import core.stdc.stdio : stdout, fputs, fflush, fopen, fclose, fwrite, remove;
     import core.stdc.string : strlen;
-    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM;
+    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM, SIGHUP, SIGINT;
     import core.sys.posix.unistd : sleep, getppid, access, F_OK;
     import libjsonc : parseJson, jsonField, json_object_put;
     import naming : sessionKeyFile, keptName;
@@ -508,6 +508,11 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
     act.sa_handler = &onDismissed;
     sigemptyset(&act.sa_mask);
     sigaction(SIGTERM, &act, null);
+    // "there si something stuck on my phone"
+    // 「[Fable 5.2] A terminal that closes ends the hook with SIGHUP, which said nothing to laye: on 2026-12-28」
+    // 「[Fable 5.2] an ask of a closed session stood on the phone, and laye started it again at its five hours.」
+    sigaction(SIGHUP, &act, null);
+    sigaction(SIGINT, &act, null);
     auto claudeCode = getppid();
     waitedOnThePerson = true;
 
@@ -586,16 +591,17 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
             if (!dialogDismissed) {
                 // 「[Fable 5.2] A quiz's answers are PostToolUse's to say, which comes as it is answered.」
                 if (kind == Kind.quiz) return 0;
-                forget();
                 if (!laye.answeredHere(yesTo(asks.words.slice())))
                     failed("asked.answered", "laye was not told the terminal answered this: the phone still shows it", sessionId, laye.said());
+                forget();
                 return 0;
             }
         }
         if (dialogDismissed || getppid() != claudeCode) {
-            forget();
+            // 「[Fable 5.2] laye first: a hook that is ended while it tells laye leaves the id for whoever comes next.」
             if (!laye.answeredHere(null))
                 failed("asked.dismissed", "laye was not told this was dismissed: the phone still shows it", sessionId, laye.said());
+            forget();
             return 0;
         }
         status = laye.whatBecame();
@@ -855,7 +861,7 @@ void formAnswered(const(char)[] input, const(char)[] sessionId) {
 int formOnThePhone(const(char)[] sessionId) {
     import core.stdc.stdio : fopen, fclose, fwrite, fread, remove;
     import core.sys.posix.fcntl : open, O_WRONLY, O_CREAT, O_EXCL;
-    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM;
+    import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM, SIGHUP, SIGINT;
     import core.sys.posix.sys.stat : stat, stat_t;
     import core.sys.posix.unistd : sleep, getppid, access, close, F_OK;
     import core.stdc.time : time;
@@ -880,6 +886,8 @@ int formOnThePhone(const(char)[] sessionId) {
     act.sa_handler = &onDismissed;
     sigemptyset(&act.sa_mask);
     sigaction(SIGTERM, &act, null);
+    sigaction(SIGHUP, &act, null);
+    sigaction(SIGINT, &act, null);
     auto claudeCode = getppid();
     waitedOnThePerson = true;
 
