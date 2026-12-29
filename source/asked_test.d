@@ -19,15 +19,16 @@ unittest {
 
 unittest {
     import libjsonc : parseJson, json_object_put;
-    static string notShown(const(char)[] said) {
+    // 「[Fable 5.2] Compared while laye's words still stand: a copy would need D's runtime, which the hooks' tests do not link everywhere.」
+    static bool notShownIs(const(char)[] said, string want) {
         auto v = parseJson(said);
         scope (exit) json_object_put(v);
-        return notShownOnThePhone(v).idup;
+        return notShownOnThePhone(v) == want;
     }
-    assert(notShown(`{"state":"waiting","answered":0,"of":1,"shown":"Yes"}`) == "", "on the phone as it should be");
-    assert(notShown(`{"state":"waiting","answered":0,"of":1,"shown":"Yes","phone":"Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most"}`)
-        == "Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most");
-    assert(notShown(`{"state":"answered","by":"a person","answers":{},"phone":"x"}`) == "", "answered: nothing waits to be shown");
+    assert(notShownIs(`{"state":"waiting","answered":0,"of":1,"shown":"Yes"}`, ""), "on the phone as it should be");
+    assert(notShownIs(`{"state":"waiting","answered":0,"of":1,"shown":"Yes","phone":"Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most"}`,
+        "Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most"));
+    assert(notShownIs(`{"state":"answered","by":"a person","answers":{},"phone":"x"}`, ""), "answered: nothing waits to be shown");
 }
 
 unittest {
