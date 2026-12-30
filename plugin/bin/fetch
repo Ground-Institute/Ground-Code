@@ -3,25 +3,60 @@
 # 「[Opus 5.5] The plugin's first session with no ground_hook: the five binaries, from the latest」
 # 「[Opus 5.5] release, into ~/.local/bin. Each finds the others beside itself, so PATH need not」
 # 「[Opus 5.5] name that directory. GROUND_RELEASE_URL names another asset, as a release's proof does.」
+# An older ground this put there is replaced by the latest release: a session's start asks GitHub
+# which that is, once a day. $1 is the ground_hook the session found. One found elsewhere, one built
+# from source, and one no release names are not this script's, and stay.
+# GROUND_RELEASE_TAG names the latest in GitHub's place, as a release's proof does.
 set -eu
 into="$HOME/.local/bin"
+here=${1:-}
+have=
+latest=
+asked="$HOME/.local/share/ground/release-asked"
+answered() { mkdir -p "${asked%/*}"; touch "$asked"; }
+if [ -x "$here" ]; then
+  [ "$here" -ef "$into/ground_hook" ] || exit 0
+  [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || exit 0
+  [ -z "$(find "$asked" -mtime -1 2>/dev/null)" ] || exit 0
+  # What nix built names its store; a released ground never does (release/proven).
+  if grep -q -a -F /nix/store/ "$here"; then exit 0; fi
+  have=$("$into/ground" version 2>&1 | sed -n 's/^ground \(v[0-9][0-9.]*\) built .*/\1/p')
+  [ -n "$have" ] || exit 0
+  api=https://api.github.com/repos/Ground-Institute/Ground-Code/releases/latest
+  if [ -n "${GROUND_RELEASE_TAG:-}" ]; then latest=$GROUND_RELEASE_TAG
+  elif command -v curl >/dev/null; then said=$(curl -fsSL --connect-timeout 3 --max-time 5 "$api")
+  else said=$(wget -q -T 5 -O - "$api")
+  fi
+  [ -n "$latest" ] || latest=$(printf '%s' "$said" | tr ',' '\n' | sed -n 's/.*"tag_name": *"\(v[0-9][0-9.]*\)".*/\1/p')
+  [ -n "$latest" ] || { echo "ground: GitHub names no latest release; $have stays" >&2; exit 1; }
+  if [ "$(printf '%s\n%s\n' "$have" "$latest" | sort -V | tail -n 1)" = "$have" ]; then
+    answered
+    exit 0
+  fi
+fi
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) asset=ground-x86_64-linux ;;
   *) echo "ground: no released ground for $(uname -s) $(uname -m); build it from source (README)" >&2; exit 1 ;;
 esac
-url=${GROUND_RELEASE_URL:-https://github.com/Ground-Institute/Ground-Code/releases/latest/download/$asset.tar.gz}
+releases=https://github.com/Ground-Institute/Ground-Code/releases
+if [ -n "$latest" ]; then from=$releases/download/$latest; else from=$releases/latest/download; fi
+url=${GROUND_RELEASE_URL:-$from/$asset.tar.gz}
+five="ground ground_hook ground_sky ground_drive ground_code"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"; for b in $five; do rm -f "$into/$b.new.$$"; done' EXIT
 if command -v curl >/dev/null; then curl -fsSL -o "$tmp/a.tar.gz" "$url"
 elif command -v wget >/dev/null; then wget -q -O "$tmp/a.tar.gz" "$url"
 else echo "ground: neither curl nor wget is here to fetch $url" >&2; exit 1
 fi
 tar -xzf "$tmp/a.tar.gz" -C "$tmp"
 mkdir -p "$into"
-for b in ground ground_hook ground_sky ground_drive ground_code; do
-  cp "$tmp/$asset/$b" "$into/$b.new"
-  chmod +x "$into/$b.new"
-  mv -f "$into/$b.new" "$into/$b"
+for b in $five; do
+  cp "$tmp/$asset/$b" "$into/$b.new.$$"
+  chmod +x "$into/$b.new.$$"
 done
+# All five are here and one has run before any that stands is replaced.
+"$into/ground.new.$$" version >/dev/null 2>&1 || { echo "ground: what $url holds does not run here" >&2; exit 1; }
+for b in $five; do mv -f "$into/$b.new.$$" "$into/$b"; done
+answered
 # 「[Opus 5.5] ground version says itself on stderr.」
-echo "$("$into/ground" version 2>&1), in $into" >&2
+echo "$("$into/ground" version 2>&1), in $into${have:+, in place of $have}" >&2

@@ -29,9 +29,13 @@ echo "$command"
 
 cd /tmp/stranger-work
 printf '%s' '{"session_id":"stranger","hook_event_name":"SessionStart","source":"startup","cwd":"/tmp/stranger-work","transcript_path":"/tmp/stranger-home/none.jsonl"}' > /tmp/start
-status=0
-CLAUDE_PLUGIN_ROOT="$root" GROUND_RELEASE_URL="$asset" PATH=/usr/local/bin:/usr/bin:/bin \
-  sh -c "$command" < /tmp/start > /tmp/answer 2> /tmp/said || status=$?
+# A session's start, as the plugin runs it; $1 is the tag GitHub is taken to name as the latest.
+start() {
+  status=0
+  CLAUDE_PLUGIN_ROOT="$root" GROUND_RELEASE_URL="$asset" GROUND_RELEASE_TAG="${1:-}" PATH=/usr/local/bin:/usr/bin:/bin \
+    sh -c "$command" < /tmp/start > /tmp/answer 2> /tmp/said || status=$?
+}
+start
 echo "== what it said (status $status)"
 cat /tmp/said
 echo "== what it answered"
@@ -47,4 +51,89 @@ if ! node -e 'JSON.parse(require("fs").readFileSync("/tmp/answer","utf8"))' 2>/d
   echo "FAIL: what ground_hook answered is no JSON" >&2; failed=1
 fi
 [ "$status" = 0 ] || { echo "FAIL: the hook ended $status" >&2; failed=1; }
+
+# An older released ground is replaced by the latest, asked for once a day; a newer one, and one
+# built from source, stay. The older one is a stand-in that says a version and answers no hook.
+bin="$HOME/.local/bin"
+asked="$HOME/.local/share/ground/release-asked"
+older() {
+  for b in ground ground_hook; do
+    printf '#!/bin/sh\n# %s\necho "ground v0.0.2 built then" >&2\n' "$1" > "$bin/$b.new"
+    chmod +x "$bin/$b.new"
+    mv -f "$bin/$b.new" "$bin/$b"
+  done
+}
+expect() {
+  now=replaced
+  if "$bin/ground" version 2>&1 | grep -q -F 'ground v0.0.2 built then'; then now=kept; fi
+  echo "== $1: $now (status $status)"
+  if [ "$now" != "$2" ] || [ "$status" != 0 ]; then
+    echo "FAIL: $1: $now, not $2 (status $status)" >&2
+    cat /tmp/said >&2
+    failed=1
+  fi
+}
+older released; touch "$asked"; start v0.0.3; expect "asked within the day" kept
+older released; touch -d '2 days ago' "$asked"; start v0.0.1; expect "the latest is older" kept
+older released; rm -rf "$HOME/.local/share/ground"; start v0.0.1; expect "the latest is older, and no store yet" kept
+[ -e "$asked" ] || { echo "FAIL: with no store yet, that GitHub was asked is not kept" >&2; failed=1; }
+if grep -q -F 'cannot touch' /tmp/said; then echo "FAIL: $(cat /tmp/said)" >&2; failed=1; fi
+older /nix/store/a-source-build; touch -d '2 days ago' "$asked"; start v0.0.3; expect "built from source" kept
+older released; touch -d '2 days ago' "$asked"; working=$asset; asset=file:///no-such-asset; start v0.0.3
+expect "the release would not download" kept
+asset=$working; start v0.0.10; expect "a newer release" replaced
+if ! node -e 'JSON.parse(require("fs").readFileSync("/tmp/answer","utf8"))' 2>/dev/null; then
+  echo "FAIL: replaced, ground_hook's answer is no JSON" >&2; failed=1
+fi
+
+# "Yes, USER uses ground, but they dont think about it because it just lands via comet"
+# The courier lands a comet, and Claude Code starts the courier by its hooks. A stand-in
+# node keeps a comet no engine loads: the installed plugin's hook must land it, and the next
+# session must be told, the person too, that its controls do not run.
+work=/tmp/stranger-work
+mkdir -p "$work/.git" "$HOME/.local/share/ground"
+printf 'ref: refs/heads/main\n' > "$work/.git/HEAD"
+printf '[remote "origin"]\n\turl = https://github.com/acme/shop.git\n' > "$work/.git/config"
+cat > /tmp/node.js <<'JS'
+const sand = Buffer.from('no library'), digest = require('crypto').createHash('sha256').update(sand).digest('hex');
+require('http').createServer((q, a) => {
+  q.resume();
+  if (!q.url.startsWith('/comet/acme/shop/x86_64-linux/')) { a.writeHead(404); return a.end('{}'); }
+  a.end(q.url.includes('digest') ? JSON.stringify({ digest }) : sand);
+}).listen(8797, '127.0.0.1');
+JS
+node /tmp/node.js & node_pid=$!
+printf 'qntx {\n  url: "http://127.0.0.1:8797"\n}\n' > "$HOME/.local/share/ground/nodes.pbt"
+# Each event the courier is started on; it wakes its session, and lives as long as the session does.
+couriers=$(node -e '
+const h=require(process.argv[1]).hooks;
+for (const e of ["SessionStart","PostToolUse","Stop"]) {
+  const c=h[e].flatMap(g=>g.hooks).filter(x=>x.command.includes("bin/sky"));
+  if (c.length!==1 || c[0].asyncRewake!==true || c[0].timeout!==86400) { console.error("FAIL: "+e+" starts no courier"); process.exit(1); }
+  process.stdout.write(c[0].command+"\n");
+}' "$hooks") || failed=1
+sky=$(printf '%s\n' "$couriers" | head -1)
+landed="$HOME/.local/share/ground/comets/acme/shop/libground_sand.so"
+printf '{"session_id":"stranger-2","hook_event_name":"PostToolUse","cwd":"%s"}' "$work" > /tmp/used
+if [ -n "$sky" ]; then
+  (cd "$work" && CLAUDE_PLUGIN_ROOT="$root" PATH=/usr/local/bin:/usr/bin:/bin timeout 20 sh -c "$sky" < /tmp/used > /dev/null 2> /tmp/sky-said) & sky_pid=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -e "$landed" ] && break; sleep 1; done
+  kill "$sky_pid" 2>/dev/null || true
+fi
+if [ -e "$landed" ]; then echo "== the plugin's courier landed the comet"; else echo "FAIL: the plugin's hooks landed no comet" >&2; failed=1; fi
+start v0.0.1
+cat /tmp/answer
+node -e '
+const a=JSON.parse(require("fs").readFileSync("/tmp/answer","utf8")), want="Controls do not run: ";
+if (!a.hookSpecificOutput.additionalContext.includes(want)) { console.error("FAIL: a session whose comet does not load is not told"); process.exit(1); }
+if (!a.systemMessage.includes(want)) { console.error("FAIL: the person whose comet does not load is not told"); process.exit(1); }
+' || failed=1
+
+# A courier from before 3ed824f stays until its session ends, and a claude -p waits for it:
+# a day. v0.21.0 is one. The plugin starts none that cannot leave.
+printf '#!/bin/sh\ntouch /tmp/old-sky-ran\n' > "$bin/ground_sky.new"; chmod +x "$bin/ground_sky.new"; mv -f "$bin/ground_sky.new" "$bin/ground_sky"
+rm -f /tmp/old-sky-ran
+[ -z "$sky" ] || CLAUDE_PLUGIN_ROOT="$root" PATH=/usr/local/bin:/usr/bin:/bin sh -c "$sky" < /tmp/used || { echo "FAIL: the courier's hook ended $?" >&2; failed=1; }
+if [ -e /tmp/old-sky-ran ]; then echo "FAIL: the plugin started a courier that keeps claude -p waiting" >&2; failed=1; fi
+kill "$node_pid" 2>/dev/null || true
 exit "$failed"
