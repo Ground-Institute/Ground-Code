@@ -125,6 +125,23 @@ const(char)[] wantedFor(long tenths, long lowAt) {
     return "";
 }
 
+// "this is a loss, the downgrade should never have happened on a wednesday and especially not 1 hour before reset"
+// 「[Opus 5.6] Whether the window resets today, by this machine's clock: what is left of it is lost at the」
+// 「[Opus 5.6] reset, so on that day it asks nothing, and what it had lowered is put back.」
+bool resetsToday(long resetsAt, long now, long offset) {
+    enum DAY = 86_400;
+    return (resetsAt - 1 + offset) / DAY <= (now + offset) / DAY;
+}
+
+// 「[Opus 5.6] Seconds this machine's clock is ahead of UTC at a moment.」
+long offsetAt(long unix) {
+    import core.sys.posix.time : localtime_r;
+    import core.stdc.time : time_t, tm;
+    time_t t = cast(time_t) unix;
+    tm local;
+    return localtime_r(&t, &local) is null ? 0 : local.tm_gmtoff;
+}
+
 // The key modelSettings uses for a model ground wrote down. ground records
 // claude-opus-5[1m]; the settings file keys on claude-opus-5, because the
 // bracket is the context window and not another model.

@@ -86,6 +86,7 @@ bool startPerformance(DB, PR)(DB db, auto ref const PR parsed, size_t ritualIdx,
 private struct WindowReading {
     bool found;
     long tenths;
+    bool resetsToday;
 }
 
 private WindowReading latestReading(DB)(DB db, const(char)[] window) {
@@ -93,8 +94,10 @@ private WindowReading latestReading(DB)(DB db, const(char)[] window) {
     import usagecmd : currentReading;
 
     auto c = currentReading(db, window);
-    if (!c.found || c.resetsAt <= cast(long) time(null)) return WindowReading(false, 0);
-    return WindowReading(true, c.tenths);
+    import effort : offsetAt, resetsToday;
+    auto now = cast(long) time(null);
+    if (!c.found || c.resetsAt <= now) return WindowReading(false, 0);
+    return WindowReading(true, c.tenths, resetsToday(c.resetsAt, now, offsetAt(now)));
 }
 
 // What a pick reads from the store: the plan the last ask found and the
@@ -113,9 +116,11 @@ ModelInputs modelInputs(DB)(DB db) {
     auto seven = latestReading(db, "seven_day");
     inputs.sevenKnown = seven.found;
     inputs.sevenTenths = seven.tenths;
+    inputs.sevenResetsToday = seven.resetsToday;
     auto fable = latestReading(db, "fable_week");
     inputs.fableKnown = fable.found;
     inputs.fableTenths = fable.tenths;
+    inputs.fableResetsToday = fable.resetsToday;
     return inputs;
 }
 
