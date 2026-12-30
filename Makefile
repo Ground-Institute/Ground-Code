@@ -23,8 +23,9 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 endif
 else
 
-wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d
-	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d -L-lgit2
+# 「[Opus 5.6] -i compiles what wind.d imports. A list of its files was kept here and in release/linux.」
+wind:
+	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt -i tools/wind.d -L-lgit2
 
 # "ground_hook as the hooks binary"
 # Each binary of its own is bin/<name>.d and what it imports: -i compiles the
@@ -229,6 +230,8 @@ test-tools:
 	ldc2 -c -od=/tmp -I=tools tools/keep.d tools/keep_test.d
 	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-stamp-test -I=tools tools/stamp.d tools/stamp_test.d
 	/tmp/ground-stamp-test
+	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-projects-test -I=tools -I=libpbt tools/projects.d libpbt/pbt/read.d tools/projects_test.d
+	/tmp/ground-projects-test
 	ldc2 -c -od=/tmp -I=tools -I=source tools/press.d tools/cases.d tools/concept.d tools/notes.d source/fmt.d tools/press_test.d
 	ldc2 -c -od=/tmp -I=tools tools/notes.d tools/cases.d tools/notes_test.d
 

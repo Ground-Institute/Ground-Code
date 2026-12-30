@@ -32,7 +32,8 @@ bool gather(ref Reader r, Project[] into, ref size_t n, const(char)[] file, ref 
 /// 「[Opus 5.5] Whether the reader stopped at what is wrong, and not at the end.」
 bool wrong(ref const Reader r) { return r.stopped.any; }
 
-private SacredError errorOf(const(char)[] text, Bad bad, const(char)[] file, ref Origin here) {
+/// 「[Opus 5.6] The Error of what is wrong with the pbt kept in file: the file, the line, and the line whole.」
+SacredError errorOf(const(char)[] text, Bad bad, const(char)[] file, ref Origin here) {
     import core.stdc.stdlib : free, malloc;
 
     size_t from = bad.at < text.length ? bad.at : text.length;
