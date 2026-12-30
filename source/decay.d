@@ -66,6 +66,15 @@ enum DELETE_RECEIPTS = "DELETE FROM attestations WHERE json_extract(predicates, 
     ~ "AND substr(json_extract(predicates, '$[0]'), 11) IN (SELECT id FROM temp.decay_gone)\0";
 enum DELETE_IMMEDIATE = "DELETE FROM attestations WHERE id IN (SELECT id FROM temp.decay_gone)\0";
 
+// 「[Opus 5.6] 5. Processes that ended over 30 days ago, a sky a turn. The newest row of each session and performance」
+// 「[Opus 5.6] stays: a sky asks after the pid before it, and a performance with no driver's row reads as one still」
+// 「[Opus 5.6] being started. Found into a temp table, as the rows above are: the whole read holds no write lock.」
+enum DROP_PROCESS_GONE = "DROP TABLE IF EXISTS temp.process_gone\0";
+enum PROCESS_GONE = "CREATE TEMP TABLE process_gone AS SELECT id FROM process "
+    ~ "WHERE ended_at > 0 AND ended_at < unixepoch('now', '-30 days') "
+    ~ "AND id NOT IN (SELECT max(id) FROM process GROUP BY who)\0";
+enum DELETE_PROCESS = "DELETE FROM process WHERE id IN (SELECT id FROM temp.process_gone)\0";
+
 // 「[Opus 5.5] One step, run, and on failure said, which and as sqlite said it: decay ends on it.」
 private bool step(sqlite3* db, string sql, string what) {
     import db : sqlite3_errmsg;
@@ -94,11 +103,17 @@ int decayDb(sqlite3* db) {
     auto immediateDeleted = sqlite3_changes(db);
     if (!step(db, DROP_GONE, "dropping decay_gone")) return 1;
 
+    if (!step(db, DROP_PROCESS_GONE, "dropping process_gone")) return 1;
+    if (!step(db, PROCESS_GONE, "finding processes that ended long ago")) return 1;
+    if (!step(db, DELETE_PROCESS, "deleting processes that ended long ago")) return 1;
+    auto processDeleted = sqlite3_changes(db);
+    if (!step(db, DROP_PROCESS_GONE, "dropping process_gone")) return 1;
+
     long afterSize = dbPageSize(db);
 
     // Stats
-    fprintf(stderr, "ground decay: %d PostToolUse/PreToolUse stripped, %d SubagentStop stripped, %d timing deleted, %d immediate deleted with %d receipts\n".ptr,
-        toolUseDecayed, subagentDecayed, timingDeleted, immediateDeleted, receiptsDeleted);
+    fprintf(stderr, "ground decay: %d PostToolUse/PreToolUse stripped, %d SubagentStop stripped, %d timing deleted, %d immediate deleted with %d receipts, %d processes deleted\n".ptr,
+        toolUseDecayed, subagentDecayed, timingDeleted, immediateDeleted, receiptsDeleted, processDeleted);
     fprintf(stderr, "ground decay: db %ldKB -> %ldKB\n".ptr, beforeSize / 1024, afterSize / 1024);
 
     return 0;
@@ -227,8 +242,31 @@ unittest {
         ~ "'2025-01-01T00:00:00Z', 'ground', '{\"detail\":\"new\",\"after\":0}', datetime('now', '-1 hour'))\0";
     sqlite3_exec(db, newImmediate.ptr, null, null, null);
 
+    // 「[Opus 5.6] Skies, one a turn, and nothing took a row out: ended 40 days ago, ended yesterday, and never said」
+    // 「[Opus 5.6] to have ended. The newest of a session stays, however old: its pid is still asked about (claimSky),」
+    // 「[Opus 5.6] and a performance whose driver has no row reads as one still being started (ritual/orphan.d).」
+    enum skies = "INSERT INTO process (kind, pid, ppid, who, started_at, seen_at, ended_at, ended) VALUES "
+        ~ "('sky', 1, 1, 'sess-long', unixepoch('now', '-41 days'), unixepoch('now', '-40 days'), unixepoch('now', '-40 days'), 'replaced'), "
+        ~ "('sky', 2, 1, 'sess-long', unixepoch('now', '-41 days'), unixepoch('now', '-40 days'), 0, NULL), "
+        ~ "('sky', 3, 1, 'sess-long', unixepoch('now', '-2 days'), unixepoch('now', '-1 day'), unixepoch('now', '-1 day'), 'replaced'), "
+        ~ "('sky', 4, 1, 'sess-long', unixepoch('now', '-1 day'), unixepoch('now'), 0, NULL), "
+        ~ "('drive', 5, 1, 'q-deploy-old', unixepoch('now', '-41 days'), unixepoch('now', '-40 days'), unixepoch('now', '-40 days'), 'done')\0";
+    assert(sqlite3_exec(db, skies.ptr, null, null, null) == SQLITE_OK);
+
     // Run decay
-    decayDb(db);
+    assert(decayDb(db) == 0);
+
+    {
+        enum sql = "SELECT group_concat(pid) FROM (SELECT pid FROM process ORDER BY pid)\0";
+        sqlite3_stmt* stmt;
+        assert(sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) == SQLITE_OK);
+        assert(sqlite3_step(stmt) == SQLITE_ROW);
+        auto text = sqlite3_column_text(stmt, 0);
+        size_t n;
+        while (text[n] != 0) n++;
+        assert((cast(const(char)*) text)[0 .. n] == "2,3,4,5", "only the sky that ended over 30 days ago and has a newer one is gone");
+        sqlite3_finalize(stmt);
+    }
 
     // Verify: the old immediate row and its receipt are gone, the new one stays
     {

@@ -844,7 +844,8 @@ int handleSky(int argc, const(char)** argv) {
             }
             {
                 import db : heldLongestUs, heldLongestSql, heldReset;
-                auto held = holdSaid(heldLongestUs(), heldLongestSql());
+                import sentry : hostName;
+                auto held = holdSaid(heldLongestUs(), heldLongestSql(), hostName());
                 heldReset();
                 if (held.length > 0) toSentry("sky.hold", cast(string) held, -1, sessionId, "");
             }
@@ -1237,12 +1238,15 @@ enum HOLD_SAY_US = 1_000_000;
 
 // 「[Opus 5.5] A write of this watcher's that held the store's lock past HOLD_SAY_US, in」
 // 「[Opus 5.5] milliseconds and by its own SQL; empty below it.」
-const(char)[] holdSaid(long us, const(char)[] sql) {
+// 「[Opus 5.6] And the machine it was on: a node that passes the event on puts its own name on it.」
+const(char)[] holdSaid(long us, const(char)[] sql, const(char)[] host) {
     __gshared char[400] said = 0;
     size_t n;
     if (us < HOLD_SAY_US) return said[0 .. 0];
     void put(const(char)[] s) { foreach (c; s) if (n < said.length) said[n++] = c; }
-    put("a write held the store's lock for ");
+    put("a write held the store's lock on ");
+    put(host);
+    put(" for ");
     char[20] d = 0;
     size_t dl;
     auto v = us / 1000;
@@ -1254,9 +1258,9 @@ const(char)[] holdSaid(long us, const(char)[] sql) {
 }
 
 unittest {
-    assert(holdSaid(HOLD_SAY_US - 1, "UPDATE x") == "");
-    assert(holdSaid(4_210_000, "UPDATE outbox SET shipped_at = ?2")
-        == "a write held the store's lock for 4210ms, every hook waiting behind it: UPDATE outbox SET shipped_at = ?2");
+    assert(holdSaid(HOLD_SAY_US - 1, "UPDATE x", "kapteyn") == "");
+    assert(holdSaid(4_210_000, "UPDATE outbox SET shipped_at = ?2", "kapteyn")
+        == "a write held the store's lock on kapteyn for 4210ms, every hook waiting behind it: UPDATE outbox SET shipped_at = ?2");
 }
 
 // A post that did not land, said once per backoff, with what sentry or
