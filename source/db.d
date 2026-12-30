@@ -314,36 +314,7 @@ const(char)* storePath() {
     return pathBuf.ptr();
 }
 
-// The directory the store and the files beside it live in, made on the way.
-const(char)[] storeDir() {
-    __gshared ZBuf pathBuf;
-    pathBuf.reset();
-
-    version (unittest) {
-        // A test process opens a store of its own: every test that ended in an
-        // error wrote it into the real one, one run at a time.
-        import core.sys.posix.unistd : getpid;
-        auto tmp = getenv("TMPDIR\0".ptr);
-        size_t tmpLen = 0;
-        if (tmp !is null) while (tmp[tmpLen] != 0) tmpLen++;
-        auto dir = tmpLen > 0 ? tmp[0 .. tmpLen] : "/tmp";
-        if (dir.length > 1 && dir[$ - 1] == '/') dir = dir[0 .. $ - 1];
-        pathBuf.put(dir);
-        pathBuf.put("/ground-unittest-");
-        pathBuf.putUint(cast(ulong) getpid());
-    } else {
-        auto home = getenv("HOME\0".ptr);
-        if (home is null) return null;
-        size_t homeLen = 0;
-        while (home[homeLen] != 0) homeLen++;
-        pathBuf.put(home[0 .. homeLen]);
-        pathBuf.put("/.local/share/ground");
-    }
-
-    // mkdir -p: create each directory level
-    mkdirP(pathBuf.slice());
-    return pathBuf.slice();
-}
+public import storedir : storeDir, mkdirP;
 
 sqlite3* openStandaloneDb() {
     auto path = storePath();
@@ -831,24 +802,6 @@ bool applySchema(sqlite3* db) {
     sqlite3_exec(db, "DROP TABLE IF EXISTS transcript_line\0".ptr, null, null, null);
 
     return true;
-}
-
-// Create directory and parents. Walks the path creating each level.
-void mkdirP(const(char)[] path) {
-    __gshared char[512] buf = 0;
-    foreach (i, c; path) {
-        if (i >= buf.length - 1) break;
-        buf[i] = c;
-        if (c == '/' && i > 0) {
-            buf[i] = '\0';
-            mkdir(&buf[0], 493); // 0755
-            buf[i] = '/';
-        }
-    }
-    if (path.length < buf.length) {
-        buf[path.length] = '\0';
-        mkdir(&buf[0], 493); // 0755
-    }
 }
 
 void walCheckpoint(sqlite3* db) {

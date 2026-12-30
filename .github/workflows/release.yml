@@ -1,6 +1,6 @@
 # "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
 # "if they dont offer it, make them offer it, it's that simple."
-# 「[Opus 5.5] A tag builds ground's five binaries for x86_64 Linux, each static (release/linux),」
+# 「[Opus 5.5] A tag builds ground's seven binaries for x86_64 Linux, each static (release/linux),」
 # 「[Opus 5.5] releases them, and then proves the release: its own asset, downloaded into plain ubuntu」
 # 「[Opus 5.5] and debian with no Nix, must start there and ask nobody (release/proven). A pull request」
 # 「[Opus 5.5] that touches what they are built from builds and proves them the same way, unreleased.」
@@ -10,7 +10,7 @@ on:
   push:
     tags: ['*']
   pull_request:
-    paths: ['.github/workflows/release.yml', 'release/**', 'source/**', 'bin/**', 'libmcp/**', 'libacp/**', 'phone/**', 'controls/*.pbt', 'controls/*.py', 'tools/**', 'dub.json', 'Makefile', 'plugin/**', '.claude-plugin/**', 'README.md']
+    paths: ['.github/workflows/release.yml', 'release/**', 'source/**', 'bin/**', 'libmcp/**', 'libacp/**', 'phone/**', 'controls/*.pbt', 'controls/*.py', 'tools/**', 'ug/**', 'dub.json', 'Makefile', 'plugin/**', '.claude-plugin/**', 'README.md']
   workflow_dispatch:
 
 jobs:
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           path: tree
-      - name: the five, started and unconfigured in ${{ matrix.image }}
+      - name: the seven, started and unconfigured in ${{ matrix.image }}
         env:
           NOT_NAMED: ${{ vars.NOT_NAMED }}
         run: |
@@ -94,7 +94,7 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" ground-x86_64-linux.tar.gz ground-aarch64-darwin \
             --title "ground ${{ github.ref_name }}" \
-            --notes "ground-x86_64-linux.tar.gz holds ground, ground_hook, ground_code, ground_sky and ground_drive, each static, for any x86_64 Linux. How to install is in the README."
+            --notes "ground-x86_64-linux.tar.gz holds ground, ground_hook, ground_code, ground_sky, ground_drive, ug and ground_tmux, each static, for any x86_64 Linux. How to install is in the README."
 
   # "the release job itself proves it: it downloads its own asset into a clean container with no Nix"
   proven:
