@@ -739,18 +739,20 @@ int handleSky(int argc, const(char)** argv) {
             // usage table, each against the models it governs, and one
             // modelSettings key per model in the user settings. What it did is
             // delivered with the batch, so the session hears it.
-            import effort : effortPass, EFFORT_EVERY;
+            import effort : effortPass, offsetAt, resetsToday, EFFORT_EVERY;
             if (!stuck && cast(long) time(null) - effortLookedAt >= EFFORT_EVERY) {
                 import usagecmd : currentReading;
                 auto look = cast(long) time(null);
                 effortLookedAt = look;
                 auto fable = currentReading(db, "fable_week");
-                auto fableTenths = fable.found && fable.resetsAt > look ? fable.tenths : -1;
+                auto offset = offsetAt(look);
+                bool asks(R)(R r) { return r.found && r.resetsAt > look && !resetsToday(r.resetsAt, look, offset); }
+                auto fableTenths = asks(fable) ? fable.tenths : -1;
                 // The account's week governs every model that is not Fable.
                 // Reading one window for all of them is what put an Opus
                 // session on low because a Fable session had spent the week.
                 auto week = currentReading(db, "seven_day");
-                auto weekTenths = week.found && week.resetsAt > look ? week.tenths : -1;
+                auto weekTenths = asks(week) ? week.tenths : -1;
                 auto did = effortPass(db, weekTenths, fableTenths, look);
                 if (did.len > 0 && batchFits(batchLen, batchBuf.length, did.len)) {
                     if (batchLen > 0) batchBuf[batchLen++] = '\n';

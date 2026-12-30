@@ -10,6 +10,7 @@ Every ritual runs under this model unless its project or the ritual sets one.
 One models block at each level. Every pbt is folded into one parse, so a second block anywhere would replace the first without a word.
 
 ## effort_ladder-MEDIUM_AT
+「[Opus 5.6] On the day a week resets it lowers nothing, and what it had lowered is put back: what is left is lost at the reset.」
 
 ## effort_pass-decide
 Holding the key, and the key says something ground did not write: a person did, and the pin lets go without touching it — whether the window still asks for something or not.
