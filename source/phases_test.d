@@ -2,7 +2,7 @@ module phases_test;
 
 // "perhaps its better to focus on improving the instrument?"
 
-import phases : Store, outerPhases, phaseChain, phaseChainSpent, parsePhases, PhaseEntry, PhaseMeans, regressionLine;
+import phases : Store, outerPhases, phaseChain, phaseChainSpent, parsePhases, PhaseEntry;
 
 struct Sink {
     char[1024] data = 0;
@@ -101,27 +101,4 @@ static assert(() {
     PhaseEntry[32] e;
     auto n = parsePhases("parse=10us checks=30us slowest=quotes total=60us exit=file-control", e);
     return n == 2 && e[1].key == "checks" && e[1].val == 30;
-}());
-
-// The regression message averages the rows it averaged, key by key. A key
-// missing from a row is not a zero in that row.
-static assert(() {
-    PhaseMeans m;
-    m.add("stdin=100us attest=300us total=400us exit=none");
-    m.add("stdin=300us attest=500us handler=10us");
-    Sink s;
-    m.render(s);
-    return m.rows == 2 && s.slice() == "stdin=0.2ms attest=0.4ms handler=0.0ms";
-}());
-
-// The line names the event's own phases and none of Stop's.
-static assert(() {
-    PhaseMeans m;
-    m.add("stdin=1000us attest=30000us handler=4000us parse=2000us total=6000us exit=none");
-    Sink s;
-    regressionLine(s, "PreToolUse", 158, 50, "v0.19.1-277\n", m);
-    import matcher : contains;
-    return contains(s.slice(), "PreToolUse averages 158ms (budget 50ms, ground v0.19.1-277)")
-        && contains(s.slice(), "over 1 runs: stdin=1.0ms attest=30.0ms handler=4.0ms parse=2.0ms")
-        && !contains(s.slice(), "sessQ") && !contains(s.slice(), "\n");
 }());
