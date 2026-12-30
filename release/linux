@@ -76,8 +76,7 @@ cp "$src/libmcp/include/mcp.h" "$src/libacp/include/acp.h" "$work/acp/acp_method
 cd "$src"
 printf '%s\n' "$tag" > .version
 date -u +%Y-%m-%dT%H:%M:%SZ > .builddate
-ldc2 -of=tools/wind -I=tools -I=source -I=libpbt tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d \
-  tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d -L-lgit2
+ldc2 -of=tools/wind -I=tools -I=source -I=libpbt -i tools/wind.d -L-lgit2
 tools/wind
 # 「[Opus 5.5] wind writes what git describes; a release says the tag it is.」
 printf '%s\n' "$tag" > .version
