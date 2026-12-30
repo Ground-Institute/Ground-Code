@@ -1,6 +1,6 @@
 module sky;
 
-// 「[Opus 5.6] BOOK_GLOSSARY **Sky**: One courier per session, spawned by the hooks: every five seconds it hands its session what is addressed to it, ships and streams what is pending, and computes nothing about any of it.」
+// BOOK_GLOSSARY **Sky**: 「[Opus 5.6] One courier per session, spawned by the hooks: every five seconds it hands its session what is addressed to it, ships and streams what is pending, and computes nothing about any of it.」
 //
 // ground_sky <cwd>
 // "sky whispers" / "sky doesnt compute"
