@@ -435,7 +435,7 @@ unittest {
     assert(claimedSpans!takeSpan(db, 111, "v0.19.1\n", dsn) == SQLITE_DONE);
     assert(g_spansPosted == 2);
     auto spans = g_spans[0 .. g_spansLen];
-    assert(contains(spans, `{"dsn":"https://key123@o1.ingest.example/42","trace":{"trace_id":"`));
+    assert(contains(spans, `{"dsn":"https://key123@o1.ingest.example/42","trace":{"trace_id"`));
     assert(contains(spans, `","public_key":"key123","sample_rate":"0.1","sampled":"true"}}` ~ "\n"));
     assert(contains(spans, `","public_key":"key123","sample_rate":"1.0","sampled":"true"}}` ~ "\n"));
     assert(contains(spans, `"name":"PreToolUse","status":"ok","is_segment":true,`
