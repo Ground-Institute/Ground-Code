@@ -4,6 +4,7 @@ module ritual.position;
 // BOOK_GLOSSARY **Position**: Which ritual, which rite, and what every rite has been.
 
 import rite : Verdict;
+import ritual.evalfile : EvalFile;
 public import mic : Mic, micWord, micFromWord;
 
 // The two pendings are distinct because a rite waiting for the first time
@@ -46,6 +47,9 @@ struct Position {
     const(char)[] pbtRepo;    // the repository that file is of, as owner/repo
     const(char)[] pbtVersion; // and that file's version, the id git gives its bytes
     const(char)[] pbtText;    // what that version says, carried only until the row is first written
+    // "i need to be able to tell what version a ritual was given ritual performances"
+    const(char)[] evalFiles;  // 「[Opus 5.6] the .py each of its evals runs, with its version, as a JSON list」
+    const(EvalFile)[] evalTexts; // 「[Opus 5.6] what those versions say, carried as pbtText is」
     const(char)[] costgates; // each rite's costgated clauses, comma-joined in step with rites
     const(char)[] agentSession; // the session of the agent carrying it
     const(char)[] parent;  // the session that started it, and is owed the news

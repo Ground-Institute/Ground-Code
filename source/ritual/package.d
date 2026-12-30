@@ -4,6 +4,7 @@ module ritual;
 // file x lives in.
 public import ritual.position;  // where a performance is, and what it has been
 public import ritual.resolve;   // name to ritual, ritual to rites, path to disk
+public import ritual.evalfile;  // 「[Opus 5.6] the Python its evals run, and which version of it」
 public import ritual.store;     // the row
 public import ritual.record;    // what a rite that ran leaves behind
 public import ritual.run;       // running one, and what the agent is told

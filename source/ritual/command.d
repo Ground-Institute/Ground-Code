@@ -1,5 +1,6 @@
 module ritual.command;
 
+import ritual.evalfile : EvalFiles, SaidFiles, evalFiles, saidFiles;
 import ritual.position : Position, RitualState, start, performanceId, printWhere;
 import ritual.resolve : Flattened, RiteNames, ModelInputs, chooseRitual, flatten, repoRoot, riteNames, riteGates, entryOf;
 import ritual.run : briefing, spawnScript;
@@ -15,6 +16,8 @@ struct Staged {
     PerfId pid;
     RiteNames names;
     RiteNames gates;
+    EvalFiles files;
+    SaidFiles said;
     Path tree;
 }
 
@@ -45,6 +48,10 @@ Position preparePerformance(PR)(auto ref const PR parsed, size_t ritualIdx,
     p.pbtRepo = parsed.rituals[ritualIdx].pbtRepo;
     p.pbtVersion = parsed.rituals[ritualIdx].pbtVersion;
     p.pbtText = parsed.rituals[ritualIdx].pbtText;
+    st.files = evalFiles(parsed, ritualIdx);
+    st.said = saidFiles(st.files);
+    p.evalFiles = st.said.text();
+    p.evalTexts = st.files.items[0 .. st.files.count];
 
     // The names travel with the row so the line can be drawn from it alone,
     // without the pbt.
