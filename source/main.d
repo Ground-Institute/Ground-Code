@@ -5,6 +5,10 @@ import hookrun : argLen, printVersion;
 
 extern (C) int main(int argc, const(char)** argv) {
     {
+        import deathnote : leaveDeathNotes;
+        leaveDeathNotes("ground");
+    }
+    {
         import standing : standWhereStarted;
         standWhereStarted("ground", argv);
     }

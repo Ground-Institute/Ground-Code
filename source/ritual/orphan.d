@@ -74,7 +74,7 @@ Swept haltOrphans(DB)(DB db, long now, bool function(long) alive,
         said.putUint(cast(ulong) w.lastPid);
 
         // What the driver noted as it was ended, if it could note anything.
-        import ritual.deathnote : signalName;
+        import deathnote : signalName;
         auto sig = diedBy !is null ? diedBy(w.lastPid) : 0;
         __gshared ZBuf how;
         how.reset();
@@ -107,7 +107,7 @@ private bool pidAnswers(long pid) {
 }
 
 private int noted(long pid) {
-    import ritual.deathnote : readDeathNote;
+    import deathnote : readDeathNote;
     return readDeathNote(pid);
 }
 

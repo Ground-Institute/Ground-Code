@@ -165,9 +165,10 @@ int handleDrive(int argc, const(char)** argv) {
     // Driver 75014 ended with nothing written anywhere. A signal this one can
     // catch leaves a note of which, for the sweep that finds it gone.
     {
-        import ritual.deathnote : armDeathNote;
+        import deathnote : armDeathNote, deathNoteFor;
         import sky : getpid;
         armDeathNote(getpid());
+        deathNoteFor("", perfId);
     }
 
     alias parsed = parsedOnce;

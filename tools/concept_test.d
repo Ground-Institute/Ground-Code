@@ -182,6 +182,7 @@ static assert(chapterOf("sky") == "sentry", "the sky is what posts what the hook
 static assert(chapterOf("sessionmodel") == "sentry", "the model on every item");
 static assert(chapterOf("effort") == "models", "which model, and how hard it thinks");
 static assert(chapterOf("lifecycle") == "sentry");
+static assert(chapterOf("deathnote") == "sentry", "what a program that died is said with");
 static assert(chapterOf("minutes") == "sentry");
 static assert(chapterOf("org") == "sentry");
 

@@ -134,12 +134,35 @@ void reportQuietly(const ref GroundError err) {
         return;
     }
 
+    postDirect(err);
+}
+
+/// 「[Opus 5.6] To sentry and the node now, from a child, leaving nothing in the store.」
+void postDirect(const ref GroundError err) {
     import sentry : reportEventDetached;
     import controls : dsnHere, nodeDsnHere;
     auto dsn = dsnHere(""), node = nodeDsnHere();
     if (dsn.length == 0 && node.length == 0) return;
     auto ev = &errorEvent(err, formatResult(err));
     reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);
+}
+
+/// 「[Opus 5.6] A program's death (deathnote.d): what ended it goes on its row, every one leaves a」
+/// 「[Opus 5.6] breadcrumb, and its session is handed the same death once. False when nothing took it.」
+bool tellDeath(const ref GroundError err, long pid, const(char)[] ended) {
+    import db : openDb, sqlite3_close;
+    import immediate : writeExecResult;
+    import lifecycle : processKilled;
+    auto before = crumbHolds(err.sessionId, err.message);
+    bool told = writeBreadcrumb(err);
+    if (auto handle = openDb()) {
+        processKilled(handle, pid, ended, err.timestamp);
+        auto result = before ? null : formatResult(err);
+        if (result !is null && writeExecResult(handle, err.sessionId, err.controlName, result, err.stdout, err.stderr))
+            told = true;
+        sqlite3_close(handle);
+    }
+    return told || writeStderr(err);
 }
 
 /// "probably wrong place to surface it, like it should not wake an agent, it's an ag thing to be seen there if at all"
