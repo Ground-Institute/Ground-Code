@@ -132,10 +132,11 @@ CodeNode nodeAt(const(char)[] local, const(char)[] comet) {
 
 // 「[Fable 5.2] The node of this process: the sand a turn names for itself or this machine's own,」
 // 「[Fable 5.2] and the comet of the repository it stands in, as the hooks hold them (sand/load.d).」
-CodeNode nodeOfCode() {
+// 「[Opus 5.6] A template, so the row, which has a git of its own, compiles none of it (ug/probe.d).」
+CodeNode nodeOfCode()() {
     import core.stdc.stdlib : getenv;
     import core.sys.posix.unistd : getcwd;
-    import comet : localSandPathInto, cometPathInto, namedSand;
+    import sandpath : localSandPathInto, cometPathInto, namedSand;
     import git : originOf;
     __gshared char[1024] localBuf = 0;
     __gshared char[1024] cometBuf = 0;
