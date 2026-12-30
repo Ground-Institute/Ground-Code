@@ -345,6 +345,13 @@ struct ItemOf(size_t N) {
         put(`,"type":"integer"}`);
     }
 
+    // 「[Opus 5.6] A number with a fraction, as it is spelled: the store holds no float.」
+    void real_(const(char)[] k, const(char)[] spelled) {
+        key(k);
+        put(spelled);
+        put(`,"type":"double"}`);
+    }
+
     void flag(const(char)[] k, bool v) {
         key(k);
         put(v ? "true" : "false");
@@ -473,6 +480,72 @@ Item metricItem(long unixSeconds, const(char)[] traceFor, const(char)[] name,
     auto host = hostName();
     if (host.length > 0) it.str("host", host);
     return it;
+}
+
+enum SPAN_TYPE = "span";
+enum SPAN_CONTENT = "application/vnd.sentry.items.span.v2+json";
+
+// 「[Opus 5.6] A span that is its whole trace: `traceFor` names it, and it ended at `unixSeconds`」
+// 「[Opus 5.6] having taken `tookUs`. Its attributes stay open for the caller, as an item's do.」
+// 「[Opus 5.6] What sentry refuses a span without is here (develop.sentry.dev/sdk/telemetry/spans).」
+Item spanItem(long unixSeconds, long tookUs, const(char)[] traceFor, const(char)[] op,
+              const(char)[] name, const(char)[] version_) {
+    Item it;
+    auto trace = traceId(traceFor);
+    auto id = trace.text()[0 .. 16];
+    void seconds(long us) {
+        it.putLong(us / 1_000_000);
+        it.put(".");
+        for (long place = 100_000; place > 0; place /= 10) it.putLong(us / place % 10);
+    }
+    it.put(`{"trace_id":"`);
+    it.put(trace.text());
+    it.put(`","span_id":"`);
+    it.put(id);
+    it.put(`","name":"`);
+    it.putEscaped(name);
+    it.put(`","status":"ok","is_segment":true,"start_timestamp":`);
+    seconds(unixSeconds * 1_000_000 - tookUs);
+    it.put(`,"end_timestamp":`);
+    seconds(unixSeconds * 1_000_000);
+    it.put(`,"attributes":{`);
+    it.open = true;
+    it.first = true;
+    it.str("sentry.segment.name", name);
+    it.str("sentry.segment.id", id);
+    it.str("sentry.segment.name.source", "custom");
+    it.str("sentry.trace_lifecycle", "stream");
+    it.str("sentry.sdk.name", "ground");
+    it.str("sentry.sdk.version", version_);
+    it.str("sentry.origin", "manual");
+    it.str("sentry.platform", "other");
+    it.str("sentry.op", op);
+    auto host = hostName();
+    if (host.length > 0) it.str("host", host);
+    return it;
+}
+
+// 「[Opus 5.6] The envelope for that span. Sentry takes spans only under a header that names their」
+// 「[Opus 5.6] trace, and drops them when one is of another, so a span has an envelope of its own.」
+Envelope spanEnvelope(const(char)[] dsn, const(char)[] traceFor, const(char)[] rate, const ref Item it) {
+    Envelope e;
+    enum scheme = "https://";
+    if (it.text().length == 0 || !openEnvelope(e, dsn)) return e;
+    size_t at = scheme.length;
+    while (at < dsn.length && dsn[at] != '@' && dsn[at] != ':') at++;
+    e.len -= "}\n".length;
+    e.put(`,"trace":{"trace_id":"`);
+    e.put(traceId(traceFor).text());
+    e.put(`","public_key":"`);
+    e.put(dsn[scheme.length .. at]);
+    e.put(`","sample_rate":"`);
+    e.put(rate);
+    e.put(`","sampled":"true"}}` ~ "\n");
+    e.put(`{"type":"` ~ SPAN_TYPE ~ `","item_count":1,"content_type":"` ~ SPAN_CONTENT ~ `"}` ~ "\n");
+    e.put(`{"items":[`);
+    e.put(it.text());
+    e.put(`]}` ~ "\n");
+    return e;
 }
 
 // One envelope, posted. The status sentry answered with, or 0 when curl gave
