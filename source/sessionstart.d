@@ -578,7 +578,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         sayWhichGround(which);
         {
             import standing : keepTold;
-            keepTold(sessionId, which.slice());
+            cast(void) keepTold(sessionId, which.slice());
         }
         if (any) ctx.put(" | ");
         {
@@ -588,7 +588,8 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
             if (n > 0) ctx.put(esc[0 .. cast(size_t) n]);
         }
         any = true;
-        if (worktreeOfSelf().length > 0) {
+        import sand.load : refusedSand;
+        if (worktreeOfSelf().length > 0 || refusedSand().length > 0) {
             startLine.put(" | ");
             startLine.put(which.slice());
         }
