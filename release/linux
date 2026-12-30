@@ -1,7 +1,7 @@
 #!/bin/sh
 # "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
 # "if they dont offer it, make them offer it, it's that simple."
-# 「[Opus 5.5] ground's five binaries for x86_64 Linux, each static, built in Alpine against musl:」
+# 「[Opus 5.5] ground's seven binaries for x86_64 Linux, each static, built in Alpine against musl:」
 # 「[Opus 5.5] none asks a dynamic loader or names /nix/store, so they start on any x86_64 Linux.」
 # 「[Opus 5.5] Alpine ships no static json-c, protobuf or abseil, so those three are built here, at」
 # 「[Opus 5.5] the versions Alpine built its static libphonenumber against; and libgit2, whose static」
@@ -108,9 +108,12 @@ for b in ground_hook ground_sky ground_drive; do
   ldc2 -betterC --lowmem -O -release -frame-pointer=all -d-version=Floor -d-version=StaticEngine -J=. -I=source -I=libpbt -i -static $obj -of="$out/$b" "bin/$b.d" $links
 done
 ldc2 --lowmem -release -frame-pointer=all -d-version=Floor -d-version=StaticEngine -J=. -I=source -I=libpbt -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
+# 「[Opus 5.6] The rows a person sees, as the Makefile builds them. Two mains, so each has its own objects.」
+ldc2 -betterC -I=ug -I=source -i -static "-od=$work/ug" -of="$out/ug" ug/main.d $links
+ldc2 -betterC -I=ug -I=source -i -static "-od=$work/ground_tmux" -of="$out/ground_tmux" ug/bin/ground_tmux.d $links
 
 # 「[Opus 5.5] A file in a release is not a release: one that asks a loader, or names the store, fails here.」
-for b in ground ground_hook ground_sky ground_drive ground_code; do
+for b in ground ground_hook ground_sky ground_drive ground_code ug ground_tmux; do
   if readelf -l "$out/$b" | grep -q 'Requesting program interpreter'; then
     echo "$b asks a dynamic loader:" >&2
     readelf -l "$out/$b" | grep 'program interpreter' >&2
