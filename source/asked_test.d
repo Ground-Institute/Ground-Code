@@ -241,3 +241,32 @@ unittest {
     assert(formAnswer(`{"message":"Elicitation response for server \"rigform\": decline"}`, how[]) == "decline");
     assert(formAnswer(`{"message":"something else."}`, how[]).length == 0);
 }
+
+// "the phone did not tell me, the activity is still there."
+// 「[Opus 5.6] The batch Claude Code 2.1.358 handed a hook on 2026-12-30, of one command that ran and one it refused.」
+private enum aBatch = `{"session_id":"s","hook_event_name":"PostToolBatch","tool_calls":[`
+    ~ `{"tool_name":"Bash","tool_input":{"command":"echo one","description":"Print the word one"},"tool_use_id":"toolu_1","tool_response":"one"},`
+    ~ `{"tool_name":"Bash","tool_input":{"command":"echo two","description":"Print the word two"},"tool_use_id":"toolu_2","tool_response":"Permission to use Bash with command echo two has been denied."}]}`;
+
+unittest {
+    import asked : answeredWith;
+    import core.stdc.string : strlen;
+    import libjsonc : parseJson, jsonField, json_object_put, json_object_array_get_idx, json_object_get_string;
+    import zbuf : ZBufOf;
+    auto v = parseJson(aBatch);
+    scope (exit) json_object_put(v);
+    auto call = json_object_array_get_idx(jsonField(v, "tool_calls"), 1);
+    ZBufOf!4096 why;
+    answeredWith(jsonField(call, "tool_response"), why);
+    assert(why.slice() == "Permission to use Bash with command echo two has been denied.", why.slice());
+    auto handed = json_object_get_string(jsonField(call, "tool_input"));
+    assert(askKey("Bash", handed[0 .. strlen(handed)]) == askKey("Bash", `{ "command": "echo two", "description": "Print the word two" }`),
+        "the batch knows the ask PermissionRequest made");
+
+    auto blocks = parseJson(`[{"type":"text","text":"It was"},{"type":"image"},{"type":"text","text":"refused."}]`);
+    scope (exit) json_object_put(blocks);
+    answeredWith(blocks, why);
+    assert(why.slice() == "It was\nrefused.", why.slice());
+    answeredWith(null, why);
+    assert(why.len == 0);
+}
