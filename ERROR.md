@@ -47,7 +47,7 @@ count of these.
 | `immediate.d` | `parkImmediate` does the same, so a row that could not be parked is re-checked without end | swallowed |
 | `immediate.d` | `writeCIStatus`, `writeClippyReminder` and `deleteClippyReminder` return `void` and exit silently. A push whose CI row failed to write is a push whose CI is never reported | swallowed |
 | `immediate.d` | `countStaleExecForSession` and `countPendingImmediateForSession` return 0 when the query cannot be prepared, and 0 is the value that means delivery is healthy. A counter that cannot count reports health. The comment calls it deliberate — "we don't want to false-alarm on transient sqlite trouble" — which is the axiom's second clause exactly | proxy |
-| `sky.d` | `handleSky` wraps its body in `if (db !is null)`, so an unopenable db sleeps and loops forever, delivering nothing and saying nothing. `claimTree`, `releaseTree` and `writeWatchClaim` return silently on `fopen` failure, which is real and low-consequence | swallowed |
+| `sky.d` | `handleSky` wraps its body in `if (db !is null)`, so an unopenable db sleeps and loops forever, delivering nothing and saying nothing. `releaseSky` and `writeWatchClaim` return silently on `fopen` failure, which is real and low-consequence | swallowed |
 
 `writeNote`, `writeDispatchStatus`, `writeExecStarted` and `writeExecResult` are
 the shape the rest should take: retry on `SQLITE_BUSY`, return `bool`, let the
