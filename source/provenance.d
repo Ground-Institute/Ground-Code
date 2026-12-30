@@ -271,8 +271,8 @@ private bool listed(const(char)[] ext, const(string)[] set) {
     return false;
 }
 
-// A document carries prose on every line outside its code fences, with no
-// marker in front of it.
+// 「[Opus 5.6] A document carries prose on every line outside its code fences, with no」
+// 「[Opus 5.6] marker in front of it.」
 bool isDocument(const(char)[] path) {
     return listed(extensionOf(path), DOCS);
 }
@@ -458,7 +458,7 @@ unittest {
 
 unittest {
     // A string literal is code, and code is not a claim. The same bytes in a
-    // document are prose, outside its code fences.
+    // 「[Opus 5.6] document are prose, outside its code fences.」
     enum code = `enum x = "abc";`;
     assert(!onProseLine(code, nextQuotedSpan(code, 0), "a.d"));
     assert(onProseLine(code, nextQuotedSpan(code, 0), "a.md"));
