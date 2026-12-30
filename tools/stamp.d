@@ -11,8 +11,14 @@ string revStamp(bool repository, const(char)[] head) {
 // "every ritual performance to say which version of its .pbt file it was given"
 /// 「[Opus 5.6] The line above each file in the sand: the id git gives its bytes, its repository and its」
 /// 「[Opus 5.6] name, so a copy outside its repository names the same version, and git finds its commits.」
-string pbtStamp(string repo, string name, const(char)[] text) {
-    return "#pbt " ~ pbtVersion(text) ~ " " ~ (repo.length > 0 ? repo : "-") ~ " " ~ name ~ "\n";
+string pbtStamp(string repo, string name, const(char)[] text) { return stampOf("#pbt ", repo, name, text); }
+
+// "i need to be able to tell what version a ritual was given ritual performances"
+/// 「[Opus 5.6] The same line for the .py an eval names, in the block of that eval.」
+string pyStamp(string repo, string name, const(char)[] text) { return stampOf("#py ", repo, name, text); }
+
+private string stampOf(string kind, string repo, string name, const(char)[] text) {
+    return kind ~ pbtVersion(text) ~ " " ~ (repo.length > 0 ? repo : "-") ~ " " ~ name ~ "\n";
 }
 
 /// 「[Opus 5.6] The repository a file is of, and its name there.」

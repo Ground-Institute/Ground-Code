@@ -36,3 +36,5 @@ static assert(whose(ORIGINS, "alice/laptop", "comet.pbt") == Whose("alice/laptop
 static assert(whose("", "alice/laptop", "orchard-pick.pbt") == Whose("alice/laptop", "orchard-pick.pbt"));
 static assert(whose("pond- bob/pond", "", "pond-swim.pbt") == Whose("bob/pond", "swim.pbt"));
 static assert(whose(ORIGINS, "", "pond-") == Whose("", "pond-"));
+// 「[Opus 5.6] A dash is nobody: what the names begin with is known, and whose they are is not.」
+static assert(whose("pond- -\n", "", "pond-swim.pbt") == Whose("-", "swim.pbt"));
