@@ -32,6 +32,7 @@ SandLoad holdLanded(const(char)[] home, const(char)[] origin) {
     __gshared char[1024] cometBuf = 0;
 
     SandLoad r;
+    refusal.reset();
     holdSand(null);
     const(Sand)* local = null;
     const(Sand)* comet = null;
@@ -75,12 +76,18 @@ SandLoad holdLanded(const(char)[] home, const(char)[] origin) {
         if (local !is null) { held.put(" and the local sand at "); held.put(localBuf[0 .. lengthOf(localBuf.ptr)]); }
         if (comet !is null) { held.put(" and the comet at "); held.put(cometBuf[0 .. lengthOf(cometBuf.ptr)]); }
         endWithHeld(r.said, held.slice());
+        refusal.put(r.why());
     }
     if (local is null && comet is null) return r;
     holdSand(layer(&builtinSand, local, comet));
     if (r.what != SandHeld.refused) r.what = SandHeld.landed;
     return r;
 }
+
+// Why the last holdLanded here refused a sand, for what the session is told of its ground
+// (standing.d); empty when it refused none.
+private __gshared ZBuf refusal;
+const(char)[] refusedSand() { return refusal.slice(); }
 
 // "i still want to see this fixedbtw, anythingyouneed to do for it is apprvoed, i want you toknow i have celared the way"
 // The local sand a turn names for itself. Every turn on a node carries the node's HOME, so the sand

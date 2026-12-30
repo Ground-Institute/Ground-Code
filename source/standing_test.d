@@ -77,20 +77,29 @@ unittest {
     if (old !is null) { while (old[ol] != 0) { was[ol] = old[ol]; ol++; } }
     __gshared char[64] home = "/tmp/ground-told-XXXXXX\0";
     assert(mkdtemp(home.ptr) !is null);
-    __gshared char[128] qntx = 0;
     size_t hl = 0;
-    while (home[hl] != 0) { qntx[hl] = home[hl]; hl++; }
-    foreach (i, c; "/.qntx") qntx[hl + i] = c;
-    assert(mkdir(qntx.ptr, 493) == 0);
+    while (home[hl] != 0) hl++;
     setenv("HOME", home.ptr, 1);
 
     enum machine = "ground 6be4de6 is active for this session: the machine's.";
     enum worktree = "ground v0.20.0-38 is active for this session: the ground installed in the worktree /w";
+    // A home that never signed in to a node holds no ~/.qntx: what the session was told
+    // was kept nowhere there, and every tool use told it that its ground had changed.
     assert(toldOtherwise("told-1", machine));   // never told
-    keepTold("told-1", machine);
+    assert(keepTold("told-1", machine));
     assert(!toldOtherwise("told-1", machine));  // told this already
+    {
+        // The key a sign-in makes is put there later: the folder is the person's alone.
+        import core.sys.posix.sys.stat : stat, stat_t;
+        __gshared char[128] qntx = 0;
+        foreach (i, c; home[0 .. hl]) qntx[i] = c;
+        foreach (i, c; "/.qntx") qntx[hl + i] = c;
+        stat_t st;
+        assert(stat(qntx.ptr, &st) == 0);
+        assert((st.st_mode & 511) == 448); // 0700
+    }
     assert(toldOtherwise("told-1", worktree));  // moved into a worktree
-    keepTold("told-1", worktree);
+    assert(keepTold("told-1", worktree));
     assert(!toldOtherwise("told-1", worktree));
     assert(toldOtherwise("told-1", machine));   // moved back
     assert(!toldOtherwise("../x", machine));    // an id that is no file name is never told
@@ -102,4 +111,40 @@ unittest {
     foreach (c; home[0 .. hl]) rm[n++] = c;
     rm[n] = 0;
     system(rm.ptr);
+}
+
+// A sand this engine refused is part of what a session is told of its ground, so it is told
+// once, and told again when that sand is held: its controls went unsaid, and unguarded.
+unittest {
+    import standing : sayWhichGround;
+    import sand.load : holdLanded, SandHeld, refusedSand;
+    import controls : holdSand;
+    import matcher : indexOf;
+    import zbuf : ZBuf;
+    import core.sys.posix.stdlib : setenv, unsetenv;
+
+    scope (exit) { unsetenv("GROUND_SAND"); cast(void) holdLanded("/tmp/ground-no-such-home", ""); holdSand(null); }
+    __gshared ZBuf said;
+
+    unsetenv("GROUND_SAND");
+    assert(holdLanded("/tmp/ground-no-such-home", "").what == SandHeld.builtin);
+    assert(refusedSand().length == 0);
+    said.reset();
+    sayWhichGround(said);
+    assert(indexOf(said.slice(), "do not run") < 0, said.slice());
+
+    setenv("GROUND_SAND", "/tmp/ground-no-such-sand.so", 1);
+    assert(holdLanded("/tmp/ground-no-such-home", "").what == SandHeld.refused);
+    said.reset();
+    sayWhichGround(said);
+    assert(indexOf(said.slice(), "is active for this session") >= 0, said.slice());
+    assert(indexOf(said.slice(), "Controls do not run: ") >= 0, said.slice());
+    assert(indexOf(said.slice(), "/tmp/ground-no-such-sand.so") >= 0, said.slice());
+    assert(indexOf(said.slice(), "held: the floor") >= 0, said.slice());
+
+    unsetenv("GROUND_SAND");
+    assert(holdLanded("/tmp/ground-no-such-home", "").what == SandHeld.builtin);
+    said.reset();
+    sayWhichGround(said);
+    assert(indexOf(said.slice(), "do not run") < 0, said.slice());
 }
