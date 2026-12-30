@@ -4,7 +4,9 @@ module storedir;
 
 import zbuf : ZBuf;
 import core.stdc.stdlib : getenv;
-import core.sys.posix.sys.stat : mkdir;
+
+// 「[Opus 5.6] Said as db.d and errors.d say it: on a Mac mode_t is 16 bits, and two sayings of one C function do not compile together.」
+extern (C) int mkdir(const(char)* path, uint mode);
 
 // The directory the store and the files beside it live in, made on the way.
 const(char)[] storeDir() {
