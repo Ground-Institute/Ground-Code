@@ -6,7 +6,7 @@ module host_test;
 import core.stdc.stdio : printf, fopen, fputs, fclose;
 import core.stdc.stdlib : exit;
 import core.sys.posix.stdlib : setenv, unsetenv;
-import core.sys.posix.sys.stat : mkdir;
+import storedir : mkdir;
 import probe : host, noHost, post;
 
 extern (C) char* mkdtemp(char* tmpl);

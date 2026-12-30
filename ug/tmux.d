@@ -232,7 +232,7 @@ const(char)[] readFocus(const(char)[] home) {
 
 void writeFocus(const(char)[] home, const(char)[] name) {
     import core.stdc.stdio : fopen, fwrite, fclose;
-    import core.sys.posix.sys.stat : mkdir;
+    import storedir : mkdir;
     __gshared char[512] path = void;
     auto n = focusPathInto(home, path[]);
     if (n == 0) return;
