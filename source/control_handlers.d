@@ -924,7 +924,7 @@ CheckResult quoteStandsAlone(const(char)[] cwd, const(char)[] input) {
     return passes();
 }
 
-// What the file being written holds now; null when there is none to read.
+// 「[Opus 5.6] What the file being written holds now; null when there is none to read.」
 private const(char)[] fileAsItStands(const(char)[] input) {
     import parse : extractFilePath;
     import core.stdc.stdio : fopen, fread, fclose;
@@ -947,9 +947,9 @@ private const(char)[] fileAsItStands(const(char)[] input) {
     return n == 0 ? null : fileBuf[0 .. n];
 }
 
-// True when the span already stands quoted in the file being written. Reading
-// the target costs one open of a file the writer is already touching, and it
-// is the only record of a quote that predates every attestation.
+// 「[Opus 5.6] True when the span already stands quoted in the file being written. Reading」
+// 「[Opus 5.6] the target costs one open of a file the writer is already touching, and it」
+// 「[Opus 5.6] is the only record of a quote that predates every attestation.」
 bool spanStandsInFile(const(char)[] input, const(char)[] span) {
     import zbuf : ZBuf;
 
