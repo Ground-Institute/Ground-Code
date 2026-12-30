@@ -336,3 +336,84 @@ unittest {
     assert(!endsPass(true, 11_000_000, 256));
     assert(endsPass(false, 0, 256), "a batch that did not land ends the pass");
 }
+
+// "Error is the wrong category here"
+// 「[Sonnet 5.6] Recorded on l, 2026-12-23 to 29: laye answered 503 for a primary that was down, and each」
+// 「[Sonnet 5.6] pass said it to sentry. A far end that did not serve the ask is unreachable, whoever says so,」
+// 「[Sonnet 5.6] and the lines stay where they were. A refusal of what ground asked with is ground's to say.」
+unittest {
+    import direct : sendDirect, sentFile, readWhole, Sent;
+    import fakenode : node, http, heardAll;
+    import matcher : indexOf;
+    import core.stdc.stdio : fopen, fputs, fclose, remove;
+    import core.stdc.stdlib : free;
+    import core.sys.posix.sys.stat : mkdir;
+    import core.sys.posix.unistd : rmdir;
+
+    enum dir = "/tmp/ground-direct-away-test\0";
+    enum file = "/tmp/ground-direct-away-test/away.jsonl\0";
+    mkdir(dir.ptr, 448);
+    auto f = fopen(file.ptr, "wb");
+    assert(f !is null);
+    fputs("{\"type\":\"user\"}\n", f);
+    fclose(f);
+    scope (exit) { remove(file.ptr); rmdir(dir.ptr); }
+
+    const(char)[][1] roots = [dir[0 .. $ - 1]];
+    static long sentOfIt() {
+        auto text = readWhole(sentFile());
+        scope (exit) free(cast(void*) text.ptr);
+        return sentUpTo(text, file[0 .. $ - 1]);
+    }
+
+    enum away = http!("503 Service Unavailable", "QNTX did not answer, and laye is still here: client error (Connect)");
+    enum signed = http!("200 OK", `{"authorization":"Signed a.b.c"}`);
+
+    // The primary is away, and laye says so.
+    {
+        auto primary = node(away);
+        auto target = node(away);
+        auto s = sendDirect(primary.url(), target.url(), roots[], 5);
+        heardAll(primary);
+        heardAll(target);
+        assert(!s.ok && s.halt);
+        assert(s.unreachable, "a primary that laye says is down was said as ground's failure");
+        assert(sentOfIt() == 0, "lines that were not sent are still to send");
+    }
+
+    // The primary signs, and the node is away.
+    {
+        auto primary = node(signed);
+        auto target = node(away);
+        auto s = sendDirect(primary.url(), target.url(), roots[], 5);
+        heardAll(primary);
+        heardAll(target);
+        assert(!s.ok && s.halt);
+        assert(s.unreachable, "a node that did not serve the batch was said as ground's failure");
+        assert(sentOfIt() == 0);
+    }
+
+    // A refusal is ground's, and says the status even when the body is empty.
+    {
+        auto primary = node(http!("401 Unauthorized", ""));
+        auto target = node(away);
+        auto s = sendDirect(primary.url(), target.url(), roots[], 5);
+        heardAll(primary);
+        heardAll(target);
+        assert(!s.ok && s.halt && !s.unreachable);
+        assert(indexOf(s.why(), "answered 401") >= 0, s.why());
+    }
+}
+
+// 「[Sonnet 5.6] A line the node refused is said even when a far end goes away later in the same pass.」
+unittest {
+    import direct : saidOf, Sent;
+    Sent s;
+    assert(!saidOf(s), "a pass that went well has nothing to say");
+    s.ok = false;
+    assert(saidOf(s));
+    s.unreachable = true;
+    assert(!saidOf(s));
+    s.stuck = 1;
+    assert(saidOf(s), "a refused line was swallowed by an outage after it");
+}
