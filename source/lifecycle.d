@@ -98,12 +98,33 @@ void processEnded(sqlite3* db, long id, const(char)[] ended, long delivered, lon
     });
 }
 
+private enum ENDED_OF_PID = "SELECT ended_at FROM process WHERE pid = ?1 ORDER BY id DESC LIMIT 1\0";
+private enum WHO_OF_PID = "SELECT COALESCE(who, '') FROM process WHERE pid = ?1 ORDER BY id DESC LIMIT 1\0";
+private enum NEWEST_OF_PID = "SELECT id FROM process WHERE pid = ?1 ORDER BY id DESC LIMIT 1\0";
+private enum END_BY_ID = "UPDATE process SET ended_at = ?2, ended = ?3 WHERE id = ?1 AND ended_at = 0\0";
+
 // Ended by somebody else, who knows the pid and nothing more.
+// 「[Opus 5.6] The pid's newest process: one before it had the same pid and another end. Its row is found by a read,」
+// 「[Opus 5.6] which takes no write lock, and the write then names that one row.」
 void processKilled(sqlite3* db, long pid, const(char)[] why, long now) {
-    import db : sqlite3_bind_text, sqlite3_bind_int64, SQLITE_TRANSIENT;
-    enum sql = "UPDATE process SET ended_at = ?2, ended = ?3 WHERE pid = ?1 AND ended_at = 0\0";
-    stepOrSay(db, "lifecycle.killed", sql.ptr, (sqlite3_stmt* stmt) {
-        sqlite3_bind_int64(stmt, 1, pid);
+    import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text, sqlite3_bind_int64,
+                sqlite3_column_int64, SQLITE_OK, SQLITE_ROW, SQLITE_DONE, SQLITE_TRANSIENT;
+    sqlite3_stmt* newest;
+    auto rc = sqlite3_prepare_v2(db, NEWEST_OF_PID.ptr, -1, &newest, null);
+    if (rc != SQLITE_OK) {
+        processRefused("lifecycle.killed", rc);
+        return;
+    }
+    sqlite3_bind_int64(newest, 1, pid);
+    rc = sqlite3_step(newest);
+    long id = rc == SQLITE_ROW ? sqlite3_column_int64(newest, 0) : 0;
+    sqlite3_finalize(newest);
+    if (rc != SQLITE_ROW) {
+        if (rc != SQLITE_DONE) processRefused("lifecycle.killed", rc);
+        return;
+    }
+    stepOrSay(db, "lifecycle.killed", END_BY_ID.ptr, (sqlite3_stmt* stmt) {
+        sqlite3_bind_int64(stmt, 1, id);
         sqlite3_bind_int64(stmt, 2, now);
         sqlite3_bind_text(stmt, 3, why.ptr, cast(int) why.length, SQLITE_TRANSIENT);
     });
@@ -115,9 +136,8 @@ bool pidEnded(sqlite3* db, long pid) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_int64,
                 sqlite3_column_int64, sqlite3_stmt, SQLITE_OK, SQLITE_ROW;
 
-    enum sql = "SELECT ended_at FROM process WHERE pid = ?1 ORDER BY id DESC LIMIT 1\0";
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
+    if (sqlite3_prepare_v2(db, ENDED_OF_PID.ptr, -1, &stmt, null) != SQLITE_OK) return false;
     sqlite3_bind_int64(stmt, 1, pid);
     bool ended = sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int64(stmt, 0) != 0;
     sqlite3_finalize(stmt);
@@ -129,9 +149,8 @@ const(char)[] whoOfPid(sqlite3* db, long pid, ref char[128] into) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_int64,
                 sqlite3_column_text, sqlite3_stmt, SQLITE_OK, SQLITE_ROW;
 
-    enum sql = "SELECT COALESCE(who, '') FROM process WHERE pid = ?1 ORDER BY id DESC LIMIT 1\0";
     sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return "";
+    if (sqlite3_prepare_v2(db, WHO_OF_PID.ptr, -1, &stmt, null) != SQLITE_OK) return "";
     sqlite3_bind_int64(stmt, 1, pid);
     size_t n = 0;
     if (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -292,5 +311,59 @@ unittest {
     assert(heard == 3 && lastOrigin[0 .. lastLen] == "lifecycle.ended");
     processKilled(db, 4545, "killed", 3005);
     assert(heard == 4 && lastOrigin[0 .. lastLen] == "lifecycle.killed");
+    sqlite3_close(db);
+}
+
+// 「[Opus 5.6] Ending a process by its pid read every row of the table with the write lock held: 10 holds of 1.0」
+// 「[Opus 5.6] to 5.3 s in sentry, 2026-12-25 to 12-28 (GROUND-1, GROUND-5), and a hook gives up at 5.」
+unittest {
+    import db : sqlite3_open, sqlite3_close, sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize,
+                sqlite3_column_text, sqlite3_stmt, applySchema, SQLITE_OK, SQLITE_ROW;
+    import scan : contains;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    assert(applySchema(db));
+
+    void reads(const(char)[] sql, const(char)[] how) {
+        import db : ZBuf;
+        __gshared ZBuf q;
+        q.reset();
+        q.put("EXPLAIN QUERY PLAN ");
+        q.put(sql);
+        sqlite3_stmt* stmt;
+        assert(sqlite3_prepare_v2(db, q.ptr(), -1, &stmt, null) == SQLITE_OK);
+        assert(sqlite3_step(stmt) == SQLITE_ROW);
+        auto t = sqlite3_column_text(stmt, 3);
+        size_t n;
+        while (t[n] != 0) n++;
+        assert(contains((cast(const(char)*) t)[0 .. n], how), "the process table is read through a key, not row by row");
+        assert(sqlite3_step(stmt) != SQLITE_ROW, "in one step, with no sort after it");
+        sqlite3_finalize(stmt);
+    }
+    reads(NEWEST_OF_PID[0 .. $ - 1], "idx_process_pid (pid=?)");
+    reads(END_BY_ID[0 .. $ - 1], "INTEGER PRIMARY KEY (rowid=?)");
+    reads(ENDED_OF_PID[0 .. $ - 1], "idx_process_pid (pid=?)");
+    reads(WHO_OF_PID[0 .. $ - 1], "idx_process_pid (pid=?)");
+    sqlite3_close(db);
+}
+
+// 「[Opus 5.6] A pid is reused. What ended the newest process of a pid did not end the one that had the pid before.」
+unittest {
+    import db : sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    assert(applySchema(db));
+
+    processStarted(db, "sky", 4343, 1, "sess-before", "", 1000);
+    processStarted(db, "sky", 4343, 1, "sess-now", "", 2000);
+    processKilled(db, 4343, "replaced at a stop by pid 5", 2005);
+    assert(watchingAt(db, "sky", "sess-now", 2006).ended() == "replaced at a stop by pid 5");
+    assert(watchingAt(db, "sky", "sess-before", 2006).lastEndedAt == 0, "the earlier one is not said to have died of it");
+
+    // 「[Opus 5.6] One that said how it ended keeps its own words.」
+    processKilled(db, 4343, "gone without a word", 2010);
+    assert(watchingAt(db, "sky", "sess-now", 2011).ended() == "replaced at a stop by pid 5");
+    assert(watchingAt(db, "sky", "sess-before", 2011).lastEndedAt == 0);
+    processKilled(db, 9999, "never recorded", 2012);
     sqlite3_close(db);
 }
