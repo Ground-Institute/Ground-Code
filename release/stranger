@@ -29,9 +29,13 @@ echo "$command"
 
 cd /tmp/stranger-work
 printf '%s' '{"session_id":"stranger","hook_event_name":"SessionStart","source":"startup","cwd":"/tmp/stranger-work","transcript_path":"/tmp/stranger-home/none.jsonl"}' > /tmp/start
-status=0
-CLAUDE_PLUGIN_ROOT="$root" GROUND_RELEASE_URL="$asset" PATH=/usr/local/bin:/usr/bin:/bin \
-  sh -c "$command" < /tmp/start > /tmp/answer 2> /tmp/said || status=$?
+# A session's start, as the plugin runs it; $1 is the tag GitHub is taken to name as the latest.
+start() {
+  status=0
+  CLAUDE_PLUGIN_ROOT="$root" GROUND_RELEASE_URL="$asset" GROUND_RELEASE_TAG="${1:-}" PATH=/usr/local/bin:/usr/bin:/bin \
+    sh -c "$command" < /tmp/start > /tmp/answer 2> /tmp/said || status=$?
+}
+start
 echo "== what it said (status $status)"
 cat /tmp/said
 echo "== what it answered"
@@ -47,4 +51,38 @@ if ! node -e 'JSON.parse(require("fs").readFileSync("/tmp/answer","utf8"))' 2>/d
   echo "FAIL: what ground_hook answered is no JSON" >&2; failed=1
 fi
 [ "$status" = 0 ] || { echo "FAIL: the hook ended $status" >&2; failed=1; }
+
+# An older released ground is replaced by the latest, asked for once a day; a newer one, and one
+# built from source, stay. The older one is a stand-in that says a version and answers no hook.
+bin="$HOME/.local/bin"
+asked="$HOME/.local/share/ground/release-asked"
+older() {
+  for b in ground ground_hook; do
+    printf '#!/bin/sh\n# %s\necho "ground v0.0.2 built then" >&2\n' "$1" > "$bin/$b.new"
+    chmod +x "$bin/$b.new"
+    mv -f "$bin/$b.new" "$bin/$b"
+  done
+}
+expect() {
+  now=replaced
+  if "$bin/ground" version 2>&1 | grep -q -F 'ground v0.0.2 built then'; then now=kept; fi
+  echo "== $1: $now (status $status)"
+  if [ "$now" != "$2" ] || [ "$status" != 0 ]; then
+    echo "FAIL: $1: $now, not $2 (status $status)" >&2
+    cat /tmp/said >&2
+    failed=1
+  fi
+}
+older released; touch "$asked"; start v0.0.3; expect "asked within the day" kept
+older released; touch -d '2 days ago' "$asked"; start v0.0.1; expect "the latest is older" kept
+older released; rm -rf "$HOME/.local/share/ground"; start v0.0.1; expect "the latest is older, and no store yet" kept
+[ -e "$asked" ] || { echo "FAIL: with no store yet, that GitHub was asked is not kept" >&2; failed=1; }
+if grep -q -F 'cannot touch' /tmp/said; then echo "FAIL: $(cat /tmp/said)" >&2; failed=1; fi
+older /nix/store/a-source-build; touch -d '2 days ago' "$asked"; start v0.0.3; expect "built from source" kept
+older released; touch -d '2 days ago' "$asked"; working=$asset; asset=file:///no-such-asset; start v0.0.3
+expect "the release would not download" kept
+asset=$working; start v0.0.10; expect "a newer release" replaced
+if ! node -e 'JSON.parse(require("fs").readFileSync("/tmp/answer","utf8"))' 2>/dev/null; then
+  echo "FAIL: replaced, ground_hook's answer is no JSON" >&2; failed=1
+fi
 exit "$failed"

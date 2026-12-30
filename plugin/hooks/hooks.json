@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); [ -x \"$h\" ] || sh \"${CLAUDE_PLUGIN_ROOT}/bin/fetch\" </dev/null >&2; [ -x \"$h\" ] && exec \"$h\"; echo '{\"systemMessage\": \"ground could not fetch its binaries; what stopped it is in the hook output. README says how to build it from source.\"}'"
+            "command": "h=$(command -v ground_hook || echo \"$HOME/.local/bin/ground_hook\"); sh \"${CLAUDE_PLUGIN_ROOT}/bin/fetch\" \"$h\" </dev/null >&2; [ -x \"$h\" ] && exec \"$h\"; echo '{\"systemMessage\": \"ground could not fetch its binaries; what stopped it is in the hook output. README says how to build it from source.\"}'"
           }
         ]
       }
