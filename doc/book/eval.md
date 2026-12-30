@@ -17,3 +17,12 @@
 
 ## 「[Fable 5.2] proto_eval-dupInput」
 「[Fable 5.2] Refused. Every pbt is folded into one parse, so a second sealed anywhere would replace the first without a word.」
+
+## 「[Opus 5.6] proto_eval-fileInput」
+「[Opus 5.6] Python stands in a `.py` next to the pbt, and the eval names it: `eval oneline { file: "oneline.py" }`. The build puts it into the sand as the eval's command, with a line that says which version of the file it is, and each performance records that version. A file that is missing or holds a backtick stops the build.」
+
+## 「[Opus 5.6] proto_eval-unwoundInput」
+「[Opus 5.6] Refused. The eval names its file and the build did not put it in, so there is nothing to run.」
+
+## 「[Opus 5.6] proto_eval-emptyInput」
+「[Opus 5.6] Refused. A shell given nothing exits 0, so an eval with neither a command nor a file would answer yes to everything.」

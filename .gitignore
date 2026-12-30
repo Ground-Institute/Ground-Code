@@ -50,6 +50,7 @@ captured_hook_payload.json
 controls/*
 !controls/controls.d
 !controls/*.pbt
+!controls/*.py
 !controls/local/
 controls/local/*
 !controls/local/.gitkeep

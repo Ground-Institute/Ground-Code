@@ -12,6 +12,7 @@ import std.stdio : stderr;
 import std.format : format;
 import std.string : splitLines, strip;
 
+import evalfile : withFiles;
 import filelist : renderFileList;
 import openapi : renderRoutes;
 import projects : Project, readPbt;
@@ -245,7 +246,8 @@ string floorText(ref string pbts) {
     foreach (name; floorNames(present, tracked, repo)) {
         auto text = cast(string) read("controls/" ~ name);
         stopWhereWrong("controls/" ~ name, text);
-        out_ ~= pbtStamp(repoOf("controls", false), name, text) ~ text;
+        auto own = repoOf("controls", false);
+        out_ ~= pbtStamp(own, name, text) ~ withPython("controls", name, text, "", own, pbts);
         pbts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n') out_ ~= '\n';
     }
@@ -309,6 +311,19 @@ string repoOf(string dir, bool copies) {
 
 string pbtTexts;  // every file read, as it was read, under its version
 
+// "so a separate file would have to be built into the sand"
+string withPython(string dir, string name, string text, string origins, string repo, ref string texts) {
+    auto done = withFiles(name, text, origins, repo, (string file) {
+        auto path = dir ~ "/" ~ file;
+        if (!exists(path) || isDir(path)) return null;
+        auto py = cast(string) read(path);
+        return py.length > 0 ? py : "";
+    });
+    if (done.bad.any) stop(dir ~ "/" ~ done.file, done.of, done.bad);
+    texts ~= done.entries;
+    return done.text;
+}
+
 /// Concatenate every *.pbt directly in `dir`, filename-sorted so sand is
 /// byte-stable across runs. Shallow on purpose — a controls dir is a flat set
 /// of pbt files, and recursing would make what compiles in depend on how
@@ -326,7 +341,8 @@ string readPbtDir(string dir, string repo, bool folded = true) {
         auto text = cast(string) read(entry.name);
         if (folded) stopWhereWrong(entry.name, text);
         auto of = whose(origins, repo, baseName(entry.name));
-        out_ ~= pbtStamp(of.repo, of.name, text) ~ text;
+        out_ ~= pbtStamp(of.repo, of.name, text)
+            ~ (folded ? withPython(dir, baseName(entry.name), text, origins, repo, pbtTexts) : text);
         pbtTexts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n')
             out_ ~= '\n';

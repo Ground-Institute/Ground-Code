@@ -60,3 +60,35 @@ unittest {
         assert(lineOf(c.text, got.bad.at) == c.line, c.text);
     }
 }
+
+// "instead i would want to see that next to the file if you get what i mean, so it tracks as python in git"
+unittest {
+    enum text = "eval oneline {\n  description: \"d\"\n  file: \"oneline.py\"  # its Python\n}\n" ~ orchard;
+    auto got = readPbt(text);
+    assert(!got.bad.any, got.bad.what);
+    assert(got.projects.length == 1);
+    assert(got.evals.length == 1);
+    auto e = got.evals[0];
+    assert(e.name == "oneline" && e.file == "oneline.py");
+    assert(text[e.open .. e.open + 2] == "{\n");
+    assert(text[e.from .. e.to] == "file: \"oneline.py\"");
+}
+
+// 「[Opus 5.6] An eval's command is written in it or in its file, and the file is a .py in the same directory.」
+unittest {
+    static struct Case { string text, what; size_t line; }
+    foreach (c; [
+        Case("eval a `true` {\n  file: \"a.py\"\n}\n", "an eval has a command or a file, and this one has both", 2),
+        Case("eval a {\n  description: \"d\"\n}\n", "an eval has a command or a file, and this one has neither", 1),
+        Case("eval a {\n  file: \"a.py\"\n  file: \"b.py\"\n}\n", "an eval has one file, and this one names a second", 3),
+        Case("eval a {\n  file: \"py/a.py\"\n}\n", "an eval's file is a .py next to its pbt, by its name", 2),
+        Case("eval a {\n  file: \"a.sh\"\n}\n", "an eval's file is a .py next to its pbt, by its name", 2),
+        Case("eval a {\n  file: \".py\"\n}\n", "an eval's file is a .py next to its pbt, by its name", 2),
+        Case("eval a {\n  file: \"a b.py\"\n}\n", "an eval's file is a .py next to its pbt, by its name", 2),
+        Case("eval a {\n  file: [\"a.py\"]\n}\n", "an eval's file is a .py next to its pbt, by its name", 2),
+    ]) {
+        auto got = readPbt(c.text);
+        assert(got.bad.what == c.what, c.text ~ got.bad.what);
+        assert(lineOf(c.text, got.bad.at) == c.line, c.text);
+    }
+}
