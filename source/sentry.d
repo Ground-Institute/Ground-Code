@@ -14,9 +14,9 @@ import rite : Verdict;
 
 import sacred_report : Dsn, readDsn;
 
-// Sized for one log and the widest set of attributes ground sends. A name long
-// enough to overrun it is cut, and `over` says so, so a cut envelope is never
-// posted as whole.
+// 「[Fable 5.2] Sized for one log and the widest set of attributes ground sends. A name long」
+// 「[Fable 5.2] enough to overrun it is cut, and `over` says so, so a cut envelope is never」
+// 「[Fable 5.2] posted as whole.」
 struct Envelope {
     char[4096] buf = 0;
     size_t len;
@@ -89,7 +89,7 @@ TraceId traceId(const(char)[] performanceId) {
 
 // "errors should go to sentry as errors"
 // One item as an envelope of its own, for a process that cannot leave it in
-// the store for the sky: a store that would not open is the case.
+// 「[Fable 5.2] the store for the sky: a store that would not open is the case.」
 Envelope logEnvelope(const(char)[] dsn, const Item it) {
     Envelope e;
     if (it.text().length == 0) return e;

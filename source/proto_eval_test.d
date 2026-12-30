@@ -197,3 +197,39 @@ rites shipped {
 }
 `;
 static assert(validateRituals(parsePbt(absentEvalInput)).text() == "rite KEPT: no eval named absent");
+
+// "i would want to see that next to the file if you get what i mean, so it tracks as python in git and can enjoy linting rules and so on."
+// 「[Opus 5.6] What is written is `eval oneline { file: "oneline.py" }`. This is that eval as wind hands it to ground.」
+// 「[Opus 5.6] book: proto_eval-fileInput」
+enum fileInput = `
+eval oneline "python3 - <<'PY' ..." {
+  #py 1111111111111111111111111111111111111111 alice/orchard oneline.py
+  description: "Does your page show one line?"
+}
+`;
+enum fileParsed = parsePbt(fileInput);
+static assert(validateRituals(fileParsed).text() == "");
+static assert(fileParsed.evals[0].eval == "python3 - <<'PY' ...");
+static assert(fileParsed.evals[0].file == "oneline.py");
+static assert(fileParsed.evals[0].fileRepo == "alice/orchard");
+static assert(fileParsed.evals[0].fileVersion == "1111111111111111111111111111111111111111");
+static assert(fileParsed.evals[0].description == "Does your page show one line?");
+
+// 「[Opus 5.6] book: proto_eval-unwoundInput」
+enum unwoundInput = `
+eval oneline {
+  file: "oneline.py"
+  description: "Does your page show one line?"
+}
+`;
+static assert(validateRituals(parsePbt(unwoundInput)).text()
+    == "eval oneline: oneline.py is not in the sand. wind puts it there");
+
+// 「[Opus 5.6] book: proto_eval-emptyInput」
+enum emptyInput = `
+eval oneline {
+  description: "Does your page show one line?"
+}
+`;
+static assert(validateRituals(parsePbt(emptyInput)).text()
+    == "eval oneline: runs nothing. An eval has a command, or the file that holds it");
