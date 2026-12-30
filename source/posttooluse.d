@@ -147,9 +147,10 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
     auto toolOutput = extractToolOutput(input);
 
     {
-        import asked : anyKept, answeredInTheTerminal, saidWhyNotOnThePhone;
+        import asked : anyKept, answeredInTheTerminal, ranAfterAll, saidWhyNotOnThePhone;
         if (anyKept(sessionId)) {
             answeredInTheTerminal(input, sessionId);
+            ranAfterAll(input, sessionId);
             if (toolName == "AskUserQuestion" && saidWhyNotOnThePhone(input, sessionId)) return 0;
         }
     }

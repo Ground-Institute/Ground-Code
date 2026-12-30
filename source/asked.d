@@ -23,6 +23,7 @@ enum ANSWERED_IN_THE_TERMINAL = "its terminal"; // 「[Opus 5.6] as laye-said's 
 
 enum ON_THE_PHONE = "asked-";
 enum NOT_ON_THE_PHONE = "unasked-";
+enum ALLOWED_ON_THE_PHONE = "allowed-";
 
 // 「[Fable 5.2] What Claude Code stops to ask: its quiz, its plan, or leave to use a tool.」
 enum Kind { quiz, plan, prompt }
@@ -449,6 +450,17 @@ private struct Laye {
         return status == 200 || status == 404;
     }
 
+    bool refusedAfter(const(char)[] why) {
+        import http : httpPostInto, ToNode;
+        __gshared ZBufOf!(16 * 1024) body_;
+        body_.reset();
+        body_.put(`{"why":"`);
+        putText(body_, why);
+        body_.put(`"}`);
+        url.put("/refused");
+        return kept(httpPostInto(url.slice(), body_.slice(), ToNode(signsWith), reply[], 15)) == 200;
+    }
+
     private int kept(H)(H r) {
         replied = r.len;
         if (r.status == 0) {
@@ -522,6 +534,10 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
     sigaction(SIGINT, &act, null);
     auto claudeCode = getppid();
     waitedOnThePerson = true;
+
+    // 「[Opus 5.6] The same words allowed before, and never seen to run or to be refused: this is another ask.」
+    char[128] before = 0;
+    taken(besideTheSessionKey(sessionId, ALLOWED_ON_THE_PHONE, key), before[]);
 
     // 「[Fable 5.2] Kept beside the session key from the start, empty until the ask is at laye: PostToolUse」
     // 「[Fable 5.2] takes it, and that is the tool having run, so the terminal answered.」
@@ -645,10 +661,93 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
                     return 0;
                 }
                 forget();
+                if (kind != Kind.quiz && allows(answer.slice())) allowedOnThePhone(sessionId, key, id.slice());
                 fputs(answer.ptr(), stdout);
                 fflush(stdout);
                 return 0;
         }
+    }
+}
+
+// "the phone did not tell me, the activity is still there."
+//
+// 「[Opus 5.6] Claude Code may refuse what a hook allowed: on 2026-12-29 a yes from the phone at 22:01:13 was」
+// 「[Opus 5.6] refused at 22:03:16 by its own safety check. So a yes is kept until the tool is seen to run, which is」
+// 「[Opus 5.6] PostToolUse or PostToolUseFailure, or until the batch it was in is over without that, which is a refusal.」
+private bool allows(const(char)[] answer) {
+    import libjsonc : parseJson, jsonField, json_object_put;
+    auto v = parseJson(answer);
+    if (v is null) return false;
+    scope (exit) json_object_put(v);
+    return text(jsonField(jsonField(v, "hookSpecificOutput"), "decision"), "behavior") == "allow";
+}
+
+private void allowedOnThePhone(const(char)[] sessionId, ulong key, const(char)[] id) {
+    import core.stdc.stdio : fopen, fclose, fwrite;
+    auto path = besideTheSessionKey(sessionId, ALLOWED_ON_THE_PHONE, key);
+    auto f = path is null ? null : fopen(path, "wb");
+    if (f is null) {
+        failed("asked.allowed", "that this was allowed on the phone was not kept: refused after, the phone will not say so", sessionId, id);
+        return;
+    }
+    fwrite(id.ptr, 1, id.length, f);
+    fclose(f);
+}
+
+void ranAfterAll(const(char)[] input, const(char)[] sessionId) {
+    import parse : extractToolName, extractToolInputRegion;
+    char[128] kept = 0;
+    taken(besideTheSessionKey(sessionId, ALLOWED_ON_THE_PHONE, askKey(extractToolName(input), extractToolInputRegion(input))), kept[]);
+}
+
+// 「[Opus 5.6] What a tool answered, as PostToolBatch has it: its text, or the texts of its content blocks.」
+void answeredWith(json_object* response, ref ZBufOf!4096 o) {
+    import libjsonc : json_object_get_type, json_type, json_object_array_length, json_object_array_get_idx;
+    o.reset();
+    if (response is null) return;
+    if (json_object_get_type(response) != json_type.array) {
+        o.put(clip(str(response), 4000));
+        return;
+    }
+    foreach (i; 0 .. json_object_array_length(response)) {
+        auto said = text(json_object_array_get_idx(response, i), "text");
+        if (said.length == 0) continue;
+        if (o.len > 0) o.put("\n");
+        o.put(clip(said, 4000 - (o.len < 4000 ? o.len : 4000)));
+    }
+}
+
+// 「[Opus 5.6] Every tool of the batch has its answer. One allowed on the phone that ran is not kept any more.」
+void refusedAfterAll(const(char)[] input, const(char)[] sessionId) {
+    import libjsonc : parseJson, jsonField, json_object_put, json_object_get_type, json_type,
+        json_object_array_length, json_object_array_get_idx;
+    import naming : sessionKeyFile;
+    import nodeconfig : nodeHere;
+    if (!anyKept(sessionId, ALLOWED_ON_THE_PHONE)) return;
+    auto v = parseJson(input);
+    if (v is null) {
+        failed("asked.refused", "a batch did not read: what was allowed on the phone may have been refused, and the phone does not say so", sessionId, "");
+        return;
+    }
+    scope (exit) json_object_put(v);
+    auto calls = jsonField(v, "tool_calls");
+    if (calls is null || json_object_get_type(calls) != json_type.array) return;
+    foreach (i; 0 .. json_object_array_length(calls)) {
+        auto call = json_object_array_get_idx(calls, i);
+        char[128] kept = 0;
+        auto id = taken(besideTheSessionKey(sessionId, ALLOWED_ON_THE_PHONE,
+            askKey(text(call, "tool_name"), json(jsonField(call, "tool_input")))), kept[]);
+        if (id.length == 0) continue;
+        __gshared ZBufOf!4096 why;
+        answeredWith(jsonField(call, "tool_response"), why);
+        __gshared Laye laye;
+        laye.signsWith = sessionKeyFile(sessionId);
+        laye.url.reset();
+        laye.url.put(nodeHere().saidAt);
+        laye.url.put("/laye/asked/");
+        laye.url.put(id);
+        if (!laye.refusedAfter(why.slice()))
+            failed("asked.refused", "laye was not told this was refused after the phone allowed it: the phone does not say so", sessionId, laye.said());
     }
 }
 
@@ -665,7 +764,7 @@ private const(char)[] taken(const(char)* path, char[] into) {
 
 // 「[Fable 5.2] Whether anything of an ask is kept beside this session's key, so a PostToolUse with none」
 // 「[Fable 5.2] reads no further.」
-bool anyKept(const(char)[] sessionId) {
+bool anyKept(const(char)[] sessionId, const(char)[] only = null) {
     import core.stdc.string : strlen;
     import core.sys.posix.dirent : opendir, readdir, closedir;
     import naming : sessionKeyFile;
@@ -679,6 +778,11 @@ bool anyKept(const(char)[] sessionId) {
     scope (exit) closedir(dir);
     for (auto entry = readdir(dir); entry !is null; entry = readdir(dir)) {
         auto name = entry.d_name[0 .. strlen(entry.d_name.ptr)];
+        if (only.length > 0) {
+            if (name.length > only.length && name[0 .. only.length] == only) return true;
+            continue;
+        }
+        if (name.length > ALLOWED_ON_THE_PHONE.length && name[0 .. ALLOWED_ON_THE_PHONE.length] == ALLOWED_ON_THE_PHONE) return true;
         if (name.length > ON_THE_PHONE.length && name[0 .. ON_THE_PHONE.length] == ON_THE_PHONE) return true;
         if (name.length > NOT_ON_THE_PHONE.length && name[0 .. NOT_ON_THE_PHONE.length] == NOT_ON_THE_PHONE) return true;
     }
