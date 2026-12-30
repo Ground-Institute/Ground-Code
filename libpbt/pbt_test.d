@@ -80,6 +80,19 @@ unittest {
     assert(got[4].project.path == "/src/three" && got[4].project.name == "");
 }
 
+// "right, i thought this part wasnt nicely done yet."
+// 「[Opus 5.6] A named eval says its command between its name and its {. It is passed over as any block」
+// 「[Opus 5.6] is, with a brace in the command, one that opens nothing or a # that is no comment.」
+unittest {
+    foreach (command; ["`true`", "\"true\"", "`print('{')`", "`print('}')`", "`\n  # it's {\n`"]) {
+        size_t n;
+        Bad bad;
+        auto got = all("eval lit " ~ command ~ " {\n  description: \"d\"\n}\nproject {\n  origin: \"a/b\"\n}\n", n, bad);
+        assert(!bad.any, bad.what);
+        assert(n == 1 && got[0].project.origin == "a/b", command);
+    }
+}
+
 // 「[Opus 5.5] A block this reader does not know is passed over, whatever is in it.」
 unittest {
     size_t n;
@@ -107,6 +120,9 @@ unittest {
         Case("project {\n  scope { project { path: \"/b\" } }\n}\n", "a project stands in a project", 2),
         Case("path: \"/a\"\n", "a field stands in no block", 1),
         Case("project", "a block is not opened", 1),
+        Case("eval lit `true`\n", "a block is not opened", 1),
+        Case("eval lit `true\n{ }\n", "a backtick value is not closed", 1),
+        Case("org A `true` {\n}\n", "a field has no colon", 1),
     ];
     foreach (c; cases) {
         size_t n;
