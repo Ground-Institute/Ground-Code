@@ -450,6 +450,7 @@ Advanced advance(DB)(DB db, const(char)[] sessionId, Position p,
     // The ask that spent the last one still happened, and a row saying fifteen
     // when it was asked sixteen times is a record nobody can check.
     if (spentEvals) moved.evals = p.evals + 1;
+    if (a.verdict == Verdict.Hold) moved.checkedAt = unixSeconds;
 
     // goto is what a caught code does when the rite names somewhere to go.
     if (wantsJump) {
@@ -585,9 +586,12 @@ private void riteSpeaks(DB, R)(DB db, const Position p, const Position moved,
     deliver(db, moved, both(r.to, Receiver.AgentLlm), key.slice(), said.slice());
 }
 
+// 「[Opus 5.6] The longest check written here was 3015 bytes, on 2026-12-29.」
+enum BRIEF_CAP = 8192;
+
 // What an agent is told at the start of a turn.
 struct Brief {
-    char[1024] buf = 0;
+    char[BRIEF_CAP] buf = 0;
     size_t len;
     // The tail is what a cut takes — the eval, the msg, the mic — and the agent
     // acts on the half that arrived. Kept readable, but never silently.
@@ -605,6 +609,25 @@ private void putNum(ref Brief b, size_t v) {
     if (v == 0) d[n++] = '0';
     while (v > 0) { d[n++] = cast(char)('0' + v % 10); v /= 10; }
     foreach (i; 0 .. n) b.put(d[n - 1 - i .. n - i]);
+}
+
+// 「[Opus 5.6] The moment, on this machine's clock. A build reads no clock's place, so there it is UTC.」
+private void putClock(ref Brief b, long unix) {
+    long offset = 0;
+    if (!__ctfe) {
+        import core.sys.posix.time : localtime_r;
+        import core.stdc.time : time_t, tm;
+        time_t t = cast(time_t) unix;
+        tm local;
+        if (localtime_r(&t, &local) !is null) offset = local.tm_gmtoff;
+    }
+    auto s = (unix + offset) % 86_400;
+    if (s < 0) s += 86_400;
+    foreach (i, v; [s / 3600, s / 60 % 60, s % 60]) {
+        if (i > 0) b.put(":");
+        if (v < 10) b.put("0");
+        b.putNum(cast(size_t) v);
+    }
 }
 
 // Reported where a briefing is used, since the text still reads as an
@@ -699,7 +722,37 @@ Brief briefing(const Position p, const Flattened f, bool held = false) {
         b.put(sep);
         b.put(r.mic);
     }
+    if (held && r.eval.length > 0 && r.dispatch.length == 0) putCheck(b, p, r, named);
     return b;
+}
+
+// "I can't see what it checks"
+// "Its check looks stale"
+// 「[Opus 5.6] Said last, since a check may be a script of many lines. A rite that carries its eval said it」
+// 「[Opus 5.6] above, so only the moment is new there.」
+private void putCheck(R)(ref Brief b, const Position p, const R r, bool named) {
+    void next() {
+        auto last = b.len > 0 ? b.buf[b.len - 1] : ' ';
+        b.put(last == '.' || last == '?' || last == '!' ? " " : ". ");
+    }
+    if (p.checkedAt > 0) {
+        next();
+        b.put("Checked at ");
+        b.putClock(p.checkedAt);
+        if (named) b.put(r.pass == 0 ? ", and the answer was no" : ", and the answer was yes");
+    }
+    if (!named) return;
+    next();
+    if (b.len + "The check: ".length + r.eval.length <= b.buf.length) {
+        b.put("The check: ");
+        b.put(r.eval);
+        return;
+    }
+    b.put("The check is ");
+    b.putNum(r.eval.length);
+    b.put(" bytes, more than is said here: it is ");
+    b.put(r.name);
+    b.put("'s eval in the ritual's pbt");
 }
 
 // The command that starts the agent. -w names the tree and ground's own
@@ -838,7 +891,7 @@ SpawnScript reapScript(const(char)[] agentSession) {
 SpawnScript spawnScript(const(char)[] root, const(char)[] treeName,
                         const(char)[] perfId, const(char)[] prompt,
                         const(char)[] system = "", const(char)[] model = "",
-                        const(char)[] resume = "") {
+                        const(char)[] resume = "", const(char)[] effort = "") {
     SpawnScript s;
     s.put("#!/usr/bin/env bash\nset -euo pipefail\ncd ");
     s.putQuoted(root);
@@ -870,6 +923,12 @@ SpawnScript spawnScript(const(char)[] root, const(char)[] treeName,
     if (model.length > 0) {
         s.put("--model ");
         s.putQuoted(model);
+        s.put(" ");
+    }
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    if (effort.length > 0) {
+        s.put("--effort ");
+        s.putQuoted(effort);
         s.put(" ");
     }
     // Appended rather than replacing: what a ritual declares is what this

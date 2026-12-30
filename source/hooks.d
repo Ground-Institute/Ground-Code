@@ -27,6 +27,7 @@ enum HookEvent {
                         // TODO: exit 2 — stderr fed back to Claude as feedback
                         // TODO: suppressOutput:true hides stdout. updatedToolOutput: pii.d
     PostToolUseFailure, // trigger-matched hints on failure (e.g. wrong directory)
+    PostToolBatch,      // 「[Opus 5.6] every tool of a turn has its answer, a refused one too: asked.d refusedAfterAll」
     Notification,       // a halted performance, said once per session. No decision control:
                         //   exit 2 shows stderr to the user and is the only reply it accepts
                         //   fires on permission_prompt, idle_prompt, agent_needs_input, agent_completed

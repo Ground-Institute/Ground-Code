@@ -23,8 +23,9 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 endif
 else
 
-wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d
-	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d -L-lgit2
+# 「[Opus 5.6] -i compiles what wind.d imports. A list of its files was kept here and in release/linux.」
+wind:
+	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt -i tools/wind.d -L-lgit2
 
 # "ground_hook as the hooks binary"
 # Each binary of its own is bin/<name>.d and what it imports: -i compiles the
@@ -227,7 +228,10 @@ test-tools:
 	ldc2 -c -od=/tmp -I=tools tools/floor.d tools/floor_test.d
 	ldc2 -c -od=/tmp -I=tools tools/machine.d tools/machine_test.d
 	ldc2 -c -od=/tmp -I=tools tools/keep.d tools/keep_test.d
-	ldc2 -c -od=/tmp -I=tools tools/stamp.d tools/stamp_test.d
+	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-stamp-test -I=tools tools/stamp.d tools/stamp_test.d
+	/tmp/ground-stamp-test
+	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-projects-test -I=tools -I=libpbt tools/projects.d libpbt/pbt/read.d tools/projects_test.d
+	/tmp/ground-projects-test
 	ldc2 -c -od=/tmp -I=tools -I=source tools/press.d tools/cases.d tools/concept.d tools/notes.d source/fmt.d tools/press_test.d
 	ldc2 -c -od=/tmp -I=tools tools/notes.d tools/cases.d tools/notes_test.d
 
@@ -292,7 +296,7 @@ MACHINE_LOCAL = $(HOME)/.local/share/ground/sand/local
 ifneq ($(WORKTREE),)
 install:
 	@if ls $(MACHINE_LOCAL)/*.pbt >/dev/null 2>&1; then \
-		mkdir -p controls/local && rm -f controls/local/*.pbt && cp $(MACHINE_LOCAL)/*.pbt controls/local/; \
+		mkdir -p controls/local && rm -f controls/local/*.pbt && cp $(MACHINE_LOCAL)/*.pbt controls/local/ && rm -f controls/local/.origin && { [ ! -f $(MACHINE_LOCAL)/.origin ] || cp $(MACHINE_LOCAL)/.origin controls/local/; }; \
 	elif ! ls controls/local/*.pbt >/dev/null 2>&1; then \
 		echo "install: $(MACHINE_LOCAL) holds no controls, so this worktree's sand would be the floor"; exit 1; \
 	fi
@@ -310,6 +314,8 @@ install: build $(BINS) keep-sand
 	mkdir -p $(MACHINE_LOCAL)
 	rm -f $(MACHINE_LOCAL)/*.pbt
 	-cp controls/local/*.pbt $(MACHINE_LOCAL)/ 2>/dev/null
+	rm -f $(MACHINE_LOCAL)/.origin
+	-cp controls/local/.origin $(MACHINE_LOCAL)/ 2>/dev/null
 	mkdir -p $(PREFIX)/bin
 	for b in ground $(BINS); do cp $$b $(PREFIX)/bin/$$b.new && mv -f $(PREFIX)/bin/$$b.new $(PREFIX)/bin/$$b; done
 # "i want FLOOR+LOCALSAND+COMET"

@@ -175,6 +175,11 @@ const(char)[] extractJsonStringAt(const(char)[] json, ptrdiff_t idx, string key,
     return extractJsonString(json, `"new_string"`, &buf[0], buf.length);
 }
 
+@Reads("tool_input") const(char)[] extractOldString(const(char)[] json) {
+    __gshared char[32768] buf = 0;
+    return extractJsonString(json, `"old_string"`, &buf[0], buf.length);
+}
+
 // The text an edit would add — Edit's new_string, or Write's content.
 // Unescaped, so a caller counting lines sees newlines rather than the
 // two-character \n the raw tool_input carries.

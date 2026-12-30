@@ -45,8 +45,8 @@
               echo "${version}" > .version
               date -u +%Y-%m-%dT%H:%M:%SZ > .builddate
               mkdir -p tools
-              # The Makefile's wind rule is the one list of wind's files. A copy
-              # of it here fell behind and CI linked wind without openapi.d.
+              # The Makefile's wind rule says how wind is built. A copy of it
+              # here fell behind and CI linked wind without openapi.d.
               make wind
               # --config=production must match the Makefile. Without it the
               # shipped binary is built from a source set that includes

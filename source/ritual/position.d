@@ -42,10 +42,16 @@ struct Position {
     const(char)[] branch;
     const(char)[] worktree;
     const(char)[] rites;   // comma-joined names, so the row renders alone
+    const(char)[] pbt;        // the file its ritual was read from
+    const(char)[] pbtRepo;    // the repository that file is of, as owner/repo
+    const(char)[] pbtVersion; // and that file's version, the id git gives its bytes
+    const(char)[] pbtText;    // what that version says, carried only until the row is first written
     const(char)[] costgates; // each rite's costgated clauses, comma-joined in step with rites
     const(char)[] agentSession; // the session of the agent carrying it
     const(char)[] parent;  // the session that started it, and is owed the news
     const(char)[] agent;   // the agent carrying it, if one was started with it
+    // 「[Opus 5.6] The performance whose session it picked up from, empty for one that started fresh.」
+    const(char)[] pickedUp;
     int agentPid;          // the process carrying it, so an ending can end it
     long thrownAt;         // when the rite last threw the mic back at the agent
     size_t current;
@@ -65,6 +71,9 @@ struct Position {
     // "something is always holding the mic"
     Mic mic;
     long micAt;
+    // "Its check looks stale"
+    // 「[Opus 5.6] When the rite it stands on was last asked and held. 0 for one not asked yet.」
+    long checkedAt;
     long said;             // the words already spoken, so they cannot repeat
     RiteState[MAX_RITES] states;
     RitualState state;
@@ -148,6 +157,7 @@ Position step(Position p, Verdict v) {
         p.current++;
         p.throws = 0;
         p.evals = 0;
+        p.checkedAt = 0;
         if (p.current >= p.edge) p.state = RitualState.Done;
         break;
     case Verdict.Hold:
@@ -207,7 +217,7 @@ Position abort(Position p) {
 // ritual is about to walk over it again.
 Position jump(Position p, size_t target) {
     if (target >= p.riteCount) return p;
-    if (target != p.current) p.throws = 0;
+    if (target != p.current) { p.throws = 0; p.checkedAt = 0; }
     p.current = target;
     if (p.state == RitualState.Done) p.state = RitualState.Live;
     return p;

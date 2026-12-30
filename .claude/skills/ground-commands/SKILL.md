@@ -46,6 +46,9 @@ ground say Slate --a2ui which-first.json "Which do I do first?"
 # whether what was said was received, by the Task the saying answered with:
 ground heard Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
 
+# take back what this session said to a name, as long as it waits to be released:
+ground retract Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
+
 # say by hand that this session received what a Task said to its name; sky
 # says so itself as it hands the words over:
 ground received 01a1d0c3-0922-759f-a495-a1e92e3a6851

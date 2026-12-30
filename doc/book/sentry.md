@@ -42,3 +42,8 @@ One watcher claims; a second finds nothing left to claim. A duration each, and t
 
 ## outbox-sqlite3_open
 The session's model, as ug last wrote it down, is on every item the session leaves. A session ug never saw leaves its items as they are.
+
+## 「[Opus 5.6] deathnote-programs」
+"i feels like a truly crshed ground, would leave behind something, a file"
+
+「[Opus 5.6] The file is its death note: the signal, the ground, the session, what it was doing and the calls it was in. The next hook or courier reads it and tells the node, then the session, once for the same death. A program the kernel kills outright leaves none.」

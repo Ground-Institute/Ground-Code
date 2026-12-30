@@ -318,6 +318,14 @@ struct ParsedSentry {
 // 「[Opus 5.5] The qntx { } block and its reader, in a module of their own for ground code.」
 public import qntxblock : ParsedQntx, parseQntxBlock;
 
+// 「[Opus 5.6] The levels `claude --effort` takes, lowest first.」
+immutable string[5] EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+bool isEffort(const(char)[] word) {
+    foreach (e; EFFORTS) if (e == word) return true;
+    return false;
+}
+
 // A ritual is the only thing that can be invoked, and it lives inside the
 // project whose env its rites read.
 struct ParsedRitual {
@@ -338,7 +346,19 @@ struct ParsedRitual {
     // "the parameter is the rite" — where a live performance goes when the
     // ritual fires again. Empty is every fire a performance of its own.
     string regoto;
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    string effort;
+    // "lets chamnge the default to fresh"
+    // "and name the opt in perpetual"
+    string perpetual;
     string badKey;
+    // "i need to be able to tell what version a ritual was given ritual performances"
+    // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
+    string pbt;
+    string pbtRepo;  // owner/repo, empty where nothing says it
+    string pbtVersion;
+    // "but what if its not git tracked"
+    string pbtText;
     ParsedRiteRef[16] refs;
     size_t refCount;
 }
@@ -574,6 +594,13 @@ Wrong validateRituals(PR)(const PR r) {
         if (r.rituals[i].badKey.length > 0)
             return wrong("ritual ", r.rituals[i].name, ": unknown field `",
                          r.rituals[i].badKey, "`");
+        auto e = r.rituals[i].effort;
+        if (e.length > 0 && !isEffort(e))
+            return wrong("ritual ", r.rituals[i].name, ": effort is low, medium, high, xhigh or max, and `",
+                         e, "` is none of them");
+        auto on = r.rituals[i].perpetual;
+        if (on.length > 0 && on != "true" && on != "false")
+            return wrong("ritual ", r.rituals[i].name, ": perpetual is true or false, and `", on, "` is neither");
     }
 
     // A field no rite has. `cmd` gets its own line because it is a real word
@@ -979,14 +1006,40 @@ ScopeSet mergeScopes(const ScopeSet* a, const ScopeSet* b, const ScopeSet* c) {
 // pbt wins: `key value` on a line, blocks for nesting, quotes only when needed.
 // Human-writeable, LLM-writeable, machine-parseable. No ceremony.
 
-ParseResult parsePbt(string input) {
+// 「[Opus 5.6] pbts is every file under its version, as wind read it: what each ritual's file said.」
+ParseResult parsePbt(string input, string pbts = "") {
     ParseResult result;
     size_t pos = 0;
+    string pbt, pbtRepo, pbtVersion, pbtText;
+    size_t stamped;
 
     while (pos < input.length) {
+        for (; stamped < result.ritualCount; stamped++) {
+            result.rituals[stamped].pbt = pbt;
+            result.rituals[stamped].pbtRepo = pbtRepo;
+            result.rituals[stamped].pbtVersion = pbtVersion;
+            result.rituals[stamped].pbtText = pbtText;
+        }
         skipWS(input, pos);
         if (pos >= input.length) break;
 
+        // 「[Opus 5.6] wind's line above each file: #pbt <version> <owner/repo, or -> <name> (tools/stamp.d).」
+        if (input.length - pos > 5 && input[pos .. pos + 5] == "#pbt ") {
+            pos += 5;
+            auto from = pos;
+            skipLine(input, pos);
+            auto line = input[from .. pos];
+            while (line.length > 0 && line[$ - 1] == '\n') line = line[0 .. $ - 1];
+            assert(line.length > 41 && line[40] == ' ', "#pbt names a version, a repository and a file");
+            pbtVersion = line[0 .. 40];
+            size_t cut = 41;
+            while (cut < line.length && line[cut] != ' ') cut++;
+            assert(cut + 1 < line.length, "#pbt names a version, a repository and a file");
+            pbtRepo = line[41 .. cut] == "-" ? "" : line[41 .. cut];
+            pbt = line[cut + 1 .. $];
+            pbtText = textOf(pbts, pbtVersion);
+            continue;
+        }
         if (input[pos] == '#') { skipLine(input, pos); continue; }
 
         auto word = readWord(input, pos);
@@ -1115,10 +1168,31 @@ ParseResult parsePbt(string input) {
             assert(0, "Expected 'scope', 'permission', 'control', 'project', 'attestation', 'rites', 'eval', 'models', 'sentry', 'org', 'person', 'laye', or 'include'");
         }
     }
+    for (; stamped < result.ritualCount; stamped++) {
+        result.rituals[stamped].pbt = pbt;
+        result.rituals[stamped].pbtRepo = pbtRepo;
+        result.rituals[stamped].pbtVersion = pbtVersion;
+        result.rituals[stamped].pbtText = pbtText;
+    }
     return result;
 }
 
 private:
+
+// 「[Opus 5.6] Entries of <version> <length>, a line break, the text and a line break.」
+string textOf(string pbts, string wanted) {
+    size_t at;
+    while (at < pbts.length) {
+        auto id = pbts[at .. at + 40];
+        at += 41;
+        size_t n;
+        for (; pbts[at] != '\n'; at++) n = n * 10 + (pbts[at] - '0');
+        at++;
+        if (id == wanted) return pbts[at .. at + n];
+        at += n + 1;
+    }
+    return "";
+}
 
 import lexer : skipWS, skipLine, expect, colon, splitMode, readWord, readName, readValue, parseInt;
 import pbt.read : isNameStart;
@@ -2072,6 +2146,8 @@ ParsedRitual parseRitual(ref string input, ref size_t pos, string name, string p
                 if (refName == "system") r.system = val;
                 else if (refName == "tree") r.tree = val;
                 else if (refName == "regoto") r.regoto = val;
+                else if (refName == "effort") r.effort = val;
+                else if (refName == "perpetual") r.perpetual = val;
                 else r.badKey = refName;
                 continue;
             }

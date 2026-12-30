@@ -146,6 +146,15 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
     // it is shared, and the whole payload below is still `input`.
     auto toolOutput = extractToolOutput(input);
 
+    {
+        import asked : anyKept, answeredInTheTerminal, ranAfterAll, saidWhyNotOnThePhone;
+        if (anyKept(sessionId)) {
+            answeredInTheTerminal(input, sessionId);
+            ranAfterAll(input, sessionId);
+            if (toolName == "AskUserQuestion" && saidWhyNotOnThePhone(input, sessionId)) return 0;
+        }
+    }
+
     // 「[Opus 5.5] The PII check doesn't run in the moment, so development stays frictionless.」
     updatedOutput = null;
     updatedSaid = null;
@@ -461,7 +470,12 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
         auto db = openDb();
         auto tDb = usecNow();
 
+        // "i need to be able to say gates off"
+        import gates : gatesOff;
+        immutable lifted = gatesOff(sessionId);
+
         msgScopes: foreach (ref scope_; postToolUseScopes) {
+            if (lifted) break;
             if (!scopeMatches(scope_, cwd)) continue;
             if (!scopeCmdMatches(scope_, command)) continue;
             foreach (ref c; scope_.controls) {
@@ -498,6 +512,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
         {
             import controls : postToolUseDeferredScopes;
             foreach (ref scope_; postToolUseDeferredScopes) {
+                if (lifted) break;
                 if (!scopeMatches(scope_, cwd)) continue;
                 if (!scopeCmdMatches(scope_, command)) continue;
                 foreach (ref c; scope_.controls) {
@@ -556,7 +571,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
                 bool isWrite = modeMatchesToolName('w', toolName);
                 bool isBash = modeMatchesToolName('x', toolName);
 
-                if (isWrite && filePath !is null && filePath.length >= 3
+                if (!lifted && isWrite && filePath !is null && filePath.length >= 3
                     && filePath[filePath.length - 3 .. $] == ".rs")
                 {
                     import db : openDb, sqlite3_close;
