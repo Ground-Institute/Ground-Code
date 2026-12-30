@@ -37,6 +37,11 @@ An item is closed where it is built and stamped where it is left: the funnel reo
 ## 「[Opus 5.5] outbox-claimedEvents」
 「[Opus 5.5] An error is an event and not a log. It is left in the outbox as an event, is not batched with the logs, and goes in an envelope of its own, the Error whole in it.」
 
+## 「[Opus 5.6] hooktiming-rateOf」
+"check if ground sends spans to sentry, and if we do that, if those are usefull, and if we do not, what ones could be usefull to send, and there is a very high likelyhood that the data would not get that muchworse if we sampled like, the industry normally does, you know, for a lot of this kind of data, we dont need to do it so freaking much."
+
+「[Opus 5.6] A hook run is a span with its phases on it. One run in ten goes to sentry, and every run of a second or more. The metrics go for the same runs. Each says its rate, so sentry counts it for the runs it stands for.」
+
 ## hooktiming-sqlite3_open
 One watcher claims; a second finds nothing left to claim. A duration each, and the phases that are not total or exit. A post that did not land hands the rows back; one that did keeps them.
 
