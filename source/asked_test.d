@@ -18,6 +18,20 @@ unittest {
 }
 
 unittest {
+    import libjsonc : parseJson, json_object_put;
+    // 「[Fable 5.2] Compared while laye's words still stand: a copy would need D's runtime, which the hooks' tests do not link everywhere.」
+    static bool notShownIs(const(char)[] said, string want) {
+        auto v = parseJson(said);
+        scope (exit) json_object_put(v);
+        return notShownOnThePhone(v) == want;
+    }
+    assert(notShownIs(`{"state":"waiting","answered":0,"of":1,"shown":"Yes"}`, ""), "on the phone as it should be");
+    assert(notShownIs(`{"state":"waiting","answered":0,"of":1,"shown":"Yes","phone":"Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most"}`,
+        "Cumulus was not started: the phone has 3 Live Activities going, and 3 is the most"));
+    assert(notShownIs(`{"state":"answered","by":"a person","answers":{},"phone":"x"}`, ""), "answered: nothing waits to be shown");
+}
+
+unittest {
     import libjsonc : parseJson, jsonField, json_object_put, json_object_get_string;
     import core.stdc.string : strcmp;
     __gshared Answer o;
@@ -183,4 +197,76 @@ unittest {
     assert(atTheTerminal(`{"pid":4431,"sessionId":"s"}`, "s") == AtTheTerminal.unsaid);
     assert(atTheTerminal(`{"pid":44`, "s") == AtTheTerminal.unsaid, "read as it was being written");
     assert(atTheTerminal(null, "s") == AtTheTerminal.unsaid);
+}
+
+// 「[Fable 5.2] A connector's form, as Claude Code 2.1.358 hands it to an Elicitation hook, and its two」
+// 「[Fable 5.2] Notifications.」
+unittest {
+    import asked : formWords, formAskingOf, formAnswer, notificationType, A_FORM;
+    import libjsonc : parseJson, jsonField, json_object, json_object_put, json_object_array_length, json_object_array_get_idx,
+        json_object_get_string;
+    import core.stdc.string : strcmp;
+    import zbuf : ZBufOf;
+    static const(char)* at(json_object* of, const(char)* name) { return json_object_get_string(jsonField(of, name)); }
+    ZBufOf!2048 words;
+    assert(formWords(`{"hook_event_name":"Elicitation","mcp_server_name":"rigform","message":"Which colour?","mode":"form","requested_schema":{"type":"object"}}`, words));
+    assert(words.slice() == "rigform asks: Which colour?");
+    assert(formWords(`{"mcp_server_name":"rigform"}`, words));
+    assert(words.slice() == "rigform asks a form");
+    assert(!formWords(`{"hook_event_name":"Elicitation"}`, words));
+    assert(!formWords(`not json`, words));
+
+    __gshared Asking asking;
+    assert(formAskingOf("rigform asks: Which \"colour\"?", "Doc", asking));
+    auto p = parseJson(asking.slice());
+    assert(p !is null, "what laye is handed is JSON");
+    scope (exit) json_object_put(p);
+    auto q = json_object_array_get_idx(jsonField(p, "questions"), 0);
+    assert(strcmp(at(q, "question"), `rigform asks: Which "colour"?`) == 0);
+    assert(json_object_array_length(jsonField(q, "options")) == 1, "nothing on the phone answers a form");
+    auto only = json_object_array_get_idx(jsonField(q, "options"), 0);
+    assert(strcmp(at(only, "label"), "dismiss") == 0);
+    assert(strcmp(at(only, "description"), "It is answered at the terminal of Doc.") == 0);
+
+    assert(formAskingOf(null, "Doc", asking), "the Elicitation hook was not heard");
+    auto unnamed = parseJson(asking.slice());
+    scope (exit) json_object_put(unnamed);
+    assert(strcmp(at(json_object_array_get_idx(jsonField(unnamed, "questions"), 0), "question"), A_FORM.ptr) == 0);
+
+    char[64] kept = 0;
+    assert(notificationType(`{"hook_event_name":"Notification","message":"Claude Code needs your input","notification_type":"elicitation_dialog"}`, kept[]) == "elicitation_dialog");
+    assert(notificationType(`{"hook_event_name":"Notification","message":"x"}`, kept[]).length == 0);
+    char[32] how = 0;
+    assert(formAnswer(`{"message":"Elicitation response for server \"rigform\": accept","notification_type":"elicitation_response"}`, how[]) == "accept");
+    assert(formAnswer(`{"message":"Elicitation response for server \"rigform\": decline"}`, how[]) == "decline");
+    assert(formAnswer(`{"message":"something else."}`, how[]).length == 0);
+}
+
+// "the phone did not tell me, the activity is still there."
+// 「[Opus 5.6] The batch Claude Code 2.1.358 handed a hook on 2026-12-30, of one command that ran and one it refused.」
+private enum aBatch = `{"session_id":"s","hook_event_name":"PostToolBatch","tool_calls":[`
+    ~ `{"tool_name":"Bash","tool_input":{"command":"echo one","description":"Print the word one"},"tool_use_id":"toolu_1","tool_response":"one"},`
+    ~ `{"tool_name":"Bash","tool_input":{"command":"echo two","description":"Print the word two"},"tool_use_id":"toolu_2","tool_response":"Permission to use Bash with command echo two has been denied."}]}`;
+
+unittest {
+    import asked : answeredWith;
+    import core.stdc.string : strlen;
+    import libjsonc : parseJson, jsonField, json_object_put, json_object_array_get_idx, json_object_get_string;
+    import zbuf : ZBufOf;
+    auto v = parseJson(aBatch);
+    scope (exit) json_object_put(v);
+    auto call = json_object_array_get_idx(jsonField(v, "tool_calls"), 1);
+    ZBufOf!4096 why;
+    answeredWith(jsonField(call, "tool_response"), why);
+    assert(why.slice() == "Permission to use Bash with command echo two has been denied.", why.slice());
+    auto handed = json_object_get_string(jsonField(call, "tool_input"));
+    assert(askKey("Bash", handed[0 .. strlen(handed)]) == askKey("Bash", `{ "command": "echo two", "description": "Print the word two" }`),
+        "the batch knows the ask PermissionRequest made");
+
+    auto blocks = parseJson(`[{"type":"text","text":"It was"},{"type":"image"},{"type":"text","text":"refused."}]`);
+    scope (exit) json_object_put(blocks);
+    answeredWith(blocks, why);
+    assert(why.slice() == "It was\nrefused.", why.slice());
+    answeredWith(null, why);
+    assert(why.len == 0);
 }

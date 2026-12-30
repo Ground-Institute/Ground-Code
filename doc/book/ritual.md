@@ -41,6 +41,18 @@ wait is spent before the first look, so it is taken after the turn's work has se
 ## proto_ritual-ritualModelsInput
 A ritual sets its own model, nearer than its project or the top level.
 
+## 「[Opus 5.6] proto_ritual-ritualEffortInput」
+「[Opus 5.6] How hard the ritual's agent thinks. A week that asks for less than this still gets it, and a ritual that says nothing leaves it to the model's own setting.」
+
+## 「[Opus 5.6] proto_ritual-perpetualInput」
+「[Opus 5.6] A perpetual ritual picks up the session of its last run. Every other ritual starts each run fresh.」
+
+## 「[Opus 5.6] proto_ritual-badPerpetualInput」
+「[Opus 5.6] Refused rather than read as false: the ritual would start fresh while its pbt seems to say otherwise.」
+
+## 「[Opus 5.6] proto_ritual-badEffortInput」
+「[Opus 5.6] Refused by name: a level claude does not have would only be found out when the agent is started.」
+
 ## proto_ritual-badFieldInput
 A word with a colon that names no field is refused by name, rather than being read as a rites group that does not exist.
 
@@ -169,7 +181,7 @@ long-coin knows three rigs: none, heads, tails. Asked to rig an edge, GitHub ref
 The author foresaw the refusal. Caught, it holds and goes to REST, and what is said about it is the author's sentence, not the exit.
 
 ## 「[Fable 5.2] proto_eval-ritualEvalInput」
-「[Fable 5.2] A quoted value after eval: is a command the rite carries; a bare word names an eval. The walk runs the named one's command. Such a rite opens with its msg, which is the work; held, it says the question and the answer that passes: yes, or no for a rite that passes on 1. A carried eval is briefed with its command, as before.」
+「[Fable 5.2] A quoted value after eval: is a command the rite carries; a bare word names an eval. The walk runs the named one's command. Such a rite opens with its msg, which is the work; held, it says the question and the answer that passes: yes, or no for a rite that passes on 1. 「[Opus 5.6] It also says the check itself, when ground last asked it, and what it answered.」 A carried eval is briefed with its command, as before.」
 
 ## 「[Fable 5.2] proto_eval-absentEvalInput」
 「[Fable 5.2] A rite naming no eval asks nothing anyone wrote, and is refused as a goto into the dark is.」
@@ -332,8 +344,11 @@ A bare dsn: on a ritual is refused. sentry { } is where it goes.
 ## spawn-src
 The ritual says /src/proj; the declared project says where that is.
 
+## 「[Opus 5.6] spawn-effort」
+「[Opus 5.6] The effort goes to claude as its own flag, after the model.」
+
 ## spawn-indexOf
-No effort is named at the start: how hard the model thinks is its own setting, which the usage windows move.
+No effort is named at the start: how hard the model thinks is its own setting, which the usage windows move. 「[Opus 5.6] A ritual that says an effort names it.」
 
 ## spawn-spawnScript
 

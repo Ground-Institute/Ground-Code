@@ -289,6 +289,21 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
     if (eventName is null) return 0;
     outEventName = eventName;
 
+    // 「[Opus 5.6] What the tools answered is kept already, by PostToolUse and from the transcript: a batch says it」
+    // 「[Opus 5.6] all once more. So this one is not attested, and costs a turn no more than a look at a directory.」
+    if (eventName == "PostToolBatch") {
+        import asked : refusedAfterAll;
+        refusedAfterAll(input, sessionId);
+        return 0;
+    }
+
+    {
+        import deathnote : deathNoteFor, readDeathNotes;
+        import sky : pidAlive;
+        deathNoteFor(sessionId, eventName);
+        cast(void) readDeathNotes(&pidAlive);
+    }
+
     // Attest every event — even ones we don't handle yet
     {
         import db : openDb, attestEvent, sqlite3_close, dbUnusable, dbFailureMessage, lockWaitUs;
@@ -404,7 +419,17 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
     // stderr and nothing else. Registered since forever, handled by nobody.
     if (event == HookEvent.Notification) {
         import notification : handleNotification;
-        return handleNotification(input, cwd, sessionId);
+        import asked : waitedOnThePerson;
+        auto noticed = handleNotification(input, cwd, sessionId);
+        if (waitedOnThePerson) outSkipTiming = true;
+        return noticed;
+    }
+
+    // 「[Fable 5.2] A connector's form is about to open: what it asks is kept, and nothing is answered here.」
+    if (event == HookEvent.Elicitation) {
+        import asked : formAsks;
+        formAsks(input, sessionId);
+        return 0;
     }
 
     if (event == HookEvent.PreCompact) {

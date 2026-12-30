@@ -12,7 +12,7 @@ for f in $changed; do
       grep -lE "import ${mod}[ ;:,]" source/*_test.d ;;
     libpbt/pbt/*.d)
       printf '%s\n' source/pbt_test.d source/proto_test.d ;;
-    controls/*.pbt)
+    controls/*.pbt|controls/*.py)
       grep -l "allParsed" source/*_test.d ;;
   esac
 done | sort -u | tr '\n' ' '

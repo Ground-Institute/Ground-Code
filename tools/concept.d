@@ -118,7 +118,7 @@ immutable Owner[] owners = [
     Owner("models",      ["models", "effort", "effort_ladder", "effort_pass", "usagecmd", "subagent"]),
     // What is shipped to sentry and how: the hooks leave it, the watcher posts it.
     Owner("sentry",      ["sentry", "outbox", "fired", "hooktiming", "lifecycle", "minutes", "org", "sky",
-                          "sessionmodel"]),
+                          "sessionmodel", "deathnote"]),
     Owner("eval",        ["proto_eval"]),
     // A test module beside source/ritual/ is that module's, so it is named
     // as the file is named: delivery is ritual/delivery's cases.

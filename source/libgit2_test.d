@@ -270,6 +270,12 @@ unittest {
     assert(names == gitOut(r, "diff --name-only HEAD~1 HEAD").text(), names);
 
     assert(g.subject("HEAD") == gitOut(r, "log -1 --format=%s").text(), g.subject("HEAD"));
+
+    // 「[Opus 5.6] Since two parted is git's own three dots: c4 is main before the merge, side the branch beside it.」
+    auto parted = g.since("HEAD~2", "side", 3, Shown.patch, got[]);
+    assert(parted !is null, g.why());
+    assert(parted == gitOut(r, "diff HEAD~2...side").text(), parted);
+    assert(parted != gitOut(r, "diff HEAD~2 side").text());
 }
 
 // A commit as `git show --unified=0 --format=` prints it: against its parent,

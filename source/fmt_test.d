@@ -141,3 +141,17 @@ eval sealed "git diff --quiet" {
 EOS";
 static assert(formatPbt(evalHead).text() == evalHeadSet);
 static assert(formatPbt(evalHeadSet).text() == evalHeadSet);
+
+// 「[Opus 5.6] An eval whose command is in a file has a head as any block's, and the file is a field in it.」
+enum evalFile = q"EOS
+eval   oneline   { file:   "oneline.py"
+   description: "One line?" }
+EOS";
+enum evalFileSet = q"EOS
+eval oneline {
+  file: "oneline.py"
+  description: "One line?"
+}
+EOS";
+static assert(formatPbt(evalFile).text() == evalFileSet);
+static assert(formatPbt(evalFileSet).text() == evalFileSet);

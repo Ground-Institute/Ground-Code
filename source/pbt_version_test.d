@@ -95,3 +95,79 @@ unittest {
     assert(oneNumber(db, "SELECT count(*) FROM ritual_position r JOIN pbt_text t ON t.version = r.pbt_version "
         ~ "WHERE t.text = 'project { path: \"/alice/pond\" ritual swim { fruit } }\n'\0") == 2);
 }
+
+// 「[Opus 5.6] The Python is in a file of its own, so the pbt's version no longer says which Python it was.」
+private enum PY = "print(1)\n";
+private enum withPython = parsePbt(
+    "eval ripe `python3 ...` {\n#py " ~ FIRST ~ " alice/tools ripe.py\n description: \"Ripe?\" }\n"
+    ~ "eval picked `true` { description: \"Picked?\" }\n"
+    ~ "eval sold `python3 ...` {\n#py 3333333333333333333333333333333333333333 - sold.py\n description: \"Sold?\" }\n"
+    ~ "rites fruit { APPLE { eval: ripe } PEAR { eval: picked } PLUM { eval: ripe } }\n"
+    ~ "rites market { STALL { eval: sold } }\n"
+    ~ "#pbt " ~ SECOND ~ " alice/pond pond.pbt\n"
+    ~ "project { path: \"/alice/pond\" ritual swim { fruit } ritual dive { fruit market } }\n",
+    FIRST ~ " 9\n" ~ PY ~ "\n");
+static assert(withPython.evals[0].fileText == PY && withPython.evals[1].fileText == "");
+
+import ritual : evalFiles, saidFiles;
+// 「[Opus 5.6] Each file its evals run, once, and whose it is: an eval can come from another repository than the ritual.」
+static assert(saidFiles(evalFiles(withPython, 0)).text()
+    == `[{"eval":"ripe","file":"ripe.py","repo":"alice/tools","version":"1111111111111111111111111111111111111111"}]`);
+static assert(saidFiles(evalFiles(withPython, 1)).text()
+    == `[{"eval":"ripe","file":"ripe.py","repo":"alice/tools","version":"1111111111111111111111111111111111111111"},`
+    ~ `{"eval":"sold","file":"sold.py","repo":"","version":"3333333333333333333333333333333333333333"}]`);
+// 「[Opus 5.6] A ritual whose evals name no file says nothing of one.」
+static assert(saidFiles(evalFiles(sand, 0)).text() == "");
+
+// 「[Opus 5.6] A list too long to be recorded whole, and a name JSON does not take as it is, are said by the」
+// 「[Opus 5.6] ritual that has them: no sand is built with either (sand/builtin.d).」
+import ritual : unsaidFiles;
+static assert(unsaidFiles(withPython) == "");
+private template times(string s, int n) {
+    static if (n <= 0) enum times = "";
+    else enum times = s ~ times!(s, n - 1);
+}
+private auto withName(P)(P p, string name) { p.evals[2].file = name; return p; }
+static assert(unsaidFiles(withName(withPython, times!(times!("sold", 50), 50) ~ ".py")) == "dive");
+static assert(unsaidFiles(withName(withPython, "so\"ld.py")) == "dive");
+
+unittest {
+    import ritual : riteRecord;
+    import rite : Verdict;
+    static immutable parsed = withPython;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    scope (exit) sqlite3_close(db);
+    assert(applySchema(db));
+    Staged st;
+    auto p = preparePerformance(parsed, 0, "/alice/pond", 1_798_000_000, st);
+    assert(writePosition(db, p));
+
+    // 「[Opus 5.6] On the row, and still there when the row is read back by whoever walks the next rite.」
+    auto got = byPerformanceId(db, p.id);
+    assert(got.valid && got.p.evalFiles == saidFiles(evalFiles(parsed, 0)).text());
+    assert(oneNumber(db, "SELECT count(*) FROM ritual_position WHERE json_extract(eval_files, '$[0].version') = '" ~ FIRST ~ "'\0") == 1);
+
+    // 「[Opus 5.6] In the record of every rite, as the list it is and no text in quotes.」
+    auto rec = riteRecord(got.p, "APPLE", Verdict.Advance, 0, "", -1).text();
+    enum want = `,"eval_files":[{"eval":"ripe","file":"ripe.py",`;
+    bool found;
+    foreach (i; 0 .. rec.length - want.length) if (rec[i .. i + want.length] == want) found = true;
+    assert(found);
+
+    // 「[Opus 5.6] A later write does not change what the performance was given.」
+    auto later = got.p;
+    later.evalFiles = "[]";
+    assert(writePosition(db, later));
+    assert(oneNumber(db, "SELECT count(*) FROM ritual_position WHERE json_extract(eval_files, '$[0].version') = '" ~ FIRST ~ "'\0") == 1);
+
+    // 「[Opus 5.6] The text of each version is kept the first time it is performed, and told to the node, as a pbt's is.」
+    Staged again;
+    assert(writePosition(db, preparePerformance(parsed, 0, "/alice/pond", 1_798_000_060, again)));
+    assert(oneNumber(db, "SELECT count(*) FROM eval_text\0") == 1);
+    assert(oneNumber(db, "SELECT count(*) FROM eval_text WHERE version = '" ~ FIRST ~ "' AND text = 'print(1)\n'\0") == 1);
+    assert(oneNumber(db, "SELECT count(*) FROM attestations WHERE json_extract(predicates, '$[0]') = 'eval:text' "
+        ~ "AND json_extract(subjects, '$[0]') = 'eval:" ~ FIRST ~ "' "
+        ~ "AND json_extract(attributes, '$.repo') = 'alice/tools' AND json_extract(attributes, '$.file') = 'ripe.py' "
+        ~ "AND json_extract(attributes, '$.text') = 'print(1)\n' AND qntx_at = 0\0") == 1);
+}

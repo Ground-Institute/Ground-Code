@@ -78,7 +78,6 @@ struct ParsedControl {
     int deferSec;
     int interval;
     int commentRun;
-    bool timing;
     string[8] paramKeys;
     string[8] paramValues;
     ubyte paramCount;
@@ -201,6 +200,13 @@ struct ParsedEval {
     // "why isnt it just"
     // ""description""
     string description;
+    // "i would want to see that next to the file"
+    // 「[Opus 5.6] The .py its command was put in from, whose it is, its version and what that says. None of」
+    // 「[Opus 5.6] these for a command written in the pbt.」
+    string file;
+    string fileRepo;
+    string fileVersion;
+    string fileText;
     // 「[Fable 5.2] A field this eval named that no eval has, carried as a rite's is.」
     string badKey;
 }
@@ -318,6 +324,14 @@ struct ParsedSentry {
 // 「[Opus 5.5] The qntx { } block and its reader, in a module of their own for ground code.」
 public import qntxblock : ParsedQntx, parseQntxBlock;
 
+// 「[Opus 5.6] The levels `claude --effort` takes, lowest first.」
+immutable string[5] EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+bool isEffort(const(char)[] word) {
+    foreach (e; EFFORTS) if (e == word) return true;
+    return false;
+}
+
 // A ritual is the only thing that can be invoked, and it lives inside the
 // project whose env its rites read.
 struct ParsedRitual {
@@ -338,6 +352,11 @@ struct ParsedRitual {
     // "the parameter is the rite" — where a live performance goes when the
     // ritual fires again. Empty is every fire a performance of its own.
     string regoto;
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    string effort;
+    // "lets chamnge the default to fresh"
+    // "and name the opt in perpetual"
+    string perpetual;
     string badKey;
     // "i need to be able to tell what version a ritual was given ritual performances"
     // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
@@ -545,6 +564,10 @@ Wrong validateRituals(PR)(const PR r) {
                          "` is a rite's word. The rite that asks says what the answer does");
         if (e.badKey.length > 0)
             return wrong("eval ", e.name, ": unknown field `", e.badKey, "`");
+        if (e.file.length > 0 && e.fileVersion.length == 0)
+            return wrong("eval ", e.name, ": ", e.file, " is not in the sand. wind puts it there");
+        if (e.eval.length == 0)
+            return wrong("eval ", e.name, ": runs nothing. An eval has a command, or the file that holds it");
         if (e.description.length == 0)
             return wrong("eval ", e.name, ": describes nothing. A named eval carries its `description`");
         if (launders(e.eval))
@@ -581,6 +604,13 @@ Wrong validateRituals(PR)(const PR r) {
         if (r.rituals[i].badKey.length > 0)
             return wrong("ritual ", r.rituals[i].name, ": unknown field `",
                          r.rituals[i].badKey, "`");
+        auto e = r.rituals[i].effort;
+        if (e.length > 0 && !isEffort(e))
+            return wrong("ritual ", r.rituals[i].name, ": effort is low, medium, high, xhigh or max, and `",
+                         e, "` is none of them");
+        auto on = r.rituals[i].perpetual;
+        if (on.length > 0 && on != "true" && on != "false")
+            return wrong("ritual ", r.rituals[i].name, ": perpetual is true or false, and `", on, "` is neither");
     }
 
     // A field no rite has. `cmd` gets its own line because it is a real word
@@ -909,7 +939,6 @@ ScopeSet buildScopes(alias holds = holdsNone)(const ParseResult parsed, string e
 
             c.interval = pc.interval;
             c.commentRun = pc.commentRun;
-            c.timing = pc.timing;
             c.stropIdx = pc.stropIdx;
 
             if (pc.delayHandler.length > 0 || pc.deliverHandler.length > 0) {
@@ -1006,17 +1035,7 @@ ParseResult parsePbt(string input, string pbts = "") {
         // 「[Opus 5.6] wind's line above each file: #pbt <version> <owner/repo, or -> <name> (tools/stamp.d).」
         if (input.length - pos > 5 && input[pos .. pos + 5] == "#pbt ") {
             pos += 5;
-            auto from = pos;
-            skipLine(input, pos);
-            auto line = input[from .. pos];
-            while (line.length > 0 && line[$ - 1] == '\n') line = line[0 .. $ - 1];
-            assert(line.length > 41 && line[40] == ' ', "#pbt names a version, a repository and a file");
-            pbtVersion = line[0 .. 40];
-            size_t cut = 41;
-            while (cut < line.length && line[cut] != ' ') cut++;
-            assert(cut + 1 < line.length, "#pbt names a version, a repository and a file");
-            pbtRepo = line[41 .. cut] == "-" ? "" : line[41 .. cut];
-            pbt = line[cut + 1 .. $];
+            readStamp(input, pos, pbtVersion, pbtRepo, pbt);
             pbtText = textOf(pbts, pbtVersion);
             continue;
         }
@@ -1087,13 +1106,18 @@ ParseResult parsePbt(string input, string pbts = "") {
             assert(isNameStart(input, pos), "an eval is named: eval <name> \"<command>\" { }");
             auto evalName = readWord(input, pos);
             skipWS(input, pos);
-            assert(pos < input.length && (input[pos] == '"' || input[pos] == '`'),
-                   "an eval's command follows its name, quoted: eval <name> \"<command>\" { }");
-            auto command = readValue(input, pos);
-            skipWS(input, pos);
+            // 「[Opus 5.6] eval <name> { file: "<name>.py" ... } is what is written where the command is in a」
+            // 「[Opus 5.6] file, and by the time ground parses sand wind has put it here, quoted as any other.」
+            string command;
+            if (pos < input.length && input[pos] != '{') {
+                assert(input[pos] == '"' || input[pos] == '`',
+                       "an eval's command follows its name, quoted: eval <name> \"<command>\" { }");
+                command = readValue(input, pos);
+                skipWS(input, pos);
+            }
             expect(input, pos, '{');
             assert(result.evalCount < result.evals.length, "Eval overflow");
-            result.evals[result.evalCount] = parseEval(input, pos, evalName, command);
+            result.evals[result.evalCount] = parseEval(input, pos, evalName, command, pbts);
             result.evalCount++;
         } else if (wm.base == "models") {
             skipWS(input, pos);
@@ -1158,6 +1182,22 @@ ParseResult parsePbt(string input, string pbts = "") {
 }
 
 private:
+
+// 「[Opus 5.6] The rest of a line wind stamps a file with: <version> <owner/repo, or -> <name> (tools/stamp.d).」
+void readStamp(string input, ref size_t pos, ref string version_, ref string repo, ref string name) {
+    enum says = "a stamp names a version, a repository and a file";
+    auto from = pos;
+    skipLine(input, pos);
+    auto line = input[from .. pos];
+    while (line.length > 0 && line[$ - 1] == '\n') line = line[0 .. $ - 1];
+    assert(line.length > 41 && line[40] == ' ', says);
+    version_ = line[0 .. 40];
+    size_t cut = 41;
+    while (cut < line.length && line[cut] != ' ') cut++;
+    assert(cut + 1 < line.length, says);
+    repo = line[41 .. cut] == "-" ? "" : line[41 .. cut];
+    name = line[cut + 1 .. $];
+}
 
 // 「[Opus 5.6] Entries of <version> <length>, a line break, the text and a line break.」
 string textOf(string pbts, string wanted) {
@@ -1973,7 +2013,6 @@ public ParsedControl parseControl(ref string input, ref size_t pos, ref ParseRes
             case "defer_sec":       c.deferSec = parseInt(val); break;
             case "interval":        c.interval = parseInt(val); break;
             case "comment_run":     c.commentRun = parseInt(val); break;
-            case "timing":          c.timing = (val == "true"); break;
             case "stop":
             case "posttool":
                 if (val is null) {
@@ -2126,6 +2165,8 @@ ParsedRitual parseRitual(ref string input, ref size_t pos, string name, string p
                 if (refName == "system") r.system = val;
                 else if (refName == "tree") r.tree = val;
                 else if (refName == "regoto") r.regoto = val;
+                else if (refName == "effort") r.effort = val;
+                else if (refName == "perpetual") r.perpetual = val;
                 else r.badKey = refName;
                 continue;
             }
@@ -2274,13 +2315,20 @@ ParsedRites parseRites(ref string input, ref size_t pos, string groupName) {
 
 // 「[Fable 5.2] The block holds what is said about the eval. A field it does not have is recorded」
 // 「[Fable 5.2] and refused in validateRituals, by name, as a rite's is.」
-ParsedEval parseEval(ref string input, ref size_t pos, string name, string command) {
+ParsedEval parseEval(ref string input, ref size_t pos, string name, string command, string pbts) {
     ParsedEval e;
     e.name = name;
     e.eval = command;
     while (pos < input.length) {
         skipWS(input, pos);
         if (pos >= input.length) break;
+        // 「[Opus 5.6] wind's line where the file field stood.」
+        if (input.length - pos > 4 && input[pos .. pos + 4] == "#py ") {
+            pos += 4;
+            readStamp(input, pos, e.fileVersion, e.fileRepo, e.file);
+            e.fileText = textOf(pbts, e.fileVersion);
+            continue;
+        }
         if (input[pos] == '#') { skipLine(input, pos); continue; }
         if (input[pos] == '}') { pos++; return e; }
 
@@ -2294,6 +2342,7 @@ ParsedEval parseEval(ref string input, ref size_t pos, string name, string comma
             if (pos < input.length) pos++;
         }
         if (key == "description") e.description = val;
+        else if (key == "file") e.file = val;
         else if (e.badKey.length == 0) e.badKey = key;
     }
     assert(0, "Unterminated eval block");

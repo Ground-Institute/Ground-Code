@@ -14,9 +14,9 @@ import rite : Verdict;
 
 import sacred_report : Dsn, readDsn;
 
-// Sized for one log and the widest set of attributes ground sends, a budget
-// notice with every phase. A name long enough to overrun it is cut, and `over`
-// says so, so a cut envelope is never posted as whole.
+// 「[Fable 5.2] Sized for one log and the widest set of attributes ground sends. A name long」
+// 「[Fable 5.2] enough to overrun it is cut, and `over` says so, so a cut envelope is never」
+// 「[Fable 5.2] posted as whole.」
 struct Envelope {
     char[4096] buf = 0;
     size_t len;
@@ -87,54 +87,9 @@ TraceId traceId(const(char)[] performanceId) {
     return t;
 }
 
-// A hook over its budget, as the session is told it once per window. The
-// session id threads a session's notices, since no performance is involved.
-Item budgetItem(PM)(long unixSeconds, const(char)[] sessionId, const(char)[] event,
-                    long avgMs, long budgetMs, const(char)[] version_,
-                    const(char)[] project, ref PM means) {
-    // The version file ends in a newline, and that is not part of the version.
-    auto ver = version_;
-    while (ver.length > 0 && (ver[$ - 1] == '\n' || ver[$ - 1] == '\r')) ver = ver[0 .. $ - 1];
-
-    char[128] body_ = 0;
-    size_t n;
-    void say(const(char)[] s) { foreach (c; s) if (n < body_.length) body_[n++] = c; }
-    void num(long v) {
-        char[20] d = 0;
-        size_t k;
-        if (v <= 0) d[k++] = '0';
-        while (v > 0 && k < d.length) { d[k++] = cast(char)('0' + v % 10); v /= 10; }
-        foreach_reverse (i; 0 .. k) if (n < body_.length) body_[n++] = d[i];
-    }
-    say(event);
-    say(" averages ");
-    num(avgMs);
-    say("ms against a budget of ");
-    num(budgetMs);
-    say("ms");
-
-    auto it = openItem(unixSeconds, sessionId, "warn", body_[0 .. n]);
-    it.str("event", event);
-    it.str("project", project);
-    it.str("version", ver);
-    it.num("avg_ms", avgMs);
-    it.num("budget_ms", budgetMs);
-    foreach (i; 0 .. means.n) {
-        char[64] key = 0;
-        size_t kl;
-        foreach (c; "phase_us.") key[kl++] = c;
-        foreach (c; means.keys[i][0 .. means.keyLen[i]]) if (kl < key.length) key[kl++] = c;
-        it.num(key[0 .. kl], means.counts[i] > 0 ? means.sums[i] / means.counts[i] : 0);
-    }
-    it.num("runs", cast(long) means.rows);
-    it.close();
-    return it;
-}
-
 // "errors should go to sentry as errors"
 // One item as an envelope of its own, for a process that cannot leave it in
-// the store for the sky: a store that would not open is the case, and the
-// budget notice travels the same way.
+// 「[Fable 5.2] the store for the sky: a store that would not open is the case.」
 Envelope logEnvelope(const(char)[] dsn, const Item it) {
     Envelope e;
     if (it.text().length == 0) return e;
@@ -274,14 +229,6 @@ EventEnvelope eventEnvelope(const(char)[] dsn, const(char)[] event) {
     EventEnvelope e;
     e.len = eventInto(dsn, event, e.buf[]);
     return e;
-}
-
-// The same notice as one envelope of its own, for a caller that posts it.
-Envelope budgetEnvelope(PM)(const(char)[] dsn, long unixSeconds, const(char)[] sessionId,
-                            const(char)[] event, long avgMs, long budgetMs,
-                            const(char)[] version_, const(char)[] project,
-                            ref PM means) {
-    return logEnvelope(dsn, budgetItem(unixSeconds, sessionId, event, avgMs, budgetMs, version_, project, means));
 }
 
 extern (C) {

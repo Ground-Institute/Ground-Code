@@ -488,36 +488,6 @@ static assert(contains(treeGone.text(), `"level":"error"`));
 static assert(contains(treeGone.text(), `"why":{"value":"the tree is gone","type":"string"}`));
 static assert(!contains(began.text(), `"why":`));
 
-// "You know how something a msg appears about ground performance hook budgets?"
-// "it should send to sentry"
-// The notice a session reads once per window, kept where it can be counted:
-// which event, against which budget, over how many runs, on which build, and
-// where the time went. A session id threads a session's notices together.
-import sentry : budgetEnvelope;
-import phases : PhaseMeans;
-
-enum overBudget = () {
-    PhaseMeans means;
-    means.add("stdin=100us attest=44400us handler=6200us total=50700us exit=none");
-    means.add("stdin=100us attest=44400us handler=6200us total=50700us exit=none");
-    return budgetEnvelope(sendDsn, 1000, "sess-1", "UserPromptSubmit", 50, 50,
-                          "v0.19.1-309-gb39da59\n", "teranos/ground", means);
-}();
-static assert(contains(overBudget.text(), `"level":"warn"`));
-static assert(contains(overBudget.text(),
-    `"body":"UserPromptSubmit averages 50ms against a budget of 50ms"`));
-static assert(contains(overBudget.text(), `"trace_id":"` ~ traceId("sess-1").text() ~ `"`));
-static assert(contains(overBudget.text(), `"event":{"value":"UserPromptSubmit","type":"string"}`));
-static assert(contains(overBudget.text(), `"project":{"value":"teranos/ground","type":"string"}`));
-static assert(contains(overBudget.text(), `"version":{"value":"v0.19.1-309-gb39da59","type":"string"}`),
-              "the newline the version file ends with is not part of the version");
-static assert(contains(overBudget.text(), `"avg_ms":{"value":50,"type":"integer"}`));
-static assert(contains(overBudget.text(), `"budget_ms":{"value":50,"type":"integer"}`));
-static assert(contains(overBudget.text(), `"runs":{"value":2,"type":"integer"}`));
-static assert(contains(overBudget.text(), `"phase_us.attest":{"value":44400,"type":"integer"}`));
-static assert(contains(overBudget.text(), `"phase_us.handler":{"value":6200,"type":"integer"}`));
-static assert(contains(overBudget.text(), `"phase_us.stdin":{"value":100,"type":"integer"}`));
-
 // A notice is not a ritual's, so no ritual says where it goes. The project the
 // session stands in does, and the top level answers where no project does.
 import ritual : dsnAt;

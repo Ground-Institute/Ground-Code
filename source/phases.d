@@ -20,16 +20,6 @@ void putUs(S)(ref S sink, long v) {
     sink.put("us");
 }
 
-// Milliseconds to one decimal, since a mean of a phase is read against a
-// budget written in milliseconds.
-void putMs(S)(ref S sink, long us) {
-    auto tenths = (us < 0 ? 0 : us) / 100;
-    putNum(sink, tenths / 10);
-    sink.put(".");
-    putNum(sink, tenths % 10);
-    sink.put("ms");
-}
-
 // Where the event row's write to ground.db went, step by step. lock is the
 // time the busy handler slept for another writer, and lies inside write.
 struct Store {
@@ -165,67 +155,4 @@ int parsePhases(const(char)[] phases, ref PhaseEntry[32] entries) {
         if (i < phases.length && phases[i] == ' ') i++;
     }
     return count;
-}
-
-// The mean of each phase over the rows added, key by key, in the order the
-// keys were first met. A key a row does not carry is not a zero in that row.
-struct PhaseMeans {
-    enum MAX = 24;
-    enum KEY = 16;
-    char[KEY][MAX] keys;
-    size_t[MAX] keyLen;
-    long[MAX] sums;
-    long[MAX] counts;
-    size_t n;
-    size_t rows;
-
-    void add(const(char)[] phases) {
-        rows++;
-        PhaseEntry[32] e;
-        auto c = parsePhases(phases, e);
-        foreach (i; 0 .. c) {
-            if (e[i].isSub) continue;
-            auto slot = slotOf(e[i].key);
-            if (slot == MAX) continue;
-            sums[slot] += e[i].val;
-            counts[slot]++;
-        }
-    }
-
-    private size_t slotOf(const(char)[] key) {
-        if (key.length == 0 || key.length > KEY) return MAX;
-        foreach (i; 0 .. n)
-            if (keys[i][0 .. keyLen[i]] == key) return i;
-        if (n == MAX) return MAX;
-        foreach (j, ch; key) keys[n][j] = ch;
-        keyLen[n] = key.length;
-        return n++;
-    }
-
-    void render(S)(ref S sink) {
-        foreach (i; 0 .. n) {
-            if (i > 0) sink.put(" ");
-            sink.put(keys[i][0 .. keyLen[i]]);
-            sink.put("=");
-            putMs(sink, counts[i] > 0 ? sums[i] / counts[i] : 0);
-        }
-    }
-}
-
-// The regression notice, with the breakdown of the rows the average came from.
-void regressionLine(S)(ref S sink, const(char)[] event, long avgMs, long budgetMs,
-                       const(char)[] version_, ref PhaseMeans means) {
-    sink.put("fyi: ground timing regression: ");
-    sink.put(event);
-    sink.put(" averages ");
-    putNum(sink, avgMs);
-    sink.put("ms (budget ");
-    putNum(sink, budgetMs);
-    sink.put("ms, ground ");
-    foreach (i; 0 .. version_.length)
-        if (version_[i] != '\n' && version_[i] != '\r') sink.put(version_[i .. i + 1]);
-    sink.put(") over ");
-    putNum(sink, means.rows);
-    sink.put(" runs: ");
-    means.render(sink);
 }
