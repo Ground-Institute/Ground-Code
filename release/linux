@@ -109,8 +109,8 @@ for b in ground_hook ground_sky ground_drive; do
 done
 ldc2 --lowmem -release -frame-pointer=all -d-version=Floor -d-version=StaticEngine -J=. -I=source -I=libpbt -i -static $obj -of="$out/ground_code" bin/ground_code.d $links
 # 「[Opus 5.6] The rows a person sees, as the Makefile builds them. Two mains, so each has its own objects.」
-ldc2 -betterC -I=ug -I=source -i -static "-od=$work/ug" -of="$out/ug" ug/main.d $links
-ldc2 -betterC -I=ug -I=source -i -static "-od=$work/ground_tmux" -of="$out/ground_tmux" ug/bin/ground_tmux.d $links
+ldc2 -betterC -d-version=StaticEngine -I=ug -I=source -I=libpbt -i -static "-od=$work/ug" -of="$out/ug" ug/main.d $links
+ldc2 -betterC -d-version=StaticEngine -I=ug -I=source -I=libpbt -i -static "-od=$work/ground_tmux" -of="$out/ground_tmux" ug/bin/ground_tmux.d $links
 
 # 「[Opus 5.5] A file in a release is not a release: one that asks a loader, or names the store, fails here.」
 for b in ground ground_hook ground_sky ground_drive ground_code ug ground_tmux; do

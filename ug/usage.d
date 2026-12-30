@@ -368,6 +368,17 @@ private void attestDetached(const(char)[] home, Windows ws, long[3] claimed,
     import fable : askFable;
     import sql;
 
+    // 「[Opus 5.6] The child's stderr goes nowhere, so a node that is refused is said before it.」
+    {
+        import probe : host, noHost;
+        import core.stdc.stdio : fprintf;
+        if (host().length == 0) {
+            auto why = noHost();
+            if (why.length == 0) why = "no sand and no nodes.pbt names one";
+            fprintf(stderr, "ug: usage: no node to attest to: %.*s\n", cast(int) why.length, why.ptr);
+        }
+    }
+
     auto pid = fork();
     if (pid < 0) {
         fputs("ug: usage: could not start the attempt; the rows stay pending\n", stderr);

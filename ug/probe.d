@@ -5,17 +5,39 @@ module probe;
 
 import qntx : State, classify, indexOf;
 
-enum HOST = "https://api.q.sbvh.nl";
-
-// QNTX_HOST replaces HOST for one process. The live test points it at an
+// "so give it a config per ground per node"
+// 「[Opus 5.6] The node asked is the one this machine's ground names and signs in at (code/node.d): its sand's, else」
+// 「[Opus 5.6] nodes.pbt's. Empty is no node, and then nothing is asked.」
+// QNTX_HOST replaces it for one process. The live test points it at an
 // address that never answers, so no test request reaches the real node.
 const(char)[] host() {
     import core.stdc.stdlib : getenv;
     auto e = getenv("QNTX_HOST\0".ptr);
-    if (e is null) return HOST;
     size_t n = 0;
-    while (e[n] != 0) n++;
-    return n > 0 ? e[0 .. n] : HOST;
+    if (e !is null) while (e[n] != 0) n++;
+    if (n > 0) return e[0 .. n];
+    auto at = nodeNamed();
+    return at.node.gateway.length > 0 ? at.node.gateway : at.node.url;
+}
+
+import code.node : CodeNode;
+
+// 「[Opus 5.6] Why no node is named, where something is there and was refused.」
+const(char)[] noHost() { return nodeNamed().why(); }
+
+private CodeNode* nodeNamed() {
+    import core.stdc.stdlib : getenv;
+    import code.node : nodeAt;
+    import sandpath : localSandPathInto, namedSand;
+    __gshared char[1024] buf = 0;
+    __gshared CodeNode at;
+    auto h = getenv("HOME\0".ptr);
+    size_t n = 0;
+    if (h !is null) while (h[n] != 0) n++;
+    auto local = namedSand();
+    if (local.length == 0) local = localSandPathInto(h[0 .. n], buf[]);
+    at = nodeAt(local, null);
+    return &at;
 }
 
 // The request is made through libcurl in this process, the way ground makes
@@ -72,7 +94,9 @@ Answer fetch(const(char)[] home, const(char)[] path) {
     if (!keyKept(home)) return Answer(State.noKey, 0, "");
 
     __gshared char[400] url = void;
-    auto u = urlInto(host(), path, url[]);
+    auto node = host();
+    if (node.length == 0) return Answer(State.probeError, 0, "");
+    auto u = urlInto(node, path, url[]);
     if (u == 0) return Answer(State.probeError, 0, "");
 
     __gshared char[BODY_BYTES] out_ = void;
@@ -88,7 +112,7 @@ Answer fetch(const(char)[] home, const(char)[] path) {
 }
 
 // What a POST came back with. curlExit is -1 when no key was there to sign
-// with, which is a request never made rather than one that failed.
+// with or no node to ask, which is a request never made rather than one that failed.
 struct Posted {
     int status;
     int curlExit;
@@ -102,7 +126,9 @@ Posted post(const(char)[] home, const(char)[] path, const(char)[] body_) {
     if (!keyKept(home)) return Posted(0, -1);
 
     __gshared char[400] url = void;
-    auto u = urlInto(host(), path, url[]);
+    auto node = host();
+    if (node.length == 0) return Posted(0, -1);
+    auto u = urlInto(node, path, url[]);
     if (u == 0) return Posted(0, 0);
 
     auto r = httpPost(url[0 .. u], body_, ToNode(), MAX_TIME);
