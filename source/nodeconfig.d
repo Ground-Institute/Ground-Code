@@ -29,7 +29,7 @@ struct NodeConfig {
 
 // ~/.local/share/ground/nodes.pbt: what the ground installed here keeps, beside its store (db.d).
 const(char)[] nodesPath() {
-    import db : storeDir;
+    import storedir : storeDir;
     __gshared ZBuf p;
     p.reset();
     p.put(storeDir());

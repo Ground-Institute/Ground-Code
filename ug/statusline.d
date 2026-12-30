@@ -67,7 +67,7 @@ Seen lastAnswer(const(char)[] home) {
 
 void keepAnswer(const(char)[] home, long now, const(char)[] body_) {
     import core.stdc.stdio : fopen, fwrite, fclose;
-    import core.sys.posix.sys.stat : mkdir;
+    import storedir : mkdir;
 
     __gshared char[512] path = void;
     auto n = stampPathInto(home, path[]);

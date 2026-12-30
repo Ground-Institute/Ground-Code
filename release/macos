@@ -1,0 +1,58 @@
+#!/bin/sh
+# "but Mycelia could own this"
+# 「[Opus 5.6] ground's seven binaries for an arm64 Mac, as ground-aarch64-macos: bin/, and in lib/ each library」
+# 「[Opus 5.6] they load that a Mac does not hold itself. Run on a Mac with nix, from the tree:」
+# 「[Opus 5.6]   release/macos <version>   writes ground-aarch64-macos/bin and ground-aarch64-macos/lib」
+set -eu
+tag=${1:?release/macos <version>}
+out=$(pwd)/ground-aarch64-macos
+rm -rf "$out" && mkdir -p "$out/bin" "$out/lib"
+
+built=$(nix build -L --no-link --print-out-paths .#ground)
+nix develop .#default --command make ug ug/ground_tmux
+cp "$built"/bin/* ug/ug ug/ground_tmux "$out/bin/"
+chmod u+w "$out"/bin/*
+
+# 「[Opus 5.6] libcurl is the Mac's own: nix's, with all it asks for beside it, aborted on GitHub's Mac (sbvh-nl/ramen」
+# 「[Opus 5.6] release.yml, 2026-12-28).」
+loads() { /usr/bin/otool -L "$1" | tail -n +2 | awk '{print $1}'; }
+for f in "$out"/bin/*; do
+  for l in $(loads "$f"); do
+    case "$l" in
+      /nix/store/*/libcurl.4.dylib) /usr/bin/install_name_tool -change "$l" /usr/lib/libcurl.4.dylib "$f" ;;
+    esac
+  done
+done
+set --
+for f in "$out"/bin/*; do set -- "$@" -x "$f"; done
+nix shell nixpkgs#macdylibbundler --command dylibbundler -of -b -cd "$@" -d "$out/lib" -p @loader_path/../lib/
+/usr/bin/codesign -f -s - "$out"/lib/* "$out"/bin/*
+
+# 「[Opus 5.6] What still loads from nix starts on no other Mac.」
+for f in "$out"/bin/* "$out"/lib/*; do
+  if loads "$f" | grep -F /nix/store; then echo "release/macos: $f still loads from nix" >&2; exit 1; fi
+done
+
+# 「[Opus 5.6] Each starts, from the tree, for a person who has nothing.」
+stranger=$(mktemp -d)
+trap 'rm -rf "$stranger"' EXIT
+cd "$stranger"
+started() {
+  status=0
+  env -i HOME="$stranger" PATH=/usr/bin:/bin /usr/bin/perl -e 'alarm 10; exec @ARGV or exit 127' "$@" > said 2>&1 < in || status=$?
+  echo "== $* (status $status)"; cat said
+  # 「[Opus 5.6] 142 is the alarm's: it ran until it was stopped.」
+  if [ "$status" -ge 125 ] && [ "$status" != 142 ]; then echo "release/macos: $1 did not start" >&2; exit 1; fi
+}
+: > in
+started "$out/bin/ground" version
+started "$out/bin/ground_drive"
+started "$out/bin/ground_code" --what
+started "$out/bin/ground_sky"
+started "$out/bin/ground_tmux" 120
+printf '%s' '{"session_id":"stranger","hook_event_name":"SessionStart","source":"startup","cwd":"/","transcript_path":"/none.jsonl"}' > in
+started "$out/bin/ground_hook"
+printf '%s' '{"session_id":"stranger","cwd":"/","model":{"id":"claude","display_name":"Claude"},"workspace":{"current_dir":"/"}}' > in
+started "$out/bin/ug"
+[ -s said ] || { echo "release/macos: ug drew nothing" >&2; exit 1; }
+echo "release/macos: ground $tag, the seven, in $out"
