@@ -201,9 +201,16 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
     __gshared ZBuf title;
     title.reset();
 
+    // 「[Opus 5.6] A session that goes on is spoken to where the pbt changed since it last heard it (startpbt.d).」
+    import startpbt : startDigest, startSpeaks, keepStart;
+    char[16] digestBuf = 0;
+    auto digest = startDigest(sessionStartScopes, cwd, digestBuf);
     if (isStartup) {
         ctx.put("arch: " ~ ARCH);
         any = true;
+    }
+    if (startSpeaks(source, sessionId, digest)) {
+        keepStart(sessionId, digest);
 
         foreach (ref sc; sessionStartScopes) {
             if (!scopeMatches(sc, cwd))
