@@ -3,6 +3,7 @@ module control_handlers;
 import matcher : contains;
 import hooks : CheckResult, fires, passes, Control;
 import db : sqlite3, ZBuf;
+import provenance : Fence;
 import queued : PROMPTS_OF, SAID_ORDER;
 
 // Verdict for the approval-gated handlers (commit / merge / kill).
@@ -845,10 +846,11 @@ CheckResult quoteChronology(const(char)[] cwd, const(char)[] input) {
     size_t n = 0;
 
     auto src = extractFilePath(input);
+    auto open = fenceAround(input);
 
     size_t from = 0;
     while (n < MAX_SPANS) {
-        auto sp = nextQuotedSpan(written, from);
+        auto sp = nextQuotedSpan(written, from, src, open);
         if (!sp.ok) break;
         from = sp.end + 1;
         if (!onProseLine(written, sp, src)) continue;
@@ -900,11 +902,12 @@ CheckResult quoteStandsAlone(const(char)[] cwd, const(char)[] input) {
     if (written is null) return passes();
 
     auto src = extractFilePath(input);
+    auto open = fenceAround(input);
 
     __gshared ZBuf observed;
     size_t from = 0;
     while (true) {
-        auto sp = nextQuotedSpan(written, from);
+        auto sp = nextQuotedSpan(written, from, src, open);
         if (!sp.ok) break;
         from = sp.end + 1;
         if (!onProseLine(written, sp, src)) continue;
@@ -921,16 +924,13 @@ CheckResult quoteStandsAlone(const(char)[] cwd, const(char)[] input) {
     return passes();
 }
 
-// True when the span already stands quoted in the file being written. Reading
-// the target costs one open of a file the writer is already touching, and it
-// is the only record of a quote that predates every attestation.
-bool spanStandsInFile(const(char)[] input, const(char)[] span) {
+// What the file being written holds now; null when there is none to read.
+private const(char)[] fileAsItStands(const(char)[] input) {
     import parse : extractFilePath;
     import core.stdc.stdio : fopen, fread, fclose;
-    import zbuf : ZBuf;
 
     auto path = extractFilePath(input);
-    if (path is null || path.length == 0 || path.length > 1000) return false;
+    if (path is null || path.length == 0 || path.length > 1000) return null;
 
     // Copied a character at a time. A slice assignment calls into druntime for
     // _d_array_slice_copy, which -betterC does not link.
@@ -939,19 +939,45 @@ bool spanStandsInFile(const(char)[] input, const(char)[] span) {
     pathBuf[path.length] = 0;
 
     auto f = fopen(&pathBuf[0], "rb");
-    if (f is null) return false;
+    if (f is null) return null;
 
     __gshared char[262144] fileBuf = "";
     auto n = fread(&fileBuf[0], 1, fileBuf.length, f);
     fclose(f);
-    if (n == 0) return false;
+    return n == 0 ? null : fileBuf[0 .. n];
+}
+
+// True when the span already stands quoted in the file being written. Reading
+// the target costs one open of a file the writer is already touching, and it
+// is the only record of a quote that predates every attestation.
+bool spanStandsInFile(const(char)[] input, const(char)[] span) {
+    import zbuf : ZBuf;
+
+    auto file = fileAsItStands(input);
+    if (file is null) return false;
 
     __gshared ZBuf needle;
     needle.reset();
     needle.put("\"");
     needle.put(span);
     needle.put("\"");
-    return contains(fileBuf[0 .. n], needle.slice());
+    return contains(file, needle.slice());
+}
+
+// 「[Opus 5.6] The code fence an edit's words stand in. The edit carries only the lines it」
+// 「[Opus 5.6] changes; the fence around them is in the file. A whole file carries its own.」
+private Fence fenceAround(const(char)[] input) {
+    import parse : extractFilePath, extractOldString;
+    import provenance : fenceAt, isDocument;
+    import scan : indexOf;
+
+    if (!isDocument(extractFilePath(input))) return Fence.init;
+    auto old = extractOldString(input);
+    if (old.length == 0) return Fence.init;
+    auto file = fileAsItStands(input);
+    if (file is null) return Fence.init;
+    auto at = indexOf(file, old);
+    return at < 0 ? Fence.init : fenceAt(file, cast(size_t) at);
 }
 
 enum QUOTE_CLAIMS_MAX = 32;
@@ -967,12 +993,12 @@ struct QuoteClaims {
 // more than one word, and not already standing in the file. Whether anybody
 // did is asked on the node.
 QuoteClaims quoteClaims(const(char)[] written, const(char)[] src,
-                        scope bool delegate(const(char)[] span) standsInFile) {
+                        scope bool delegate(const(char)[] span) standsInFile, Fence open = Fence.init) {
     import provenance : nextQuotedSpan, onProseLine, isWord;
     QuoteClaims c;
     size_t from = 0;
     while (c.count < QUOTE_CLAIMS_MAX) {
-        auto sp = nextQuotedSpan(written, from);
+        auto sp = nextQuotedSpan(written, from, src, open);
         if (!sp.ok) break;
         from = sp.end + 1;
         if (sp.end == sp.start) continue;
@@ -1023,7 +1049,7 @@ CheckResult quoteProvenance(const(char)[] cwd, const(char)[] input) {
     if (written is null) return passes();
     auto src = extractFilePath(input);
 
-    auto claims = quoteClaims(written, src, (const(char)[] span) => spanStandsInFile(input, span));
+    auto claims = quoteClaims(written, src, (const(char)[] span) => spanStandsInFile(input, span), fenceAround(input));
     if (claims.count == 0) return passes();
 
     if (g_sessionId.length == 0) {
@@ -1148,7 +1174,7 @@ CheckResult quoteInCapitals(const(char)[] cwd, const(char)[] input) {
     if (written is null) return passes();
     auto path = extractFilePath(src);
 
-    auto claims = quoteClaims(written, path, (const(char)[] span) => spanStandsInFile(src, span));
+    auto claims = quoteClaims(written, path, (const(char)[] span) => spanStandsInFile(src, span), fenceAround(src));
     foreach (i; 0 .. claims.count) {
         auto text = claims.span(written, i);
         if (inCapitals(text)) return refused(text);

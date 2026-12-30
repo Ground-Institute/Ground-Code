@@ -26,6 +26,67 @@ Span nextQuotedSpan(const(char)[] s, size_t from) {
     return Span(true, start, j);
 }
 
+// 「[Opus 5.6] A code fence that stands open: the character it is drawn with, and how many.」
+// 「[Opus 5.6] None is open when run is 0.」
+struct Fence {
+    char mark = 0;
+    size_t run;
+}
+
+// 「[Opus 5.6] The fence as one line leaves it: a line opens one, closes the open one, or」
+// 「[Opus 5.6] neither. Only a run as long as the opening one, with nothing after it, closes it.」
+private Fence afterLine(const(char)[] line, Fence open) {
+    while (line.length > 0 && isWs(line[0])) line = line[1 .. $];
+    while (line.length > 0 && isWs(line[$ - 1])) line = line[0 .. $ - 1];
+    if (line.length < 3 || (line[0] != '`' && line[0] != '~')) return open;
+    size_t run = 0;
+    while (run < line.length && line[run] == line[0]) run++;
+    if (run < 3) return open;
+    if (open.run > 0)
+        return line[0] == open.mark && run >= open.run && run == line.length ? Fence.init : open;
+    if (line[0] == '`') foreach (c; line[run .. $]) if (c == '`') return open;
+    return Fence(line[0], run);
+}
+
+// 「[Opus 5.6] The fence that stands open where the line holding `at` begins.」
+Fence fenceAt(const(char)[] s, size_t at) {
+    Fence open;
+    size_t line = 0;
+    while (line < s.length) {
+        size_t end = line;
+        while (end < s.length && s[end] != '\n') end++;
+        if (end >= at) break;
+        open = afterLine(s[line .. end], open);
+        line = end + 1;
+    }
+    return open;
+}
+
+// 「[Opus 5.6] The next span outside a document's code. Code in a document is code, so its」
+// 「[Opus 5.6] marks open nothing and close nothing, and no span runs across it. `open` is」
+// 「[Opus 5.6] the fence that stands open before `s` begins, for a part of a document.」
+Span nextQuotedSpan(const(char)[] s, size_t from, const(char)[] path, Fence open = Fence.init) {
+    if (!isDocument(path)) return nextQuotedSpan(s, from);
+    bool began = false;
+    size_t start = 0;
+    size_t line = 0;
+    while (line < s.length) {
+        size_t end = line;
+        while (end < s.length && s[end] != '\n') end++;
+        auto next = afterLine(s[line .. end], open);
+        if (open.run > 0 || next.run > 0) began = false;
+        else foreach (i; (line > from ? line : from) .. end) {
+            if (s[i] != '"') continue;
+            if (began) return Span(true, start, i);
+            began = true;
+            start = i + 1;
+        }
+        open = next;
+        line = end + 1;
+    }
+    return Span(false, 0, 0);
+}
+
 // Index of the first entry that sits earlier in the record than the one before
 // it, or -1. Equal is not out of order: one prompt can say two things.
 ptrdiff_t firstOutOfOrder(const(long)[] said) {
@@ -210,7 +271,8 @@ private bool listed(const(char)[] ext, const(string)[] set) {
     return false;
 }
 
-// A document carries prose on every line, with no marker in front of it.
+// A document carries prose on every line outside its code fences, with no
+// marker in front of it.
 bool isDocument(const(char)[] path) {
     return listed(extensionOf(path), DOCS);
 }
@@ -396,7 +458,7 @@ unittest {
 
 unittest {
     // A string literal is code, and code is not a claim. The same bytes in a
-    // document are prose, because a document has no code in it.
+    // document are prose, outside its code fences.
     enum code = `enum x = "abc";`;
     assert(!onProseLine(code, nextQuotedSpan(code, 0), "a.d"));
     assert(onProseLine(code, nextQuotedSpan(code, 0), "a.md"));
