@@ -21,6 +21,9 @@ A sand that names no node: the floor's, or a sand built without a qntx block. Th
 
 ## proto-qntxInput
 
+## 「[Opus 5.6] provenance-code-in-a-document」
+「[Opus 5.6] Code between a document's fences is code, so its strings claim nothing. An edit carries only the lines it changes, so whether a fence stands around them is read from the file.」
+
 ## provenance-onProseLine
 A string inside code that was commented out is code's, not a quote.
 
