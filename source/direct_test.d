@@ -347,7 +347,7 @@ unittest {
     import matcher : indexOf;
     import core.stdc.stdio : fopen, fputs, fclose, remove;
     import core.stdc.stdlib : free;
-    import core.sys.posix.sys.stat : mkdir;
+    import db : mkdir;
     import core.sys.posix.unistd : rmdir;
 
     enum dir = "/tmp/ground-direct-away-test\0";
