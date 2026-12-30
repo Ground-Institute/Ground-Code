@@ -269,6 +269,7 @@ static assert(effortOf("max", "claude-fable-5-2", weeks(0, 850)) == "low");
 static assert(effortOf("max", "opus", weeks(0, 990)) == "max");
 
 // "the downgrade should never have happened on a wednesday and especially not 1 hour before reset"
+// 「[Opus 5.6] book: models-lastDay」
 static assert(effortOf("xhigh", "opus", lastDay(weeks(970, 1000))) == "xhigh", "the week resets today: nothing is saved up for");
 static assert(effortOf("xhigh", "claude-fable-5-2", lastDay(weeks(970, 1000))) == "xhigh");
 
