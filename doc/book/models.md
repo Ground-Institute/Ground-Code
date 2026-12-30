@@ -10,6 +10,7 @@ Every ritual runs under this model unless its project or the ritual sets one.
 One models block at each level. Every pbt is folded into one parse, so a second block anywhere would replace the first without a word.
 
 ## effort_ladder-MEDIUM_AT
+「[Opus 5.6] On the day a week resets it lowers nothing, and what it had lowered is put back: what is left is lost at the reset.」
 
 ## effort_pass-decide
 Holding the key, and the key says something ground did not write: a person did, and the pin lets go without touching it — whether the window still asks for something or not.
@@ -28,3 +29,7 @@ A window nothing recorded says so. ug asks for the Fable window and claims the r
 
 ## 「[Opus 5.6] models-effortOf」
 「[Opus 5.6] A flag stands over the model's own setting, and that setting is where the windows write. So the lower of the two is passed: the week can lower a ritual and never raises it.」
+
+## 「[Opus 5.6] models-lastDay」
+「[Opus 5.6] A ritual asks the same week as the settings do: on the day it resets, the ritual starts at the effort it says.」
+

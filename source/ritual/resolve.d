@@ -459,6 +459,9 @@ struct ModelInputs {
     long sevenTenths;
     bool fableKnown;
     long fableTenths;
+    // 「[Opus 5.6] The week resets today, and then it lowers no effort (effort.d resetsToday).」
+    bool sevenResetsToday;
+    bool fableResetsToday;
 }
 
 struct ModelChoice {
@@ -517,8 +520,8 @@ const(char)[] effortOf(const(char)[] said, const(char)[] model, const ModelInput
     import proto : EFFORTS;
     if (said.length == 0) return "";
     auto asked = modelExempt(model, "fable")
-        ? wantedFor(i.fableKnown ? i.fableTenths : -1, FABLE_LOW_AT)
-        : wantedFor(i.sevenKnown ? i.sevenTenths : -1, ACCOUNT_LOW_AT);
+        ? wantedFor(i.fableKnown && !i.fableResetsToday ? i.fableTenths : -1, FABLE_LOW_AT)
+        : wantedFor(i.sevenKnown && !i.sevenResetsToday ? i.sevenTenths : -1, ACCOUNT_LOW_AT);
     if (asked.length == 0) return said;
     foreach (e; EFFORTS) if (e == said || e == asked) return e;
     return said;
