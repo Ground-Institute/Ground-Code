@@ -72,6 +72,8 @@ extern (C) {
     int git_commit_tree(git_tree** tree_out, const(git_commit)* commit);
     uint git_commit_parentcount(const(git_commit)* commit);
     int git_commit_parent(git_commit** out_, const(git_commit)* commit, uint n);
+    int git_merge_base(git_oid* out_, git_repository* repo, const(git_oid)* one, const(git_oid)* two);
+    const(git_oid)* git_commit_id(const(git_commit)* commit);
     long git_commit_time(const(git_commit)* commit);
 
     void git_tree_free(git_tree* tree);
@@ -1297,6 +1299,36 @@ struct Repo {
         if (after is null) return null;
         scope (exit) git_tree_free(after);
         return printed(before, after, context, what, into);
+    }
+
+    // 「[Opus 5.6] The commit a revision names; null, and why() says it, when it names none.」
+    private git_commit* commitOf(const(char)[] rev) {
+        __gshared char[512] spec = 0;
+        if (rev.length + 10 > spec.length) { refuse("the revision is longer than ground holds"); return null; }
+        copy(spec[0 .. rev.length], rev);
+        copy(spec[rev.length .. rev.length + 9], "^{commit}");
+        spec[rev.length + 9] = 0;
+        git_object* obj;
+        if (git_revparse_single(&obj, repo, &spec[0]) < 0) { say("the revision would not resolve"); return null; }
+        return cast(git_commit*) obj;
+    }
+
+    // 「[Opus 5.6] What `git diff <from>...<to>` prints: what `to` did since the two parted, and nothing of what」
+    // 「[Opus 5.6] `from` did since. Two that share no history are read as between reads them.」
+    const(char)[] since(const(char)[] from, const(char)[] to, uint context, Shown what, char[] into) return {
+        auto one = commitOf(from);
+        if (one is null) return null;
+        scope (exit) git_commit_free(one);
+        auto two = commitOf(to);
+        if (two is null) return null;
+        scope (exit) git_commit_free(two);
+        git_oid parted;
+        auto rc = git_merge_base(&parted, repo, git_commit_id(one), git_commit_id(two));
+        if (rc == GIT_ENOTFOUND) return between(from, to, context, what, into);
+        if (rc < 0) { say("where the two parted would not be found"); return null; }
+        char[40] hex = 0;
+        git_oid_fmt(hex.ptr, &parted);
+        return between(hex[], to, context, what, into);
     }
 
     // What `git show --unified=0 --format=` prints for a commit: its patch
