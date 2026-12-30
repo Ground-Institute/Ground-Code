@@ -72,6 +72,13 @@ claude plugin install ground@ground
 
 On x86_64 Linux, the first session with no `ground_hook` fetches the five binaries from the latest [release](https://github.com/Ground-Institute/Ground-Code/releases) into `~/.local/bin`. They are static: nothing else is installed, and nothing is compiled.
 
+Once a day, a session's start asks GitHub for the latest release and replaces an older released ground with it. A ground built from source is left alone. The plugin itself updates with:
+
+```
+claude plugin marketplace update ground
+claude plugin update ground@ground
+```
+
 To build from source instead (requires [Nix](https://nixos.org/download/); `flake.lock` pins LDC, dub, libsqlite3, libcurl and libgit2):
 
 ```

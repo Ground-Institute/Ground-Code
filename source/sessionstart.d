@@ -201,9 +201,16 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
     __gshared ZBuf title;
     title.reset();
 
+    // 「[Opus 5.6] A session that goes on is spoken to where the pbt changed since it last heard it (startpbt.d).」
+    import startpbt : startDigest, startSpeaks, keepStart;
+    char[16] digestBuf = 0;
+    auto digest = startDigest(sessionStartScopes, cwd, digestBuf);
     if (isStartup) {
         ctx.put("arch: " ~ ARCH);
         any = true;
+    }
+    if (startSpeaks(source, sessionId, digest)) {
+        keepStart(sessionId, digest);
 
         foreach (ref sc; sessionStartScopes) {
             if (!scopeMatches(sc, cwd))
@@ -578,7 +585,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         sayWhichGround(which);
         {
             import standing : keepTold;
-            keepTold(sessionId, which.slice());
+            cast(void) keepTold(sessionId, which.slice());
         }
         if (any) ctx.put(" | ");
         {
@@ -588,7 +595,8 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
             if (n > 0) ctx.put(esc[0 .. cast(size_t) n]);
         }
         any = true;
-        if (worktreeOfSelf().length > 0) {
+        import sand.load : refusedSand;
+        if (worktreeOfSelf().length > 0 || refusedSand().length > 0) {
             startLine.put(" | ");
             startLine.put(which.slice());
         }

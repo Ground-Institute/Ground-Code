@@ -1100,7 +1100,7 @@ private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, i
     import sentry : Batch, envelopeInto, postText, LOG_TYPE, LOG_CONTENT, METRIC_TYPE, METRIC_CONTENT;
     import outbox;
     import hooktiming;
-    import db : versionString;
+    import db : versionString, SQLITE_ROW;
 
     __gshared Batch!() logs;
     __gshared char[280_000] envelope = void;
@@ -1149,15 +1149,34 @@ private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, i
         return false;
     }
     if (claim.rows > 0) {
-        hooktiming.claimedInto(db, pid, versionString(), metrics);
-        auto n = envelopeInto(metrics, dsn, METRIC_CONTENT, METRIC_TYPE, envelope[]);
-        auto r = postText(dsn, envelope[0 .. n]);
-        auto landed = r.status == 200;
-        hooktiming.claimResolved(db, pid, landed, now);
-        if (!landed) {
-            shipFailed(sessionId, "the timing post", r.status, r.why());
+        // 「[Opus 5.6] The spans first, each by itself, then the metrics in one. The claim is shipped」
+        // 「[Opus 5.6] only when all of it landed. A claim none of which is sent has nothing to post.」
+        __gshared Http unlanded;
+        unlanded = Http.init;
+        static bool postSpan(const(char)[] span) {
+            auto r = postText(skyDsn, span);
+            if (r.status != 200) unlanded = r;
+            return r.status == 200;
+        }
+        skyDsn = dsn;
+        auto spans = hooktiming.claimedSpans!postSpan(db, pid, versionString(), dsn);
+        if (spans != SQLITE_DONE) {
+            hooktiming.claimResolved(db, pid, false, now);
+            if (spans != SQLITE_ROW) storeRefused(sessionId, "the timing read", spans);
+            else shipFailed(sessionId, "a hook span's post", unlanded.status, unlanded.why());
             return false;
         }
+        hooktiming.claimedInto(db, pid, versionString(), metrics);
+        if (metrics.count > 0) {
+            auto n = envelopeInto(metrics, dsn, METRIC_CONTENT, METRIC_TYPE, envelope[]);
+            auto r = postText(dsn, envelope[0 .. n]);
+            if (r.status != 200) {
+                hooktiming.claimResolved(db, pid, false, now);
+                shipFailed(sessionId, "the timing post", r.status, r.why());
+                return false;
+            }
+        }
+        hooktiming.claimResolved(db, pid, true, now);
     }
     return true;
 }
