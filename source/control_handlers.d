@@ -1507,7 +1507,8 @@ CheckResult pushNamesPerson(const(char)[] cwd, const(char)[] input) {
     }
     // A branch the remote has not seen is read against its main, and a
     // repository with neither against the commit alone.
-    if (p is null) p = g.between("refs/remotes/origin/main", "HEAD", 0, Shown.patch, patch[]);
+    // 「[Opus 5.6] From where it began on main: a line main took out since is not one the branch adds.」
+    if (p is null) p = g.since("refs/remotes/origin/main", "HEAD", 0, Shown.patch, patch[]);
     if (p is null) p = g.show("HEAD", patch[]);
     if (p !is null && g.overflowed) return patchVerdict(null, "larger than ground reads", "push", cwd);
     return patchVerdict(p, g.why(), "push", cwd);
