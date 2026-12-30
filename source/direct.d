@@ -518,6 +518,29 @@ struct Sent {
     void say(const(char)[] s) { foreach (c; s) if (whyLen < whyBuf.length) whyBuf[whyLen++] = c; }
 }
 
+// 「[Sonnet 5.6] Whether a pass has something of ground's to say. A far end that is away is not, and a line」
+// 「[Sonnet 5.6] the node refused earlier in the pass still is.」
+bool saidOf(const ref Sent s) {
+    return !s.ok && (!s.unreachable || s.stuck > 0);
+}
+
+// 「[Sonnet 5.6] An ask that was answered and did not give what was asked for. One that was not served (http」
+// 「[Sonnet 5.6] unserved: 5xx or 429, as laye answers for a primary that is down) leaves the far end unreachable.」
+private void notGiven(ref Sent s, const(char)[] what, int status, const(char)[] said) {
+    import http : unserved;
+    import zbuf : ZBuf;
+    s.ok = false;
+    s.halt = true;
+    if (unserved(status)) s.unreachable = true;
+    ZBuf answered;
+    answered.putUint(cast(ulong) status);
+    s.say(what);
+    s.say(": answered ");
+    s.say(answered.slice());
+    s.say(": ");
+    s.say(said);
+}
+
 // One batch of one file: signed for by the primary, posted to the node, and
 // every row answered. The offset the file is sent up to after it, or -1.
 private long sendBatch(const(char)[] primary, const(char)[] node, ref Batch b, ref Sent s) {
@@ -535,10 +558,7 @@ private long sendBatch(const(char)[] primary, const(char)[] node, ref Batch b, r
     if (asked.status == 0) { s.ok = false; s.halt = true; s.unreachable = true; s.say("the primary did not answer"); return -1; }
     auto authorization = authorizationOf(signedReply[0 .. asked.len]);
     if (asked.status != 200 || authorization.length == 0) {
-        s.ok = false;
-        s.halt = true;
-        s.say("the primary gave no signature: ");
-        s.say(signedReply[0 .. asked.len]);
+        notGiven(s, "the primary gave no signature", asked.status, signedReply[0 .. asked.len]);
         return -1;
     }
 
@@ -558,10 +578,7 @@ private long sendBatch(const(char)[] primary, const(char)[] node, ref Batch b, r
     }
     if (posted.status == 0) { s.ok = false; s.halt = true; s.unreachable = true; s.say("the node did not answer"); return -1; }
     if (posted.status != 200 || posted.overran) {
-        s.ok = false;
-        s.halt = true;
-        s.say("the node did not take the batch: ");
-        s.say(reply[0 .. posted.len]);
+        notGiven(s, "the node did not take the batch", posted.status, reply[0 .. posted.len]);
         return -1;
     }
     // Every row by its own answer: the file moves on only when each landed.
@@ -889,7 +906,7 @@ void directPass(const(char)[] streamUrl, const(char)[] sessionId) {
     foldSent(sessionId);
     auto s = sendDirect(streamUrl, node, roots, DIRECT_SECONDS);
     if (s.busy || s.halt) restDirect(cast(long) time(null));
-    if (!s.ok && !s.unreachable) {
+    if (saidOf(s)) {
         import errors : sayQuietly;
         sayQuietly("direct.send", "kept lines were not sent to the node directly", -1,
                    sessionId, "direct", s.why());
