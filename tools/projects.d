@@ -1,4 +1,4 @@
-/// projects — what wind reads in a pbt: its projects, and the directories it includes.
+/// 「[Opus 5.6] projects — what wind reads in a pbt: its projects, and the directories it includes.」
 module projects;
 
 import pbt.read : atInclude, Bad, skip, skipBetween, Statement, statement, Value, value, wordEnd, wrong;
