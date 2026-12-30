@@ -141,7 +141,19 @@ void sayWhichGround(Put)(ref Put ctx) {
     } else {
         ctx.put(" is active for this session: the machine's.");
     }
+    // A sand this engine refused was said to the breadcrumb and to sentry alone, and each
+    // command its controls would have refused ran with nobody told.
+    import sand.load : refusedSand;
+    auto refused = refusedSand();
+    if (refused.length > 0) {
+        ctx.put(" ");
+        ctx.put(NOT_RUN);
+        ctx.put(refused);
+    }
 }
+
+/// What stands before why a sand's controls are not held.
+enum NOT_RUN = "Controls do not run: ";
 
 // "right, to me it makes sense a session should know, but opportunistically,"
 // "so we dont force it via a stop, it comes with one of the tool uses pre or post"
@@ -167,11 +179,12 @@ const(char)* toldFile(const(char)[] sessionId, const(char)[] name = "ground") {
 }
 
 // 「[Opus 5.5] Keeps line as what the session was told about its ground.」
-void keepTold(const(char)[] sessionId, const(char)[] line, const(char)[] name = "ground") {
+// False when it was not kept, and then the next tool use would tell it again.
+bool keepTold(const(char)[] sessionId, const(char)[] line, const(char)[] name = "ground") {
     import core.stdc.stdio : fopen, fwrite, fclose;
     import db : mkdir;
     auto at = toldFile(sessionId, name);
-    if (at is null) return;
+    if (at is null) return false;
     __gshared char[1024] dir = 0;
     size_t n = 0;
     while (at[n] != 0) n++;
@@ -181,15 +194,17 @@ void keepTold(const(char)[] sessionId, const(char)[] line, const(char)[] name = 
     while (cut > 0 && dir[cut - 1] != '/') cut--;
     size_t outer = cut - 1;
     while (outer > 0 && dir[outer - 1] != '/') outer--;
+    // and ~/.qntx around them, which a home that never signed in does not have. The key of a
+    // sign-in is put in it, so it is the person's alone.
     size_t top = outer - 1;
     while (top > 0 && dir[top - 1] != '/') top--;
-    dir[top - 1] = 0; cast(void) mkdir(dir.ptr, 493); dir[top - 1] = '/';
+    dir[top - 1] = 0;   cast(void) mkdir(dir.ptr, 448); dir[top - 1] = '/'; // 0700
     dir[outer - 1] = 0; cast(void) mkdir(dir.ptr, 493); dir[outer - 1] = '/';
     dir[cut - 1] = 0;  cast(void) mkdir(dir.ptr, 493); dir[cut - 1] = '/';
     auto f = fopen(at, "w");
-    if (f is null) return;
-    fwrite(line.ptr, 1, line.length, f);
-    fclose(f);
+    if (f is null) return false;
+    auto wrote = fwrite(line.ptr, 1, line.length, f);
+    return fclose(f) == 0 && wrote == line.length;
 }
 
 // 「[Opus 5.5] Whether line is other than what the session was last told about its ground.」

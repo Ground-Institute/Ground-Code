@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts the session's courier (source/sky.d), which lands the comet, streams what is pending
+# and wakes the session with what is addressed to it. Claude Code runs this apart from the
+# session, and a courier that finds the session carried leaves at once.
+#   sky < the hook's event
+sky=$(command -v ground_sky || echo "$HOME/.local/bin/ground_sky")
+[ -x "$sky" ] || exit 0
+# A claude -p waits for its hooks to end, and a courier from before 3ed824f ends with its
+# session: each waited for the other. One that leaves a one-shot run holds the words it leaves
+# with (whyLeave), and only that one is started.
+grep -q -F 'one shot: its run ends when the courier does' "$sky" || exit 0
+exec "$sky" "$PWD"

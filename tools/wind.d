@@ -10,12 +10,17 @@ import std.array : array;
 import std.path : baseName, absolutePath, buildNormalizedPath;
 import std.stdio : stderr;
 import std.format : format;
-import std.string : indexOf, splitLines, strip;
+import std.string : splitLines, strip;
 
+import evalfile : withFiles;
 import filelist : renderFileList;
 import openapi : renderRoutes;
+import projects : Project, readPbt;
 import libgit2 : Repo;
-import stamp : revStamp;
+import pbt.read : Bad;
+import pbt.said : errorOf;
+import sacred_error : Origin;
+import stamp : revStamp, pbtStamp, pbtEntry, slugOf, whose;
 
 // 「[Opus 5.5] What `git describe --tags --always` printed into .version, read by libgit2, and HEAD's whole id」
 // 「[Opus 5.5] into .rev: the engine names that commit when it asks for its comet (source/comet.d), where a」
@@ -91,7 +96,7 @@ void main() {
     foreach (dir; ["controls", "controls/local"]) {
         if (!exists(dir)) continue;
         seenDirs[realDir(dir)] = true;
-        sand ~= readPbtDir(dir);
+        sand ~= readPbtDir(dir, repoOf(dir, dir == "controls/local"));
     }
 
     // --- Phase 1b: pull each declared project's own controls into sand ---
@@ -108,21 +113,18 @@ void main() {
     // A project whose controls name the node at the top level is a machine's repository: its
     // controls go only into its own machine's sand, which takes them as its controls/local.
     import machine : namesNode, isGround;
-    foreach (ref proj; extractProjectPaths(sand)) {
+    foreach (ref proj; projectsIn(sand)) {
         // "and i want to get rid of the symlink"
         // 「[Fable 5.2] ground's own repository, declared as a project, holds the controls wind read」
         // 「[Fable 5.2] first. In a tree built apart from its checkout the two are not one directory,」
         // 「[Fable 5.2] so it is told by its origin, or every control of ground's lands in sand twice.」
-        {
-            auto named = findProjectWithKey(sand, proj.path, "origin");
-            if (named >= 0 && isGround(findKeyInBlock(sand, cast(size_t) named, "origin"))) {
-                stderr.writefln("wind: skip %s/controls (ground's own, read already)", proj.path);
-                continue;
-            }
+        if (isGround(originOf(sand, proj.path))) {
+            stderr.writefln("wind: skip %s/controls (ground's own, read already)", proj.path);
+            continue;
         }
         // This machine's own repository was read already, as controls/local.
         auto own = buildNormalizedPath(absolutePath(proj.path ~ "/controls"));
-        if (exists(own) && isDir(own) && !(realDir(own) in seenDirs) && namesNode(readPbtDir(own))) {
+        if (exists(own) && isDir(own) && !(realDir(own) in seenDirs) && namesNode(readPbtDir(own, "", false))) {
             stderr.writefln("wind: skip %s (a machine's controls, which go only into its own machine's sand)", own);
             continue;
         }
@@ -131,7 +133,10 @@ void main() {
             if (!exists(dir) || !isDir(dir)) continue;
             if (realDir(dir) in seenDirs) continue;
             seenDirs[realDir(dir)] = true;
-            auto pulled = readPbtDir(dir);
+            // 「[Opus 5.6] As the project says it, which is as GitHub names it; else as its remote does.」
+            auto named = originOf(sand, proj.path);
+            auto repo = named.length > 0 ? named : repoOf(dir, false);
+            auto pulled = readPbtDir(dir, repo);
             if (pulled.length == 0) continue;
             sand ~= pulled;
             stderr.writefln("wind: + %s", dir);
@@ -141,7 +146,7 @@ void main() {
     // --- Phase 1c: fold in directories an `include` names ---
     // A directory that is not a repo still holds pbt worth compiling. Naming it
     // as a project to get it read is what broke the git-tracked rule.
-    foreach (dir; extractIncludes(sand)) {
+    foreach (dir; readSand(sand).includes) {
         auto norm = buildNormalizedPath(absolutePath(dir));
         if (!exists(norm) || !isDir(norm)) {
             stderr.writefln("wind: include not found %s", norm);
@@ -149,36 +154,34 @@ void main() {
         }
         if (realDir(norm) in seenDirs) continue;
         seenDirs[realDir(norm)] = true;
-        auto pulled = readPbtDir(norm);
+        auto pulled = readPbtDir(norm, repoOf(norm, false));
         if (pulled.length == 0) continue;
         sand ~= pulled;
         stderr.writefln("wind: include %s", norm);
     }
 
     // --- Phase 2: extract project paths, walk dirs, append files ---
-    auto projects = extractProjectPaths(sand);
+    auto projects = projectsIn(sand);
     size_t totalFiles;
 
     foreach (ref proj; projects) {
         // A project naming its OpenAPI spec gets one route block per path,
         // rendered here so ground compiles text and never parses JSON.
         {
-            auto body_ = findProjectWithKey(sand, proj.path, "openapi");
-            if (body_ >= 0) {
-                auto rel = findKeyInBlock(sand, cast(size_t) body_, "openapi");
-                auto specPath = buildNormalizedPath(proj.path, rel);
+            auto said = first(projectsIn(sand), (ref const Project p) => p.path == proj.path && p.openapi.length > 0);
+            if (said !is null) {
+                auto specPath = buildNormalizedPath(proj.path, said.openapi);
                 if (!exists(specPath)) {
                     stderr.writefln("wind: openapi not found %s", specPath);
                 } else {
                     auto routes = renderRoutes(cast(string) read(specPath));
-                    auto close = blockClose(sand, cast(size_t) body_);
-                    sand = sand[0 .. close] ~ routes ~ sand[close .. $];
+                    sand = sand[0 .. said.close] ~ routes ~ sand[said.close .. $];
                     stderr.writefln("wind: openapi %s", specPath);
                 }
             }
         }
 
-        if (proj.envOnly) continue; // env-only projects don't need file lists
+        if (proj.env) continue; // env-only projects don't need file lists
         if (!exists(proj.path) || !isDir(proj.path)) {
             stderr.writefln("wind: skip %s (not found)", proj.path);
             continue;
@@ -198,30 +201,31 @@ void main() {
 
         if (count > 0) {
             // Rewrite the project block: inject files before closing }
-            auto projBlock = findProjectClose(sand, proj.path);
-            if (projBlock >= 0) {
-                sand = sand[0 .. projBlock] ~
-                    "  files: [\n" ~ fileList ~ "\n  ]\n" ~
-                    sand[projBlock .. $];
-            }
+            auto said = first(projectsIn(sand), (ref const Project p) => p.path == proj.path);
+            sand = sand[0 .. said.close] ~
+                "  files: [\n" ~ fileList ~ "\n  ]\n" ~
+                sand[said.close .. $];
         }
         totalFiles += count;
     }
 
     write(".ctfe/sand", sand);
+    write(".ctfe/sand.pbts", pbtTexts);
     // 「[Opus 5.5] make install keeps the count beside the sand it installs, and refuses one of none in its place (tools/keep.d).」
     write(".ctfe/sand.projects", format("%d\n", projects.length));
     stderr.writefln("wind: .ctfe/sand (%d bytes, %d files from %d projects)",
         sand.length, totalFiles, projects.length);
 
-    auto fl = floorText();
+    string floorPbts;
+    auto fl = floorText(floorPbts);
     write(".ctfe/floor", fl);
+    write(".ctfe/floor.pbts", floorPbts);
     stderr.writefln("wind: .ctfe/floor (%d bytes)", fl.length);
 }
 
 // "but the floor is always the same, everyonne get;s the same nice things by default. but you get way more with the real sand"
 // What every engine is built from: ground's tracked controls/*.pbt, and nothing beside them.
-string floorText() {
+string floorText(ref string pbts) {
     import floor : floorNames;
     string[] present;
     if (exists("controls")) {
@@ -240,215 +244,110 @@ string floorText() {
     }
     string out_;
     foreach (name; floorNames(present, tracked, repo)) {
-        out_ ~= cast(string) read("controls/" ~ name);
+        auto text = cast(string) read("controls/" ~ name);
+        stopWhereWrong("controls/" ~ name, text);
+        auto own = repoOf("controls", false);
+        out_ ~= pbtStamp(own, name, text) ~ withPython("controls", name, text, "", own, pbts);
+        pbts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n') out_ ~= '\n';
     }
     return out_;
 }
 
-struct ProjectInfo {
-    string path;
-    bool envOnly;
+Project[] projectsIn(string sand) { return readSand(sand).projects; }
+
+// 「[Opus 5.6] Every file in the sand was read on its own first, so what is wrong here wind wrote back.」
+auto readSand(string sand) {
+    auto said = readPbt(sand);
+    if (said.bad.any) stop(".ctfe/sand", sand, said.bad);
+    return said;
+}
+
+/// 「[Opus 5.6] Two blocks can name one place: the first that says what is asked for is the one meant.」
+Project* first(Project[] projects, scope bool delegate(ref const Project) asked) {
+    foreach (ref p; projects) if (asked(p)) return &p;
+    return null;
+}
+
+/// 「[Opus 5.6] What a project at path says its origin is; nothing where none says it.」
+string originOf(string sand, string path) {
+    auto said = first(projectsIn(sand), (ref const Project p) => p.path == path && p.origin.length > 0);
+    return said is null ? "" : said.origin;
+}
+
+void stopWhereWrong(string file, string text) {
+    auto said = readPbt(text);
+    if (said.bad.any) stop(file, text, said.bad);
+}
+
+/// 「[Opus 5.6] A pbt that cannot be read is in no sand, and no sand is made without it: the build ends」
+/// 「[Opus 5.6] here with its file, its line and what is wrong.」
+void stop(string file, string text, Bad bad) {
+    import core.stdc.stdlib : exit;
+    static size_t clock(char[] into) @nogc nothrow {
+        import core.stdc.time : gmtime, strftime, time;
+        auto now = time(null);
+        return strftime(into.ptr, into.length, "%Y-%m-%dT%H:%M:%SZ", gmtime(&now));
+    }
+    __gshared Origin wind = Origin("wind", &clock);
+    auto why = errorOf(text, bad, file, wind);
+    stderr.writefln("wind: %s: %s", why.title, why.why);
+    if (why.raw.length > 0) stderr.writeln(why.raw);
+    stderr.flush();
+    exit(1);
+}
+
+/// 「[Opus 5.6] The repository a controls directory is of, as owner/repo. Copies stand in none: whoever」
+/// 「[Opus 5.6] copied them says it in .origin beside them, and where nobody did, none is said.」
+string repoOf(string dir, bool copies) {
+    if (exists(dir ~ "/.origin")) return (cast(string) read(dir ~ "/.origin")).strip();
+    if (copies) return "";
+    Repo g;
+    if (!g.open(dir)) return "";
+    scope (exit) g.close();
+    auto url = g.remoteUrl("origin");
+    return url is null ? "" : slugOf(url.idup);
+}
+
+string pbtTexts;  // every file read, as it was read, under its version
+
+// "so a separate file would have to be built into the sand"
+string withPython(string dir, string name, string text, string origins, string repo, ref string texts) {
+    auto done = withFiles(name, text, origins, repo, (string file) {
+        auto path = dir ~ "/" ~ file;
+        if (!exists(path) || isDir(path)) return null;
+        auto py = cast(string) read(path);
+        return py.length > 0 ? py : "";
+    });
+    if (done.bad.any) stop(dir ~ "/" ~ done.file, done.of, done.bad);
+    texts ~= done.entries;
+    return done.text;
 }
 
 /// Concatenate every *.pbt directly in `dir`, filename-sorted so sand is
 /// byte-stable across runs. Shallow on purpose — a controls dir is a flat set
 /// of pbt files, and recursing would make what compiles in depend on how
 /// someone happened to nest their folders.
-string readPbtDir(string dir) {
+/// 「[Opus 5.6] Only what is folded has to be right: controls that are looked at and skipped do not.」
+string readPbtDir(string dir, string repo, bool folded = true) {
     string out_;
+    // 「[Opus 5.6] Copies of several repositories stand in one directory where a node builds a sand」
+    // 「[Opus 5.6] (teranos/QNTX server/comet/build.go), and it says whose each is.」
+    auto origins = exists(dir ~ "/.origins") ? cast(string) read(dir ~ "/.origins") : "";
     auto entries = dirEntries(dir, "*.pbt", SpanMode.shallow)
         .array
         .sort!((a, b) => a.name < b.name);
     foreach (entry; entries) {
-        out_ ~= cast(string) read(entry.name);
+        auto text = cast(string) read(entry.name);
+        if (folded) stopWhereWrong(entry.name, text);
+        auto of = whose(origins, repo, baseName(entry.name));
+        out_ ~= pbtStamp(of.repo, of.name, text)
+            ~ (folded ? withPython(dir, baseName(entry.name), text, origins, repo, pbtTexts) : text);
+        pbtTexts ~= pbtEntry(text);
         if (out_.length > 0 && out_[$ - 1] != '\n')
             out_ ~= '\n';
     }
     return out_;
-}
-
-/// Find the closing } of the project block that contains the given path.
-/// Returns the index just before the }, or -1 if not found.
-long findProjectClose(string input, string path) {
-    auto body_ = findProjectWithKey(input, path, "path");
-    if (body_ < 0) return -1;
-    return cast(long) blockClose(input, cast(size_t) body_);
-}
-
-/// The body start (just past `{`) of the first project block at `path` that
-/// carries `key`. Two blocks may share a path; the key says which is meant.
-long findProjectWithKey(string input, string path, string key) {
-    size_t pos = 0;
-
-    while (pos < input.length) {
-        // Skip whitespace
-        while (pos < input.length && (input[pos] == ' ' || input[pos] == '\t' ||
-               input[pos] == '\n' || input[pos] == '\r'))
-            pos++;
-        if (pos >= input.length) break;
-        if (input[pos] == '#') {
-            while (pos < input.length && input[pos] != '\n') pos++;
-            continue;
-        }
-
-        auto wordStart = pos;
-        while (pos < input.length && input[pos] != ' ' && input[pos] != '\t' &&
-               input[pos] != '\n' && input[pos] != '{')
-            pos++;
-        auto word = input[wordStart .. pos];
-        auto dot = word.indexOf('.');
-        auto base = dot >= 0 ? word[0 .. dot] : word;
-
-        // Skip to {
-        while (pos < input.length && input[pos] != '{') pos++;
-        if (pos >= input.length) break;
-        pos++;
-
-        if (base == "project" && findPathInBlock(input, pos) == path
-            && findKeyInBlock(input, pos, key) !is null)
-            return cast(long) pos;
-        skipBlock(input, pos);
-    }
-    return -1;
-}
-
-/// The index of the } that closes the block whose body starts at `bodyStart`.
-size_t blockClose(string input, size_t bodyStart) {
-    import pbt.read : Bad, skip;
-    auto pos = bodyStart;
-    Bad bad;
-    return skip(input, pos, bad) ? pos - 1 : input.length;
-}
-
-/// Find `path: "..."` inside a block (without consuming past the block).
-string findPathInBlock(string input, size_t startPos) {
-    return findKeyInBlock(input, startPos, "path");
-}
-
-/// Find `key: "..."` at the top level of a block, without consuming past it.
-/// Nested blocks are stepped over, so a key inside one is not this block's.
-string findKeyInBlock(string input, size_t startPos, string wanted) {
-    auto pos = startPos;
-    while (pos < input.length) {
-        while (pos < input.length && (input[pos] == ' ' || input[pos] == '\t' ||
-               input[pos] == '\n' || input[pos] == '\r'))
-            pos++;
-        if (pos >= input.length) break;
-        if (input[pos] == '}') return null;
-        if (input[pos] == '#') {
-            while (pos < input.length && input[pos] != '\n') pos++;
-            continue;
-        }
-        if (input[pos] == '{') { pos++; skipBlock(input, pos); continue; }
-
-        auto keyStart = pos;
-        while (pos < input.length && input[pos] != ':' && input[pos] != ' ' &&
-               input[pos] != '\t' && input[pos] != '\n' && input[pos] != '{')
-            pos++;
-        auto key = input[keyStart .. pos];
-
-        while (pos < input.length && (input[pos] == ' ' || input[pos] == '\t')) pos++;
-        if (pos < input.length && input[pos] == ':') pos++;
-        while (pos < input.length && (input[pos] == ' ' || input[pos] == '\t')) pos++;
-
-        if (pos < input.length && input[pos] == '"') {
-            pos++;
-            auto valStart = pos;
-            while (pos < input.length && input[pos] != '"') pos++;
-            auto val = input[valStart .. pos];
-            if (pos < input.length) pos++;
-            if (key == wanted) return val;
-        } else if (pos < input.length && input[pos] == '`') {
-            pos++;
-            while (pos < input.length && input[pos] != '`') pos++;
-            if (pos < input.length) pos++;
-        } else if (pos < input.length && input[pos] == '[') {
-            while (pos < input.length && input[pos] != ']') pos++;
-            if (pos < input.length) pos++;
-        }
-    }
-    return null;
-}
-
-/// `include "/abs/path"` — fold another directory's pbt in. Not a declaration:
-/// it adds no project, so the rule that a project path is a git-tracked repo
-/// stays intact and repoRoot is untouched.
-string[] extractIncludes(string input) {
-    string[] dirs;
-    foreach (line; input.splitLines()) {
-        auto t = line.strip();
-        if (t.length < 7 || t[0 .. 7] != "include") continue;
-        auto q1 = t.indexOf('"');
-        if (q1 < 0) continue;
-        auto q2 = t.indexOf('"', q1 + 1);
-        if (q2 <= q1) continue;
-        dirs ~= t[q1 + 1 .. q2].idup;
-    }
-    return dirs;
-}
-
-/// Extracts project paths from pbt input.
-ProjectInfo[] extractProjectPaths(string input) {
-    ProjectInfo[] projects;
-    size_t pos = 0;
-
-    while (pos < input.length) {
-        while (pos < input.length && (input[pos] == ' ' || input[pos] == '\t' ||
-               input[pos] == '\n' || input[pos] == '\r'))
-            pos++;
-        if (pos >= input.length) break;
-        if (input[pos] == '#') {
-            while (pos < input.length && input[pos] != '\n') pos++;
-            continue;
-        }
-
-        auto wordStart = pos;
-        while (pos < input.length && input[pos] != ' ' && input[pos] != '\t' &&
-               input[pos] != '\n' && input[pos] != '{')
-            pos++;
-        auto word = input[wordStart .. pos];
-        auto dot = word.indexOf('.');
-        auto base = dot >= 0 ? word[0 .. dot] : word;
-
-        // `include` has no block. Scanning on to the next `{` would swallow
-        // whatever declaration follows it.
-        if (base == "include") {
-            while (pos < input.length && input[pos] != '\n') pos++;
-            continue;
-        }
-
-        while (pos < input.length && input[pos] != '{') pos++;
-        if (pos >= input.length) break;
-        pos++;
-
-        if (base == "project") {
-            auto blockStart = pos;
-            auto path = findPathInBlock(input, pos);
-            // Check if block contains "env {" — env-only projects skip file walking
-            bool hasEnv = false;
-            {
-                auto scan = blockStart;
-                int d = 1;
-                while (scan < input.length && d > 0) {
-                    if (input[scan] == '"') { scan++; while (scan < input.length && input[scan] != '"') scan++; if (scan < input.length) scan++; }
-                    else if (input[scan] == '{') { d++; scan++; }
-                    else if (input[scan] == '}') { d--; scan++; }
-                    else {
-                        if (scan + 3 < input.length && input[scan .. scan + 3] == "env")
-                            hasEnv = true;
-                        scan++;
-                    }
-                }
-            }
-            if (path.length > 0)
-                projects ~= ProjectInfo(path, hasEnv);
-            skipBlock(input, pos);
-        } else {
-            skipBlock(input, pos);
-        }
-    }
-    return projects;
 }
 
 /// Check if a file is binary by looking for null bytes in the first 512 bytes.
@@ -461,11 +360,4 @@ bool isBinary(string path) {
     } catch (Exception) {
         return true;
     }
-}
-
-/// Skip to matching }.
-void skipBlock(ref string input, ref size_t pos) {
-    import pbt.read : Bad, skip;
-    Bad bad;
-    if (!skip(input, pos, bad)) pos = input.length;
 }

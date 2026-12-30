@@ -40,6 +40,18 @@ const(char)[] lastUuid(const(char)[] text) {
     return found;
 }
 
+// 「[Fable 5.2] The first message uuid a transcript holds; empty for none. A fork keeps it, however it was made.」
+const(char)[] firstUuid(const(char)[] text) {
+    enum key = `"uuid":"`;
+    enum UUID = 36;
+    foreach (i; 0 .. text.length) {
+        if (i + key.length + UUID >= text.length) break;
+        if (text[i] == '"' && text[i .. i + key.length] == key && text[i + key.length + UUID] == '"')
+            return text[i + key.length .. i + key.length + UUID];
+    }
+    return text[0 .. 0];
+}
+
 // The title Claude Code gave a session last, past its ⑂ when it has one: what
 // the person asked a fork to do. Empty for none.
 const(char)[] titleOf(const(char)[] text) {
@@ -348,6 +360,114 @@ void forkStart(const(char)[] sessionId, const(char)[] transcriptPath, ref ZBuf s
     said.put("This session goes on from ");
     said.put(from);
     said.put(", with its key and name");
+}
+
+// 「[Fable 5.2] The first n bytes of a file, or its last n, into buf; empty when it does not read.」
+private const(char)[] partOf(const(char)* path, char[] buf, bool last) {
+    import core.stdc.stdio : fopen, fread, fclose, fseek, ftell, SEEK_END, SEEK_SET;
+    auto f = fopen(path, "rb");
+    if (f is null) return buf[0 .. 0];
+    scope (exit) fclose(f);
+    if (last) {
+        if (fseek(f, 0, SEEK_END) != 0) return buf[0 .. 0];
+        auto n = ftell(f);
+        if (n < 0 || fseek(f, n > buf.length ? cast(long)(n - buf.length) : 0, SEEK_SET) != 0) return buf[0 .. 0];
+    }
+    return buf[0 .. fread(buf.ptr, 1, buf.length, f)];
+}
+
+// 「[Fable 5.2] Whether a file holds needle, read a part at a time: a transcript is hundreds of megabytes.」
+private bool fileHolds(const(char)* path, const(char)[] needle, char[] buf) {
+    import core.stdc.stdio : fopen, fread, fclose;
+    import core.stdc.string : memmove;
+    if (needle.length == 0 || needle.length >= buf.length) return false;
+    auto f = fopen(path, "rb");
+    if (f is null) return false;
+    scope (exit) fclose(f);
+    size_t kept = 0;
+    while (true) {
+        auto got = fread(buf.ptr + kept, 1, buf.length - kept, f);
+        if (got == 0) return false;
+        auto have = kept + got;
+        if (holds(buf[0 .. have], needle)) return true;
+        kept = have < needle.length ? have : needle.length - 1;
+        memmove(buf.ptr, buf.ptr + have - kept, kept);
+    }
+}
+
+// "so, if i pdk fork Cumulus, the new session would be eligible to receive Cumulus's messages, even though it's name may not be Cumulus."
+// 「[Fable 5.2] At a session's first start, where it came from, kept as <session>/from. Claude Code」
+// 「[Fable 5.2] says `fork` only of its own /fork: a copy made by pdk fork starts as any resumed」
+// 「[Fable 5.2] session does. A copy keeps the first message of what it was copied from, and its last」
+// 「[Fable 5.2] one is in there too. It takes a key and name of its own, always: the one it came」
+// 「[Fable 5.2] from may go on. Of more than one that holds its last message, the one whose key is」
+// 「[Fable 5.2] oldest, unless who made the copy kept `from` itself.」
+void cameFrom(const(char)[] sessionId, const(char)[] transcriptPath, ref ZBuf said) {
+    import core.stdc.stdlib : malloc, free;
+    import errors : mkdir;
+    said.reset();
+    if (sessionId.length == 0 || transcriptPath.length == 0) return;
+    __gshared ZBuf at, theirs, key;
+    fileInto(at, sessionId, "key");
+    if (exists(at.ptr())) return;
+
+    char[64] parent;
+    auto from = lineFrom(sessionId, "from", parent[]);
+    if (from.length == 0) {
+        enum PART = 4 * 1024 * 1024;
+        auto room = cast(char*) malloc(PART);
+        if (room is null) return;
+        scope (exit) free(room);
+        auto buf = room[0 .. PART];
+        at.reset();
+        at.put(transcriptPath);
+        char[36] first, last;
+        auto f = firstUuid(partOf(at.ptr(), buf, false));
+        if (f.length != first.length) return;
+        foreach (i, c; f) first[i] = c;
+        auto l = lastUuid(partOf(at.ptr(), buf, true));
+        if (l.length != last.length) return;
+        foreach (i, c; l) last[i] = c;
+
+        size_t slash = transcriptPath.length;
+        while (slash > 0 && transcriptPath[slash - 1] != '/') slash--;
+        auto dir = transcriptPath[0 .. slash];
+        size_t parentLen = 0;
+        long parentKey = long.max;
+        eachSession((const(char)[] id) {
+            if (id == sessionId || id.length > parent.length) return;
+            fileInto(key, id, "key");
+            auto keyAt = mtimeOf(key.ptr());
+            if (keyAt < 0 || keyAt >= parentKey) return;
+            theirs.reset();
+            theirs.put(dir);
+            theirs.put(id);
+            theirs.put(".jsonl");
+            if (firstUuid(partOf(theirs.ptr(), buf[0 .. 256 * 1024], false)) != first[]) return;
+            if (!fileHolds(theirs.ptr(), last[], buf)) return;
+            foreach (i, c; id) parent[i] = c;
+            parentLen = id.length;
+            parentKey = keyAt;
+        });
+        if (parentLen == 0) return;
+        from = parent[0 .. parentLen];
+        fileInto(at, sessionId, "");
+        mkdir(at.ptr(), 448); // 0700
+        fileInto(at, sessionId, "from");
+        theirs.reset();
+        theirs.put(from);
+        theirs.put("\n");
+        writeWhole(at.ptr(), theirs.slice());
+    }
+    fileInto(at, sessionId, "transcript");
+    writeWhole(at.ptr(), transcriptPath);
+
+    char[256] nameBuf;
+    auto name = lineFrom(from, "name", nameBuf[]);
+    said.put("This session was copied from ");
+    said.put(from);
+    if (name.length > 0) { said.put(" ("); said.put(name); said.put(")"); }
+    said.put(", and takes a key and name of its own");
 }
 
 // The sessions that came from where this one came from, or from this one:

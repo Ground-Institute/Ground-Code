@@ -46,6 +46,9 @@ ground say Slate --a2ui which-first.json "Which do I do first?"
 # whether what was said was received, by the Task the saying answered with:
 ground heard Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
 
+# take back what this session said to a name, as long as it waits to be released:
+ground retract Slate 01a1d0c3-0922-759f-a495-a1e92e3a6851
+
 # say by hand that this session received what a Task said to its name; sky
 # says so itself as it hands the words over:
 ground received 01a1d0c3-0922-759f-a495-a1e92e3a6851
@@ -118,8 +121,14 @@ ground keep
 # what is kept sent to a node reached directly, the primary signing and carrying none of it:
 ground keep send http://k.tail.sbvh.nl:8770
 
-# how many days of transcripts the node has not been sent, as the data ag draws:
+# how many days of transcripts the node has not been sent, and how many minutes the
+# oldest row of the stream has waited, as the data ag draws:
 ground behind
+
+# hand out up to 64 waiting rows as the list a node takes, on one line, then read the node's answer:
+ground handed
+# up to 256:
+ground handed 256
 
 # strip the bulk out of the db (make install does):
 ground decay

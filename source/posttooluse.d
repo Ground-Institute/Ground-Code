@@ -146,6 +146,15 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
     // it is shared, and the whole payload below is still `input`.
     auto toolOutput = extractToolOutput(input);
 
+    {
+        import asked : anyKept, answeredInTheTerminal, ranAfterAll, saidWhyNotOnThePhone;
+        if (anyKept(sessionId)) {
+            answeredInTheTerminal(input, sessionId);
+            ranAfterAll(input, sessionId);
+            if (toolName == "AskUserQuestion" && saidWhyNotOnThePhone(input, sessionId)) return 0;
+        }
+    }
+
     // 「[Opus 5.5] The PII check doesn't run in the moment, so development stays frictionless.」
     updatedOutput = null;
     updatedSaid = null;
@@ -461,7 +470,12 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
         auto db = openDb();
         auto tDb = usecNow();
 
+        // "i need to be able to say gates off"
+        import gates : gatesOff;
+        immutable lifted = gatesOff(sessionId);
+
         msgScopes: foreach (ref scope_; postToolUseScopes) {
+            if (lifted) break;
             if (!scopeMatches(scope_, cwd)) continue;
             if (!scopeCmdMatches(scope_, command)) continue;
             foreach (ref c; scope_.controls) {
@@ -498,6 +512,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
         {
             import controls : postToolUseDeferredScopes;
             foreach (ref scope_; postToolUseDeferredScopes) {
+                if (lifted) break;
                 if (!scopeMatches(scope_, cwd)) continue;
                 if (!scopeCmdMatches(scope_, command)) continue;
                 foreach (ref c; scope_.controls) {
@@ -556,7 +571,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
                 bool isWrite = modeMatchesToolName('w', toolName);
                 bool isBash = modeMatchesToolName('x', toolName);
 
-                if (isWrite && filePath !is null && filePath.length >= 3
+                if (!lifted && isWrite && filePath !is null && filePath.length >= 3
                     && filePath[filePath.length - 3 .. $] == ".rs")
                 {
                     import db : openDb, sqlite3_close;
@@ -654,10 +669,29 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
         which.reset();
         sayWhichGround(which);
         if (sessionId.length > 0 && toldOtherwise(sessionId, which.slice())) {
-            keepTold(sessionId, which.slice());
-            if (controlSaid.len > 0) controlSaid.put(" | ");
-            controlSaid.put("This session's ground changed: ");
-            controlSaid.put(which.slice());
+            if (keepTold(sessionId, which.slice())) {
+                if (controlSaid.len > 0) controlSaid.put(" | ");
+                controlSaid.put("This session's ground changed: ");
+                controlSaid.put(which.slice());
+                import sand.load : refusedSand;
+                import standing : NOT_RUN;
+                if (refusedSand().length > 0) {
+                    personSaid.put("ground: ");
+                    personSaid.put(NOT_RUN);
+                    personSaid.put(refusedSand());
+                }
+            } else {
+                // Not kept, it would be told at every tool use as if it had changed again.
+                import errors : GroundError, leaveOnce;
+                import core.stdc.time : time;
+                GroundError err;
+                err.origin    = "standing.told";
+                err.message   = "what this session was told of its ground could not be kept in ~/.qntx/sessions, so a change of it is not told";
+                err.exitCode  = -1;
+                err.sessionId = cast(string) sessionId;
+                err.timestamp = cast(long) time(null);
+                cast(void) leaveOnce(err);
+            }
         }
     }
 
@@ -668,6 +702,9 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
 // What a message control said this call, if one did, as PostToolUse's answer.
 private __gshared ZBuf controlSaid;
 
+// What the person is shown as well: controls of theirs that stopped running.
+private __gshared ZBuf personSaid;
+
 // The tool's answer with fixtures in place of what names a person, and the
 // line that says so. Null when nothing in it did.
 private __gshared const(char)[] updatedOutput;
@@ -675,7 +712,13 @@ private __gshared const(char)[] updatedSaid;
 
 private void emitControlSaid() {
     if (controlSaid.len == 0 && updatedOutput.length == 0 && updatedSaid.length == 0) return;
-    fputs(`{"hookSpecificOutput":{"hookEventName":"PostToolUse"`, stdout);
+    fputs(`{`, stdout);
+    if (personSaid.len > 0) {
+        fputs(`"systemMessage":"`, stdout);
+        writeJsonString(personSaid.slice());
+        fputs(`",`, stdout);
+    }
+    fputs(`"hookSpecificOutput":{"hookEventName":"PostToolUse"`, stdout);
     if (updatedOutput.length > 0) {
         fputs(`,"updatedToolOutput":`, stdout);
         fwrite(updatedOutput.ptr, 1, updatedOutput.length, stdout);

@@ -557,10 +557,30 @@ bool applySchema(sqlite3* db) {
     ensureColumn(db, "ritual_position", "rites", "TEXT");
     // Each rite's costgated clauses, comma-joined in step with rites, so the line draws the group.
     ensureColumn(db, "ritual_position", "costgates", "TEXT NOT NULL DEFAULT ''");
+    // "i need to be able to tell what version a ritual was given ritual performances"
+    // 「[Opus 5.6] The .pbt it was read from and that file's version. Empty in a row written before these.」
+    ensureColumn(db, "ritual_position", "pbt", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "ritual_position", "pbt_repo", "TEXT NOT NULL DEFAULT ''");
+    ensureColumn(db, "ritual_position", "pbt_version", "TEXT NOT NULL DEFAULT ''");
+    // 「[Opus 5.6] The .py each of its evals runs, and that file's version: Python has a file of its own.」
+    ensureColumn(db, "ritual_position", "eval_files", "TEXT NOT NULL DEFAULT ''");
+    // "but what if its not git tracked"
+    // 「[Opus 5.6] What each version performed says, once, so a version no commit holds can be read.」
+    enum pbtTextSchema = "CREATE TABLE IF NOT EXISTS pbt_text (version TEXT PRIMARY KEY, "
+        ~ "text TEXT NOT NULL, first_performance TEXT NOT NULL)\0";
+    sqlite3_exec(db, pbtTextSchema.ptr, null, null, null);
+    // 「[Opus 5.6] The same of each .py an eval runs.」
+    enum evalTextSchema = "CREATE TABLE IF NOT EXISTS eval_text (version TEXT PRIMARY KEY, "
+        ~ "text TEXT NOT NULL, first_performance TEXT NOT NULL)\0";
+    sqlite3_exec(db, evalTextSchema.ptr, null, null, null);
 
     // Who carries the performance. SessionStart writes it, from inside the
     // background session that is doing the walk.
     ensureColumn(db, "ritual_position", "session", "TEXT");
+    // 「[Opus 5.6] The performance it picked up from: empty is fresh, NULL is a row nobody asked it of.」
+    ensureColumn(db, "ritual_position", "picked_up", "TEXT");
+    // 「[Opus 5.6] When the rite it stands on was last asked and held, 0 for not yet.」
+    ensureColumn(db, "ritual_position", "checked_at", "INTEGER NOT NULL DEFAULT 0");
     ensureColumn(db, "ritual_position", "agent", "TEXT");
     ensureColumn(db, "ritual_position", "gotos", "INTEGER NOT NULL DEFAULT 0");
     ensureColumn(db, "ritual_position", "parent", "TEXT");
@@ -712,6 +732,10 @@ bool applySchema(sqlite3* db) {
         ~ "ended_at INTEGER NOT NULL DEFAULT 0, ended TEXT, "
         ~ "delivered INTEGER NOT NULL DEFAULT 0, polls INTEGER NOT NULL DEFAULT 0)\0";
     sqlite3_exec(db, processSchema.ptr, null, null, null);
+    // 「[Opus 5.6] A process is asked for by its pid, by every sky as it starts (sky.d claimSky). Without this」
+    // 「[Opus 5.6] each asking read the whole table. Building it reads it once more, on a store's first open.」
+    enum idxProcessPid = "CREATE INDEX IF NOT EXISTS idx_process_pid ON process(pid)\0";
+    sqlite3_exec(db, idxProcessPid.ptr, null, null, null);
 
     // What a hook has to say to sentry, written as the finished log item and
     // left here. A hook opens no socket: the watcher posts these in batches.

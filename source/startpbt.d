@@ -40,5 +40,5 @@ bool startSpeaks(const(char)[] source, const(char)[] sessionId, const(char)[] di
 
 // 「[Opus 5.6] Keeps digest as the SessionStart pbt the session last heard.」
 void keepStart(const(char)[] sessionId, const(char)[] digest) {
-    keepTold(sessionId, digest, KEPT);
+    cast(void) keepTold(sessionId, digest, KEPT);
 }

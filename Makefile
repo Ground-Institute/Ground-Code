@@ -1,4 +1,4 @@
-.PHONY: build sand keep-sand test test-tools test-ug test-mcp install install-ug prune-dub-cache wind ug book annot press binder ground_hook ground_code ground_sky ground_drive ground_parity
+.PHONY: build sand sand-for sands keep-sand test test-tools test-ug test-mcp install install-ug prune-dub-cache wind ug book annot press binder ground_hook ground_code ground_sky ground_drive ground_parity
 
 PREFIX ?= $(HOME)/.local
 
@@ -23,8 +23,9 @@ $(wordlist 2,$(words $(GOALS)),$(GOALS)):
 endif
 else
 
-wind: tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d
-	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt tools/wind.d tools/filelist.d tools/openapi.d tools/floor.d tools/machine.d tools/stamp.d libpbt/pbt/read.d source/libgit2.d -L-lgit2
+# 「[Opus 5.6] -i compiles what wind.d imports. A list of its files was kept here and in release/linux.」
+wind:
+	ldc2 -of=tools/wind -I=tools -I=source -I=libpbt -i tools/wind.d -L-lgit2
 
 # "ground_hook as the hooks binary"
 # Each binary of its own is bin/<name>.d and what it imports: -i compiles the
@@ -68,14 +69,48 @@ install-parity: ground_parity
 # The sand alone, for an engine to load (ADR-050): its data, and ground_sand to
 # hand it over. The engine's modules are read for their types and never linked.
 SAND_LIB = build/libground_sand.$(if $(filter Darwin,$(shell uname -s)),dylib,so)
+# "isnt hardcoded stuff just like the bane of the existence of the whole comet infrastructure"
+# 「[Fable 5.2] What compiles a sand is said once, here, for this platform and for any other. A node」
+# 「[Fable 5.2] kept its own copy of it for the comets it builds (QNTX server/comet), and from ground」
+# 「[Fable 5.2] 90b98fb, which moved pbt to libpbt, to 2026-12-23 that copy compiled no sand.」
+SAND_FLAGS = -betterC --lowmem -O -release -fvisibility=hidden --function-sections --data-sections \
+	-J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view
 sand: wind
 	tools/wind
 	mkdir -p build
-	ldc2 -betterC --lowmem -O -release -shared -fvisibility=hidden --function-sections --data-sections \
+	ldc2 $(SAND_FLAGS) -shared \
 		$(if $(filter Darwin,$(shell uname -s)),-L-dead_strip,-relocation-model=pic -L--gc-sections -L-zdefs) \
-		-J=. -I=source -I=libpbt -i=sand.builtin -i=sand.view -of=$(SAND_LIB) bin/sand.d
+		-of=$(SAND_LIB) bin/sand.d
 	ldc2 -betterC --lowmem -J=. -I=source -I=libpbt -i=sand.view -of=build/sandabi tools/sandabi.d
 	build/sandabi > build/libground_sand.abi
+
+# "like, the issue will not go away"
+# 「[Fable 5.2] The sand for a platform that is not this one: make sand-for SAND_FOR=aarch64-darwin.」
+# 「[Fable 5.2] A sand imports no symbol, so it is compiled for the platform's triple and linked」
+# 「[Fable 5.2] with nothing, by lld, into build/ under the name that platform loads. CI builds it」
+# 「[Fable 5.2] for each platform a node builds comets for, so a change that breaks it is refused here.」
+SAND_PLATFORMS = aarch64-darwin x86_64-darwin aarch64-linux x86_64-linux
+ifneq ($(filter %-darwin,$(SAND_FOR)),)
+SAND_FOR_ARCH = $(if $(filter aarch64-%,$(SAND_FOR)),arm64,x86_64)
+SAND_FOR_TRIPLE = $(SAND_FOR_ARCH)-apple-macos14.0
+SAND_FOR_LIB = build/libground_sand.dylib
+SAND_FOR_LINK = ld64.lld -dylib -arch $(SAND_FOR_ARCH) -platform_version macos 14.0 14.0 -dead_strip -o $(SAND_FOR_LIB) build/sand.o
+else
+SAND_FOR_TRIPLE = $(SAND_FOR)-gnu
+SAND_FOR_PIC = -relocation-model=pic
+SAND_FOR_LIB = build/libground_sand.so
+SAND_FOR_LINK = ld.lld -shared --gc-sections -z defs -o $(SAND_FOR_LIB) build/sand.o
+endif
+sand-for: wind
+	@test -n "$(filter $(SAND_PLATFORMS),$(SAND_FOR))" || { echo "make sand-for: SAND_FOR names the platform, one of: $(SAND_PLATFORMS); it is '$(SAND_FOR)'" >&2; exit 2; }
+	tools/wind
+	mkdir -p build
+	ldc2 $(SAND_FLAGS) -mtriple=$(SAND_FOR_TRIPLE) $(SAND_FOR_PIC) -c --singleobj -of=build/sand.o bin/sand.d
+	$(SAND_FOR_LINK)
+
+# 「[Fable 5.2] Every one of them, as CI builds them.」
+sands:
+	@for p in $(SAND_PLATFORMS); do $(MAKE) sand-for SAND_FOR=$$p || exit 1; done
 
 # build uses the "production" configuration, which excludes source/*_test.d.
 # Those files are static assert, not unittest, so they evaluate at CTFE in every
@@ -193,7 +228,12 @@ test-tools:
 	ldc2 -c -od=/tmp -I=tools tools/floor.d tools/floor_test.d
 	ldc2 -c -od=/tmp -I=tools tools/machine.d tools/machine_test.d
 	ldc2 -c -od=/tmp -I=tools tools/keep.d tools/keep_test.d
-	ldc2 -c -od=/tmp -I=tools tools/stamp.d tools/stamp_test.d
+	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-stamp-test -I=tools tools/stamp.d tools/stamp_test.d
+	/tmp/ground-stamp-test
+	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-projects-test -I=tools -I=libpbt tools/projects.d libpbt/pbt/read.d tools/projects_test.d
+	/tmp/ground-projects-test
+	ldc2 -unittest -main -od=/tmp -of=/tmp/ground-evalfile-test -I=tools -I=libpbt tools/evalfile.d tools/projects.d tools/stamp.d libpbt/pbt/read.d tools/evalfile_test.d
+	/tmp/ground-evalfile-test
 	ldc2 -c -od=/tmp -I=tools -I=source tools/press.d tools/cases.d tools/concept.d tools/notes.d source/fmt.d tools/press_test.d
 	ldc2 -c -od=/tmp -I=tools tools/notes.d tools/cases.d tools/notes_test.d
 
@@ -258,7 +298,8 @@ MACHINE_LOCAL = $(HOME)/.local/share/ground/sand/local
 ifneq ($(WORKTREE),)
 install:
 	@if ls $(MACHINE_LOCAL)/*.pbt >/dev/null 2>&1; then \
-		mkdir -p controls/local && rm -f controls/local/*.pbt && cp $(MACHINE_LOCAL)/*.pbt controls/local/; \
+		mkdir -p controls/local && rm -f controls/local/*.pbt controls/local/*.py controls/local/.origin && \
+		for f in $(MACHINE_LOCAL)/*.pbt $(MACHINE_LOCAL)/*.py $(MACHINE_LOCAL)/.origin; do [ ! -f "$$f" ] || cp "$$f" controls/local/ || exit 1; done; \
 	elif ! ls controls/local/*.pbt >/dev/null 2>&1; then \
 		echo "install: $(MACHINE_LOCAL) holds no controls, so this worktree's sand would be the floor"; exit 1; \
 	fi
@@ -274,8 +315,9 @@ else
 install: build $(BINS) keep-sand
 	$(MAKE) install-ug
 	mkdir -p $(MACHINE_LOCAL)
-	rm -f $(MACHINE_LOCAL)/*.pbt
-	-cp controls/local/*.pbt $(MACHINE_LOCAL)/ 2>/dev/null
+# 「[Opus 5.6] The .py an eval names go with the pbt that names it, or the next sand folded from here stops at it.」
+	rm -f $(MACHINE_LOCAL)/*.pbt $(MACHINE_LOCAL)/*.py $(MACHINE_LOCAL)/.origin
+	for f in controls/local/*.pbt controls/local/*.py controls/local/.origin; do [ ! -f "$$f" ] || cp "$$f" $(MACHINE_LOCAL)/ || exit 1; done
 	mkdir -p $(PREFIX)/bin
 	for b in ground $(BINS); do cp $$b $(PREFIX)/bin/$$b.new && mv -f $(PREFIX)/bin/$$b.new $(PREFIX)/bin/$$b; done
 # "i want FLOOR+LOCALSAND+COMET"

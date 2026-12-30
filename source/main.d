@@ -5,6 +5,10 @@ import hookrun : argLen, printVersion;
 
 extern (C) int main(int argc, const(char)** argv) {
     {
+        import deathnote : leaveDeathNotes;
+        leaveDeathNotes("ground");
+    }
+    {
         import standing : standWhereStarted;
         standWhereStarted("ground", argv);
     }
@@ -57,6 +61,10 @@ extern (C) int main(int argc, const(char)** argv) {
         if (cmd == "heard") {
             import say : handleHeard;
             return handleHeard(argc, argv);
+        }
+        if (cmd == "retract") {
+            import say : handleRetract;
+            return handleRetract(argc, argv);
         }
         if (cmd == "collected") {
             import collected : handleCollected;
@@ -123,6 +131,10 @@ extern (C) int main(int argc, const(char)** argv) {
         if (cmd == "behind") {
             import behind : handleBehind;
             return handleBehind();
+        }
+        if (cmd == "handed") {
+            import handed : handleHanded;
+            return handleHanded(argc >= 3 ? argv[2][0 .. argLen(argv[2])] : "");
         }
         if (cmd == "decay") {
             import decay : decayDb;

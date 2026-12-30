@@ -47,7 +47,8 @@ const(char)[] holderName(int pid, char[] dest) {
     // A process's whole argument area, its environment in it; a hook's runs to
     // several kilobytes.
     __gshared char[262144] args = 0;
-    auto got = argsOf(pid, args[]);
+    const(char)[][2] first2;
+    auto got = argsOf(pid, args[], first2[]);
     size_t n;
     void put(const(char)[] s) {
         foreach (c; s) {
@@ -77,10 +78,9 @@ const(char)[] holderName(int pid, char[] dest) {
     return dest[0 .. n];
 }
 
-// The first two arguments the process was started with, read from the kernel;
-// empty when it will not say.
-private const(char)[][] argsOf(int pid, char[] buf) {
-    __gshared const(char)[][2] out_;
+// 「[Opus 5.6] The first arguments the process was started with, as many as out_ holds, read」
+// 「[Opus 5.6] from the kernel; empty when it will not say.」
+const(char)[][] argsOf(int pid, char[] buf, const(char)[][] out_) {
     size_t len;
     version (OSX) {
         enum CTL_KERN = 1;
@@ -111,10 +111,14 @@ private const(char)[][] argsOf(int pid, char[] buf) {
         snprintf(path.ptr, path.length, "/proc/%d/cmdline", pid);
         auto fd = open(path.ptr, 0);
         if (fd < 0) return out_[0 .. 0];
-        auto r = read(fd, buf.ptr, buf.length);
+        // 「[Opus 5.6] One read hands back a part of a long command line.」
+        while (len < buf.length) {
+            auto r = read(fd, buf.ptr + len, buf.length - len);
+            if (r <= 0) break;
+            len += cast(size_t) r;
+        }
         close(fd);
-        if (r <= 0) return out_[0 .. 0];
-        len = cast(size_t) r;
+        if (len == 0) return out_[0 .. 0];
         size_t i, found;
         while (i < len && found < out_.length) {
             auto start = i;

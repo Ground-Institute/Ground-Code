@@ -57,6 +57,11 @@ in
       # 「[Opus 5.5, Fable 5.2] pull request. press joins every note to its case or stops naming the」
       # 「[Opus 5.5, Fable 5.2] file and line, so a pull request whose notes cannot be set is red.」
       { run = "nix develop .#default --command sh -c 'make press && ./tools/press'"; }
+      # "like, the issue will not go away"
+      # 「[Fable 5.2] The sand for every platform a node builds comets for, by the goal the node runs.」
+      # 「[Fable 5.2] From ground 90b98fb to 2026-12-23 no comet compiled for a current ground, and」
+      # 「[Fable 5.2] nothing here said so: the node compiled by a copy of the flags that ground had left.」
+      { run = "nix develop .#default --command make sands"; }
     ];
 
     test = onBoth [

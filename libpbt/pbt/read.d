@@ -196,6 +196,61 @@ bool items(S)(S s, Value v, const(char)[][] into, ref size_t n, ref Bad bad) {
     return true;
 }
 
+/// 「[Opus 5.6] Whether an include stands here: a word and a value, with no colon and no block.」
+bool atInclude(const(char)[] s, size_t pos) {
+    return s[pos .. wordEnd(s, pos)] == "include";
+}
+
+/// 「[Opus 5.5] A field with its value, or a block up to just past its {. A block's name is bare」
+/// 「[Opus 5.5] or quoted, service "devkq" as service devkq, and a list follows its word with or」
+/// 「[Opus 5.5] without a colon, follows ["k-stack"] as follows: ["k-stack"].」
+/// 「[Opus 5.6] An eval says its command between its name and its {: val is the command, and field is false.」
+struct Statement {
+    const(char)[] word;
+    const(char)[] name;
+    bool field;
+    Value val;
+}
+
+bool statement(const(char)[] s, ref size_t pos, ref Statement st, ref Bad bad) {
+    const at = pos;
+    pos = wordEnd(s, pos);
+    if (pos == at) return wrong(bad, "a word is missing", at);
+    st.word = baseOf(s[at .. pos]);
+    skipSpace(s, pos);
+    if (pos < s.length && s[pos] == ':') {
+        st.word = s[at .. pos];
+        while (st.word.length && isSpace(st.word[$ - 1])) st.word = st.word[0 .. $ - 1];
+        st.field = true;
+        pos++;
+        return value(s, pos, st.val, bad);
+    }
+    if (pos < s.length && s[pos] == '[') {
+        st.word = s[at .. wordEnd(s, at)];
+        st.field = true;
+        return value(s, pos, st.val, bad);
+    }
+    if (isNameStart(s, pos)) {
+        const from = pos;
+        pos = wordEnd(s, pos);
+        st.name = s[from .. pos];
+        skipSpace(s, pos);
+    } else if (pos < s.length && s[pos] == '"') {
+        const from = pos;
+        if (!skipQuoted(s, pos, bad)) return false;
+        st.name = s[from + 1 .. pos - 1];
+        skipSpace(s, pos);
+    }
+    if (st.word == "eval" && pos < s.length && (s[pos] == '"' || s[pos] == '`')) {
+        if (!value(s, pos, st.val, bad)) return false;
+        skipSpace(s, pos);
+    }
+    if (pos >= s.length) return wrong(bad, "a block is not opened", at);
+    if (s[pos] != '{') return wrong(bad, "a field has no colon", at);
+    pos++;
+    return true;
+}
+
 /// 「[Opus 5.5] A number of seconds, minutes or hours, as 30s, 5m or 1h, in seconds; -1 for anything else.」
 int seconds(const(char)[] s) {
     if (s.length < 2) return -1;

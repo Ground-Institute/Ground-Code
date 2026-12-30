@@ -355,6 +355,28 @@ ptrdiff_t formatInto(const(char)[] s, char[] out_) {
             skipBlank(s, pos);
         }
 
+        // 「[Fable 5.2] eval <name> "<command>" {: the command stands in the head, as written.」
+        if (head == "eval" && name.length > 0 && pos < s.length && (s[pos] == '"' || s[pos] == '`')) {
+            auto command = scalar(s, pos);
+            if (command is null) return -1;
+            skipBlank(s, pos);
+            if (pos >= s.length || s[pos] != '{' || depth >= DEPTH) return -1;
+            pos++;
+            w.indent(depth);
+            w.put(head);
+            w.put(" ");
+            w.put(name);
+            w.put(" ");
+            w.put(command);
+            w.put(" {");
+            trailing(s, pos, w);
+            w.put("\n");
+            ritualBody[depth] = false;
+            depth++;
+            opened = true;
+            continue;
+        }
+
         if (pos < s.length && s[pos] == '{') {
             pos++;
             if (depth > 0 && ritualBody[depth - 1]) {

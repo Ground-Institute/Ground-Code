@@ -78,7 +78,6 @@ struct ParsedControl {
     int deferSec;
     int interval;
     int commentRun;
-    bool timing;
     string[8] paramKeys;
     string[8] paramValues;
     ubyte paramCount;
@@ -193,12 +192,33 @@ struct ParsedAttestation {
     string project;
 }
 
+// "i see, as to formalise eval ?"
+// 「[Fable 5.2] A question with a name: the command ground runs, and what it asks in words. Yes is exit 0.」
+struct ParsedEval {
+    string name;
+    string eval;
+    // "why isnt it just"
+    // ""description""
+    string description;
+    // "i would want to see that next to the file"
+    // 「[Opus 5.6] The .py its command was put in from, whose it is, its version and what that says. None of」
+    // 「[Opus 5.6] these for a command written in the pbt.」
+    string file;
+    string fileRepo;
+    string fileVersion;
+    string fileText;
+    // 「[Fable 5.2] A field this eval named that no eval has, carried as a rite's is.」
+    string badKey;
+}
+
 // A rite is a command and a verdict. `cmd` is the only required field.
 struct ParsedRite {
     string name;
     // "to me its eval" — the operation. `pass`, `catch`, `goto`, `to`, `wait`
     // and `mic` are what the writer changes its default behaviour with.
     string eval;
+    // 「[Fable 5.2] The eval this rite names where it carries none: a bare word after `eval:`.」
+    string named;
     // "a different rite that runs a tool unconditionally". Fires once when the
     // rite is entered, before the agent has the mic. A non-zero halts.
     string run;
@@ -304,6 +324,14 @@ struct ParsedSentry {
 // 「[Opus 5.5] The qntx { } block and its reader, in a module of their own for ground code.」
 public import qntxblock : ParsedQntx, parseQntxBlock;
 
+// 「[Opus 5.6] The levels `claude --effort` takes, lowest first.」
+immutable string[5] EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+bool isEffort(const(char)[] word) {
+    foreach (e; EFFORTS) if (e == word) return true;
+    return false;
+}
+
 // A ritual is the only thing that can be invoked, and it lives inside the
 // project whose env its rites read.
 struct ParsedRitual {
@@ -324,7 +352,19 @@ struct ParsedRitual {
     // "the parameter is the rite" — where a live performance goes when the
     // ritual fires again. Empty is every fire a performance of its own.
     string regoto;
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    string effort;
+    // "lets chamnge the default to fresh"
+    // "and name the opt in perpetual"
+    string perpetual;
     string badKey;
+    // "i need to be able to tell what version a ritual was given ritual performances"
+    // 「[Opus 5.6] The file it was read from, and that file's version: the id git gives its bytes.」
+    string pbt;
+    string pbtRepo;  // owner/repo, empty where nothing says it
+    string pbtVersion;
+    // "but what if its not git tracked"
+    string pbtText;
     ParsedRiteRef[16] refs;
     size_t refCount;
 }
@@ -332,6 +372,8 @@ struct ParsedRitual {
 struct ParseResult {
     ParsedRites[32] rites;
     size_t ritesCount;
+    ParsedEval[32] evals;
+    size_t evalCount;
     ParsedRitual[32] rituals;
     size_t ritualCount;
     ParsedScope[pbtCounts.totalScopes + 1 + fixtureRoom] scopes;
@@ -499,7 +541,51 @@ Wrong validatePermissions(PR)(const PR r) {
     return Wrong.init;
 }
 
+// 「[Fable 5.2] Whether a word is one a rite changes its eval's behaviour with.」
+private bool isWalkWord(const(char)[] key) {
+    static immutable string[9] words = ["pass", "catch", "goto", "to", "wait", "grace", "msg", "mic", "run"];
+    foreach (w; words) if (key == w) return true;
+    return false;
+}
+
 Wrong validateRituals(PR)(const PR r) {
+    // 「[Fable 5.2] A name is one eval's: every pbt is folded into one parse.」
+    foreach (i; 0 .. r.evalCount)
+        foreach (j; i + 1 .. r.evalCount)
+            if (r.evals[i].name == r.evals[j].name)
+                return wrong("eval ", r.evals[i].name, " is declared twice");
+
+    foreach (i; 0 .. r.evalCount) {
+        import rite : launders;
+        auto e = r.evals[i];
+        // "because its evaluated, and its up to the writer of the rite to change default eval behaviour through to: goto: pass: etc"
+        if (isWalkWord(e.badKey))
+            return wrong("eval ", e.name, ": `", e.badKey,
+                         "` is a rite's word. The rite that asks says what the answer does");
+        if (e.badKey.length > 0)
+            return wrong("eval ", e.name, ": unknown field `", e.badKey, "`");
+        if (e.file.length > 0 && e.fileVersion.length == 0)
+            return wrong("eval ", e.name, ": ", e.file, " is not in the sand. wind puts it there");
+        if (e.eval.length == 0)
+            return wrong("eval ", e.name, ": runs nothing. An eval has a command, or the file that holds it");
+        if (e.description.length == 0)
+            return wrong("eval ", e.name, ": describes nothing. A named eval carries its `description`");
+        if (launders(e.eval))
+            return wrong("eval ", e.name, ": writes its own exit code. Let the tool answer");
+    }
+
+    // 「[Fable 5.2] A rite naming no eval asks nothing anyone wrote.」
+    foreach (i; 0 .. r.ritesCount) {
+        foreach (j; 0 .. r.rites[i].riteCount) {
+            auto asked = r.rites[i].rites[j].named;
+            if (asked.length == 0) continue;
+            bool found = false;
+            foreach (k; 0 .. r.evalCount) if (r.evals[k].name == asked) found = true;
+            if (!found)
+                return wrong("rite ", r.rites[i].rites[j].name, ": no eval named ", asked);
+        }
+    }
+
     // "within a rites block, rite should be unique, yes. but in my mental
     // image, you can have a same name rite in multiple RITES"
     foreach (i; 0 .. r.ritesCount) {
@@ -518,6 +604,13 @@ Wrong validateRituals(PR)(const PR r) {
         if (r.rituals[i].badKey.length > 0)
             return wrong("ritual ", r.rituals[i].name, ": unknown field `",
                          r.rituals[i].badKey, "`");
+        auto e = r.rituals[i].effort;
+        if (e.length > 0 && !isEffort(e))
+            return wrong("ritual ", r.rituals[i].name, ": effort is low, medium, high, xhigh or max, and `",
+                         e, "` is none of them");
+        auto on = r.rituals[i].perpetual;
+        if (on.length > 0 && on != "true" && on != "false")
+            return wrong("ritual ", r.rituals[i].name, ": perpetual is true or false, and `", on, "` is neither");
     }
 
     // A field no rite has. `cmd` gets its own line because it is a real word
@@ -546,7 +639,7 @@ Wrong validateRituals(PR)(const PR r) {
                 return wrong("rite ", rt.name, ": `noul` and `choice` are two answers to one question");
             if (rt.score.length > 0 && rt.choice.length > 0)
                 return wrong("rite ", rt.name, ": `score` and `choice` are two answers to one question");
-            if (rt.eval.length > 0)
+            if (rt.eval.length > 0 || rt.named.length > 0)
                 return wrong("rite ", rt.name, ": `", jev, "` and `eval` are two answers to one question");
             if (rt.dispatch.length > 0)
                 return wrong("rite ", rt.name, ": `", jev, "` and `dispatch` are two answers to one question");
@@ -603,7 +696,7 @@ Wrong validateRituals(PR)(const PR r) {
     foreach (i; 0 .. r.ritesCount) {
         foreach (j; 0 .. r.rites[i].riteCount) {
             auto rr = r.rites[i].rites[j];
-            if (rr.dispatch.length == 0 || rr.eval.length == 0) continue;
+            if (rr.dispatch.length == 0 || (rr.eval.length == 0 && rr.named.length == 0)) continue;
             return wrong("rite ", rr.name,
                          ": dispatch is not asked, so it cannot carry an eval");
         }
@@ -846,7 +939,6 @@ ScopeSet buildScopes(alias holds = holdsNone)(const ParseResult parsed, string e
 
             c.interval = pc.interval;
             c.commentRun = pc.commentRun;
-            c.timing = pc.timing;
             c.stropIdx = pc.stropIdx;
 
             if (pc.delayHandler.length > 0 || pc.deliverHandler.length > 0) {
@@ -923,14 +1015,30 @@ ScopeSet mergeScopes(const ScopeSet* a, const ScopeSet* b, const ScopeSet* c) {
 // pbt wins: `key value` on a line, blocks for nesting, quotes only when needed.
 // Human-writeable, LLM-writeable, machine-parseable. No ceremony.
 
-ParseResult parsePbt(string input) {
+// 「[Opus 5.6] pbts is every file under its version, as wind read it: what each ritual's file said.」
+ParseResult parsePbt(string input, string pbts = "") {
     ParseResult result;
     size_t pos = 0;
+    string pbt, pbtRepo, pbtVersion, pbtText;
+    size_t stamped;
 
     while (pos < input.length) {
+        for (; stamped < result.ritualCount; stamped++) {
+            result.rituals[stamped].pbt = pbt;
+            result.rituals[stamped].pbtRepo = pbtRepo;
+            result.rituals[stamped].pbtVersion = pbtVersion;
+            result.rituals[stamped].pbtText = pbtText;
+        }
         skipWS(input, pos);
         if (pos >= input.length) break;
 
+        // 「[Opus 5.6] wind's line above each file: #pbt <version> <owner/repo, or -> <name> (tools/stamp.d).」
+        if (input.length - pos > 5 && input[pos .. pos + 5] == "#pbt ") {
+            pos += 5;
+            readStamp(input, pos, pbtVersion, pbtRepo, pbt);
+            pbtText = textOf(pbts, pbtVersion);
+            continue;
+        }
         if (input[pos] == '#') { skipLine(input, pos); continue; }
 
         auto word = readWord(input, pos);
@@ -990,6 +1098,27 @@ ParseResult parsePbt(string input) {
             assert(result.ritesCount < result.rites.length, "Rites group overflow");
             result.rites[result.ritesCount] = parseRites(input, pos, groupName);
             result.ritesCount++;
+        } else if (wm.base == "eval") {
+            // "and eval eval is also weird"
+            // "why not like this"
+            // 「[Fable 5.2] eval <name> "<command>" { description: "..." }」
+            skipWS(input, pos);
+            assert(isNameStart(input, pos), "an eval is named: eval <name> \"<command>\" { }");
+            auto evalName = readWord(input, pos);
+            skipWS(input, pos);
+            // 「[Opus 5.6] eval <name> { file: "<name>.py" ... } is what is written where the command is in a」
+            // 「[Opus 5.6] file, and by the time ground parses sand wind has put it here, quoted as any other.」
+            string command;
+            if (pos < input.length && input[pos] != '{') {
+                assert(input[pos] == '"' || input[pos] == '`',
+                       "an eval's command follows its name, quoted: eval <name> \"<command>\" { }");
+                command = readValue(input, pos);
+                skipWS(input, pos);
+            }
+            expect(input, pos, '{');
+            assert(result.evalCount < result.evals.length, "Eval overflow");
+            result.evals[result.evalCount] = parseEval(input, pos, evalName, command, pbts);
+            result.evalCount++;
         } else if (wm.base == "models") {
             skipWS(input, pos);
             expect(input, pos, '{');
@@ -1040,13 +1169,50 @@ ParseResult parsePbt(string input) {
             skipWS(input, pos);
             cast(void) readValue(input, pos);
         } else {
-            assert(0, "Expected 'scope', 'permission', 'control', 'project', 'attestation', 'rites', 'models', 'sentry', 'org', 'person', 'laye', or 'include'");
+            assert(0, "Expected 'scope', 'permission', 'control', 'project', 'attestation', 'rites', 'eval', 'models', 'sentry', 'org', 'person', 'laye', or 'include'");
         }
+    }
+    for (; stamped < result.ritualCount; stamped++) {
+        result.rituals[stamped].pbt = pbt;
+        result.rituals[stamped].pbtRepo = pbtRepo;
+        result.rituals[stamped].pbtVersion = pbtVersion;
+        result.rituals[stamped].pbtText = pbtText;
     }
     return result;
 }
 
 private:
+
+// 「[Opus 5.6] The rest of a line wind stamps a file with: <version> <owner/repo, or -> <name> (tools/stamp.d).」
+void readStamp(string input, ref size_t pos, ref string version_, ref string repo, ref string name) {
+    enum says = "a stamp names a version, a repository and a file";
+    auto from = pos;
+    skipLine(input, pos);
+    auto line = input[from .. pos];
+    while (line.length > 0 && line[$ - 1] == '\n') line = line[0 .. $ - 1];
+    assert(line.length > 41 && line[40] == ' ', says);
+    version_ = line[0 .. 40];
+    size_t cut = 41;
+    while (cut < line.length && line[cut] != ' ') cut++;
+    assert(cut + 1 < line.length, says);
+    repo = line[41 .. cut] == "-" ? "" : line[41 .. cut];
+    name = line[cut + 1 .. $];
+}
+
+// 「[Opus 5.6] Entries of <version> <length>, a line break, the text and a line break.」
+string textOf(string pbts, string wanted) {
+    size_t at;
+    while (at < pbts.length) {
+        auto id = pbts[at .. at + 40];
+        at += 41;
+        size_t n;
+        for (; pbts[at] != '\n'; at++) n = n * 10 + (pbts[at] - '0');
+        at++;
+        if (id == wanted) return pbts[at .. at + n];
+        at += n + 1;
+    }
+    return "";
+}
 
 import lexer : skipWS, skipLine, expect, colon, splitMode, readWord, readName, readValue, parseInt;
 import pbt.read : isNameStart;
@@ -1847,7 +2013,6 @@ public ParsedControl parseControl(ref string input, ref size_t pos, ref ParseRes
             case "defer_sec":       c.deferSec = parseInt(val); break;
             case "interval":        c.interval = parseInt(val); break;
             case "comment_run":     c.commentRun = parseInt(val); break;
-            case "timing":          c.timing = (val == "true"); break;
             case "stop":
             case "posttool":
                 if (val is null) {
@@ -2000,6 +2165,8 @@ ParsedRitual parseRitual(ref string input, ref size_t pos, string name, string p
                 if (refName == "system") r.system = val;
                 else if (refName == "tree") r.tree = val;
                 else if (refName == "regoto") r.regoto = val;
+                else if (refName == "effort") r.effort = val;
+                else if (refName == "perpetual") r.perpetual = val;
                 else r.badKey = refName;
                 continue;
             }
@@ -2146,6 +2313,41 @@ ParsedRites parseRites(ref string input, ref size_t pos, string groupName) {
     assert(0, "Unterminated rites block");
 }
 
+// 「[Fable 5.2] The block holds what is said about the eval. A field it does not have is recorded」
+// 「[Fable 5.2] and refused in validateRituals, by name, as a rite's is.」
+ParsedEval parseEval(ref string input, ref size_t pos, string name, string command, string pbts) {
+    ParsedEval e;
+    e.name = name;
+    e.eval = command;
+    while (pos < input.length) {
+        skipWS(input, pos);
+        if (pos >= input.length) break;
+        // 「[Opus 5.6] wind's line where the file field stood.」
+        if (input.length - pos > 4 && input[pos .. pos + 4] == "#py ") {
+            pos += 4;
+            readStamp(input, pos, e.fileVersion, e.fileRepo, e.file);
+            e.fileText = textOf(pbts, e.fileVersion);
+            continue;
+        }
+        if (input[pos] == '#') { skipLine(input, pos); continue; }
+        if (input[pos] == '}') { pos++; return e; }
+
+        auto key = readWord(input, pos);
+        skipWS(input, pos);
+        colon(input, pos);
+        skipWS(input, pos);
+        auto val = readValue(input, pos);
+        if (val is null) {
+            while (pos < input.length && input[pos] != ']') pos++;
+            if (pos < input.length) pos++;
+        }
+        if (key == "description") e.description = val;
+        else if (key == "file") e.file = val;
+        else if (e.badKey.length == 0) e.badKey = key;
+    }
+    assert(0, "Unterminated eval block");
+}
+
 ParsedRite parseRite(ref string input, ref size_t pos, string name) {
     ParsedRite r;
     r.name = name;
@@ -2225,9 +2427,13 @@ ParsedRite parseRite(ref string input, ref size_t pos, string name) {
             continue;
         }
 
+        // 「[Fable 5.2] A quoted value is a command carried; a bare word names an eval.」
+        bool bare = pos < input.length && input[pos] != '"' && input[pos] != '`';
         auto val = readValue(input, pos);
         switch (key) {
-            case "eval": r.eval = val; break;
+            case "eval":
+                if (bare) r.named = val; else r.eval = val;
+                break;
             case "run":  r.run = val; break;
             case "dispatch": r.dispatch = val; break;
             case "inputs":   r.inputs = val; break;

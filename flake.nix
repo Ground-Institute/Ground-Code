@@ -45,8 +45,8 @@
               echo "${version}" > .version
               date -u +%Y-%m-%dT%H:%M:%SZ > .builddate
               mkdir -p tools
-              # The Makefile's wind rule is the one list of wind's files. A copy
-              # of it here fell behind and CI linked wind without openapi.d.
+              # The Makefile's wind rule says how wind is built. A copy of it
+              # here fell behind and CI linked wind without openapi.d.
               make wind
               # --config=production must match the Makefile. Without it the
               # shipped binary is built from a source set that includes
@@ -363,7 +363,8 @@
           default = pkgs.mkShell {
             # dub asks pkg-config for each lib. Without the pinned one in the
             # shell it asked Homebrew's, which named an x86_64 libgit2.
-            buildInputs = [ pkgs.ldc pkgs.sqlite pkgs.curl pkgs.libgit2 pkgs.libsodium pkgs.dub pkgs.pkg-config pkgs.python3 (acpLib system) ] ++ mcpLibs system ++ phoneLibs pkgs;
+            # 「[Fable 5.2] lld links the sand for a platform that is not this one (make sand-for).」
+            buildInputs = [ pkgs.ldc pkgs.lld_21 pkgs.sqlite pkgs.curl pkgs.libgit2 pkgs.libsodium pkgs.dub pkgs.pkg-config pkgs.python3 (acpLib system) ] ++ mcpLibs system ++ phoneLibs pkgs;
           };
         }
       );

@@ -122,3 +122,47 @@ unittest {
     assert(!commandNamesPerson("/tmp", "gh pr list").fired);
     g_input = null;
 }
+
+// 「[Opus 5.6] --- pushNamesPerson ---」
+// 「[Opus 5.6] A branch the remote has not seen, on a main that went on without it: what main took out since is」
+// 「[Opus 5.6] no line the branch adds. On 2026-12-30 a push was refused over four such lines, in files neither」
+// 「[Opus 5.6] the branch nor the one it stands on had touched.」
+unittest {
+    import control_handlers : pushNamesPerson;
+    import libgit2_test : scratch, sh;
+    auto root = scratch("push-behind");
+    auto r = root.text();
+    void git(A...)(A args) { sh("git -C '", r, "' -c user.name=ground -c user.email='", ALLOWED[0], "' ", args); }
+
+    sh("git init -q -b main '", r, "'");
+    sh("printf 'write to " ~ GMAIL ~ "\\n' > '", r, "/people.txt'");
+    git("add people.txt");
+    git("commit -q -m c1");
+    git("checkout -q -b behind");
+    sh("printf 'an apple\\n' > '", r, "/fruit.txt'");
+    git("add fruit.txt");
+    git("commit -q -m c2");
+    git("checkout -q main");
+    sh("printf 'write to nobody\\n' > '", r, "/people.txt'");
+    git("add people.txt");
+    git("commit -q -m c3");
+    git("update-ref refs/remotes/origin/main main");
+    git("checkout -q behind");
+    assert(!pushNamesPerson(r, "git push -u origin behind").fired, "what main took out is not added by the branch");
+
+    // 「[Opus 5.6] An address the branch does add is refused, in a commit before its last too.」
+    sh("printf 'and to " ~ GMAIL ~ "\\n' >> '", r, "/fruit.txt'");
+    git("add fruit.txt");
+    git("commit -q -m c4");
+    sh("printf 'a pear\\n' > '", r, "/more.txt'");
+    git("add more.txt");
+    git("commit -q -m c5");
+    auto v = pushNamesPerson(r, "git push -u origin behind");
+    assert(v.fired && v.observed == "push refused: an added line carries 1 mail address; write the fixture instead.", v.observed);
+
+    // 「[Opus 5.6] A history that shares nothing with main began nowhere on it, and is read whole against it.」
+    git("checkout -q --orphan alone");
+    git("commit -q -m c6");
+    assert(pushNamesPerson(r, "git push -u origin alone").fired, "a branch with no beginning on main is still read");
+    sh("rm -rf '", r, "'");
+}

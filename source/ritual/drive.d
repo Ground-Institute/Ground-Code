@@ -4,7 +4,7 @@ module ritual.drive;
 
 import ritual.position : RitualState;
 import ritual.resolve : flatten;
-import ritual.run : advance, briefing, opensRite, movesWalk;
+import ritual.run : advance, briefing, opensRite, movesWalk, movedKey, openKey;
 import ritual.store : readPositionAt;
 import rite : Verdict;
 
@@ -165,9 +165,10 @@ int handleDrive(int argc, const(char)** argv) {
     // Driver 75014 ended with nothing written anywhere. A signal this one can
     // catch leaves a note of which, for the sweep that finds it gone.
     {
-        import ritual.deathnote : armDeathNote;
+        import deathnote : armDeathNote, deathNoteFor;
         import sky : getpid;
         armDeathNote(getpid());
+        deathNoteFor("", perfId);
     }
 
     alias parsed = parsedOnce;
@@ -472,7 +473,8 @@ int handleDrive(int argc, const(char)** argv) {
         foreach (i; 0 .. parsed.ritualCount) {
             if (parsed.rituals[i].name != found.p.ritual) continue;
             auto flat = flatten(parsed, i);
-            auto res = advance(db, found.p.agentSession, found.p, flat, cast(long) time(null),
+            auto askedAt = cast(long) time(null);
+            auto res = advance(db, found.p.agentSession, found.p, flat, askedAt,
                                shell.script);
             if (!res.ran) break;
 
@@ -513,14 +515,17 @@ int handleDrive(int argc, const(char)** argv) {
             // A rite the agent has not met, said to the agent. Its watcher
             // delivers this as a wake — the driver otherwise notices a stall
             // every fifteen seconds and tells nobody.
-            if (opensRite(res) && found.p.agentSession.length > 0)
-                writeNote(db, found.p.agentSession, "rite-open",
-                          briefing(found.p, flat).text());
+            if (opensRite(res) && found.p.agentSession.length > 0) {
+                auto stood = found.p;
+                stood.checkedAt = askedAt;
+                writeNote(db, found.p.agentSession, openKey(found.p).text(),
+                          briefing(stood, flat, true).text());
+            }
 
             if (movesWalk(res, found.p)) {
                 moved = true;
                 if (found.p.agentSession.length > 0)
-                    writeNote(db, found.p.agentSession, "ritual-moved",
+                    writeNote(db, found.p.agentSession, movedKey(res.after).text(),
                               briefing(res.after, flat).text());
             }
 

@@ -138,7 +138,11 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     }
     tSaid = usecNow();
 
+    // "i need to be able to say gates off"
+    import gates : gatesOff;
+    immutable lifted = gatesOff(sessionId);
     foreach (ref sc; userPromptScopes) {
+        if (lifted) break;
         if (!scopeMatches(sc, cwd))
             continue;
         foreach (ref c; sc.controls) {

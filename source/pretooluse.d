@@ -942,7 +942,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
                 if (db !is null) {
                     auto held = modelOf(db, sessionId).model();
                     auto n = held.length < modelBuf.length ? held.length : modelBuf.length;
-                    modelBuf[0 .. n] = held[0 .. n];
+                    foreach (i, ch; held[0 .. n]) modelBuf[i] = ch;
                     sessionModel = modelBuf[0 .. n];
                 }
             }
@@ -1328,6 +1328,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
         mcpMsgBuf = Buf.init;
 
         foreach (ref sc; allScopes) {
+            if (rewritesLifted) break;
             if (sc.mcpTool.length == 0) continue;
             if (!scopeMatches(sc, cwd)) continue;
             // Check tool name ends with __<mcpTool>
@@ -1398,7 +1399,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
             if (db !is null) {
                 auto held = modelOf(db, sessionId).model();
                 auto n = held.length < fileModelBuf.length ? held.length : fileModelBuf.length;
-                fileModelBuf[0 .. n] = held[0 .. n];
+                foreach (i, ch; held[0 .. n]) fileModelBuf[i] = ch;
                 fileModel = fileModelBuf[0 .. n];
             }
         }

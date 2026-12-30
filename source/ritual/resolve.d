@@ -168,6 +168,8 @@ struct FlatRite {
     string group;
     string name;
     string eval;
+    // 「[Fable 5.2] What a named eval asks, in words. Empty for an eval the rite carries.」
+    string description;
     // Run before the agent has the mic, once per entry into the rite.
     string run;
     // "<owner>/<repo> <workflow>", and the fragment whose lines become -f.
@@ -205,6 +207,11 @@ struct Flattened {
     size_t count;
     // spawnScript is built from the walk, not from the pbt.
     string system;
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    string effort;
+    // "lets chamnge the default to fresh"
+    // "and name the opt in perpetual"
+    bool perpetual;
     // Ritual, project, top level: the nearest first.
     ParsedModels[3] models;
     // The same three layers, for where a performance reports.
@@ -307,6 +314,8 @@ Flattened flatten(PR)(auto ref const PR r, size_t ritualIdx) {
     if (ritualIdx >= r.ritualCount) return f;
     auto rit = r.rituals[ritualIdx];
     f.system = rit.system;
+    f.effort = rit.effort;
+    f.perpetual = rit.perpetual == "true";
     f.models[0] = rit.models;
     f.models[2] = r.models;
     f.sentry[0] = rit.sentry;
@@ -341,6 +350,14 @@ Flattened flatten(PR)(auto ref const PR r, size_t ritualIdx) {
                 fr.group = grp.name;
                 fr.name = src.name;
                 fr.eval = src.eval;
+                // 「[Fable 5.2] A rite that names an eval walks with that eval's command and question.」
+                if (src.named.length > 0)
+                    foreach (ei; 0 .. r.evalCount) {
+                        if (r.evals[ei].name != src.named) continue;
+                        fr.eval = r.evals[ei].eval;
+                        fr.description = r.evals[ei].description;
+                        break;
+                    }
                 fr.run = src.run;
                 fr.dispatch = src.dispatch;
                 fr.inputs = src.inputs;
@@ -440,6 +457,11 @@ struct ModelInputs {
     long fiveTenths;
     bool sevenKnown;
     long sevenTenths;
+    bool fableKnown;
+    long fableTenths;
+    // 「[Opus 5.6] The week resets today, and then it lowers no effort (effort.d resetsToday).」
+    bool sevenResetsToday;
+    bool fableResetsToday;
 }
 
 struct ModelChoice {
@@ -487,6 +509,22 @@ ModelChoice resolveModel(const ParsedModels[3] layers, const ModelInputs i) {
     }
     c.model = DEFAULT_MODEL;
     return c;
+}
+
+// "Ground has no word for a ritual's effort (it passes a model only)"
+// 「[Opus 5.6] What a ritual says, or what the week that governs its model asks where that is lower: a flag」
+// 「[Opus 5.6] stands over the model's own setting, which is where the windows write (effort.d).」
+const(char)[] effortOf(const(char)[] said, const(char)[] model, const ModelInputs i) {
+    import effort : wantedFor, FABLE_LOW_AT, ACCOUNT_LOW_AT;
+    import control_handlers : modelExempt;
+    import proto : EFFORTS;
+    if (said.length == 0) return "";
+    auto asked = modelExempt(model, "fable")
+        ? wantedFor(i.fableKnown && !i.fableResetsToday ? i.fableTenths : -1, FABLE_LOW_AT)
+        : wantedFor(i.sevenKnown && !i.sevenResetsToday ? i.sevenTenths : -1, ACCOUNT_LOW_AT);
+    if (asked.length == 0) return said;
+    foreach (e; EFFORTS) if (e == said || e == asked) return e;
+    return said;
 }
 
 // "the same rules for ritual agents should apply to subagents, they should cohere"

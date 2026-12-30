@@ -63,12 +63,17 @@ Position walking() {
     p.gotos = 2; p.holds = 3; p.evals = 4;
     p.mic = Mic.Agent;
     p.parent = "parent-1";
+    p.pbt = "q-deploy.pbt";
+    p.pbtRepo = "alice/deploys";
+    p.pbtVersion = "ce013625030ba8dba906f756967f9e9ca394464a";
+    p.pickedUp = "q-deploy-0";
     return p;
 }
 enum s = riteRecord(walking(), "SACRED", Verdict.Hold, 1, "", -1);
 static assert(s.text() ==
     `{"performance":"q-deploy-1","ritual":"q-deploy","rite":"SACRED","verdict":"hold","code":1,"output":"",`
-    ~ `"branch":"main","gotos":2,"holds":3,"evals":4,"mic":"agent","parent":"parent-1"}`, s.text());
+    ~ `"branch":"main","gotos":2,"holds":3,"evals":4,"mic":"agent","parent":"parent-1",`
+    ~ `"pbt":"q-deploy.pbt","pbt_repo":"alice/deploys","pbt_version":"ce013625030ba8dba906f756967f9e9ca394464a","picked_up":"q-deploy-0"}`, s.text());
 
 // --- The row ---
 

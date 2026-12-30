@@ -1,12 +1,13 @@
 module ritual.record;
 
 import rite : Verdict;
+import ritual.evalfile : EVAL_FILES_MAX;
 import ritual.position : Position;
 
 // The record a rite leaves behind. Without it nothing outside the ritual can
 // tell that anything happened at all.
 struct RiteAttrs {
-    char[6144] buf = 0;
+    char[6144 + EVAL_FILES_MAX] buf = 0;
     size_t len;
     const(char)[] text() const return { return buf[0 .. len]; }
 }
@@ -87,7 +88,21 @@ RiteAttrs riteRecord(const Position p, const(char)[] rite, Verdict v, int code,
     a.put(micWord(p.mic));
     a.put(`","parent":"`);
     a.putEscaped(p.parent);
-    a.put(`"}`);
+    a.put(`","pbt":"`);
+    a.putEscaped(p.pbt);
+    a.put(`","pbt_repo":"`);
+    a.putEscaped(p.pbtRepo);
+    a.put(`","pbt_version":"`);
+    a.putEscaped(p.pbtVersion);
+    a.put(`","picked_up":"`);
+    a.putEscaped(p.pickedUp);
+    a.put(`"`);
+    // 「[Opus 5.6] A list already, written by saidFiles. A ritual whose evals name no file says nothing of one.」
+    if (p.evalFiles.length > 0) {
+        a.put(`,"eval_files":`);
+        a.put(p.evalFiles);
+    }
+    a.put(`}`);
     return a;
 }
 

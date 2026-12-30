@@ -87,6 +87,51 @@ bool movesWalk(const ref Advanced res, const Position before) {
     return res.applied && (res.after.current != before.current || res.after.state != RitualState.Live);
 }
 
+// "that is what msg in a rite is for."
+// 「[Fable 5.2] The name the driver's word to the agent is kept under. A word is receipted by its name, so one」
+// 「[Fable 5.2] name for a session was one word for a session: in the ritual box on t, 2026-12-24, performance」
+// 「[Fable 5.2] rca-1798122603 moved six times and the agent was owed the first move only.」
+struct NoteKey {
+    char[160] buf = 0;
+    size_t len;
+    const(char)[] text() const return { return buf[0 .. len]; }
+}
+
+private void put(ref NoteKey k, const(char)[] s) {
+    foreach (c; s) { if (k.len < k.buf.length) k.buf[k.len++] = c; }
+}
+
+private void putNum(ref NoteKey k, size_t v) {
+    char[20] d = 0;
+    size_t n;
+    if (v == 0) d[n++] = '0';
+    while (v > 0) { d[n++] = cast(char)('0' + v % 10); v /= 10; }
+    foreach_reverse (i; 0 .. n) k.put(d[i .. i + 1]);
+}
+
+// 「[Fable 5.2] A move is told once: the revision it was written on is its own.」
+NoteKey movedKey(const Position after) {
+    NoteKey k;
+    k.put("ritual-moved:");
+    k.put(after.id);
+    k.put(":");
+    k.putNum(cast(size_t) after.rev);
+    return k;
+}
+
+// 「[Fable 5.2] A rite that holds is asked again every fifteen seconds, and its word is one for the stay:」
+// 「[Fable 5.2] the rite, and the jumps taken before the walk came to it.」
+NoteKey openKey(const Position held) {
+    NoteKey k;
+    k.put("rite-open:");
+    k.put(held.id);
+    k.put(":");
+    k.putNum(held.current);
+    k.put(":");
+    k.putNum(held.gotos);
+    return k;
+}
+
 Advanced advance(DB)(DB db, const(char)[] sessionId, Position p,
                      const Flattened f, long unixSeconds, const(char)[] shell = "") {
     import rite : prepareRite, runRite, classify;
@@ -405,6 +450,7 @@ Advanced advance(DB)(DB db, const(char)[] sessionId, Position p,
     // The ask that spent the last one still happened, and a row saying fifteen
     // when it was asked sixteen times is a record nobody can check.
     if (spentEvals) moved.evals = p.evals + 1;
+    if (a.verdict == Verdict.Hold) moved.checkedAt = unixSeconds;
 
     // goto is what a caught code does when the rite names somewhere to go.
     if (wantsJump) {
@@ -540,9 +586,12 @@ private void riteSpeaks(DB, R)(DB db, const Position p, const Position moved,
     deliver(db, moved, both(r.to, Receiver.AgentLlm), key.slice(), said.slice());
 }
 
+// 「[Opus 5.6] The longest check written here was 3015 bytes, on 2026-12-29.」
+enum BRIEF_CAP = 8192;
+
 // What an agent is told at the start of a turn.
 struct Brief {
-    char[1024] buf = 0;
+    char[BRIEF_CAP] buf = 0;
     size_t len;
     // The tail is what a cut takes — the eval, the msg, the mic — and the agent
     // acts on the half that arrived. Kept readable, but never silently.
@@ -562,13 +611,38 @@ private void putNum(ref Brief b, size_t v) {
     foreach (i; 0 .. n) b.put(d[n - 1 - i .. n - i]);
 }
 
+// 「[Opus 5.6] The moment, on this machine's clock. A build reads no clock's place, so there it is UTC.」
+private void putClock(ref Brief b, long unix) {
+    long offset = 0;
+    if (!__ctfe) {
+        import core.sys.posix.time : localtime_r;
+        import core.stdc.time : time_t, tm;
+        time_t t = cast(time_t) unix;
+        tm local;
+        if (localtime_r(&t, &local) !is null) offset = local.tm_gmtoff;
+    }
+    auto s = (unix + offset) % 86_400;
+    if (s < 0) s += 86_400;
+    foreach (i, v; [s / 3600, s / 60 % 60, s % 60]) {
+        if (i > 0) b.put(":");
+        if (v < 10) b.put("0");
+        b.putNum(cast(size_t) v);
+    }
+}
+
 // Reported where a briefing is used, since the text still reads as an
 // instruction and nothing about it looks partial.
 bool briefTruncated(const Brief b) { return b.over; }
 
 // A held rite reads the same as a fresh one: holding is not a failure, and an
 // agent told it failed goes looking for something to fix.
-Brief briefing(const Position p, const Flattened f) {
+//
+// "well, the eval description isnt the work right?"
+// "but when it blocks the agent could be told simply what the description is, but you dont start with it."
+// "that is what msg in a rite is for."
+// 「[Fable 5.2] The one rite that reads otherwise held is one that names an eval: fresh it opens with」
+// 「[Fable 5.2] its msg, and held it says the question and the answer that passes.」
+Brief briefing(const Position p, const Flattened f, bool held = false) {
     Brief b;
     if (p.state == RitualState.Done) {
         b.put("Ritual ");
@@ -606,6 +680,8 @@ Brief briefing(const Position p, const Flattened f) {
         b.put("x");
         b.putNum(p.throws);
     }
+    const(char)[] sep = ". ";
+    bool named;
     if (r.dispatch.length > 0) {
         b.put(". Ground is running this rite itself: it dispatches ");
         b.put(r.dispatch);
@@ -616,6 +692,17 @@ Brief briefing(const Position p, const Flattened f) {
         b.put(". Ground runs this rite itself: ");
         b.put(r.run);
         b.put(". Nothing is asked of you");
+    } else if (r.description.length > 0 && (r.pass == 0 || r.pass == 1)) {
+        named = true;
+        if (held) {
+            // "like, think of the rituals pbt that was also meant to be digestable for people and not just agents."
+            // 「[Fable 5.2] A named eval is a question and yes is exit 0, so the rite's pass code is the answer it wants.」
+            b.put(r.pass == 0 ? ". It is met when the answer is yes: " : ". It is met when the answer is no: ");
+            b.put(r.description);
+            // 「[Fable 5.2] On l, 2026-12-23, an agent was told "Does named-eval-proof.txt hold anything?. Write one line":」
+            // 「[Fable 5.2] a question ends itself, and what follows it is not joined by a full stop.」
+            if (r.description[$ - 1] == '?') sep = " ";
+        }
     } else {
         // The rite declares its own pass code. Saying 0 when the rite passes on
         // 1 tells the agent the inverse of the condition, and it acts on that.
@@ -624,17 +711,48 @@ Brief briefing(const Position p, const Flattened f) {
         b.put(": ");
         b.put(r.eval);
     }
-    if (r.msg.length > 0) {
-        b.put(". ");
+    if (r.msg.length > 0 && !(named && held)) {
+        b.put(sep);
         b.put(r.msg);
+        sep = ". ";
     }
     // "if it goes through the mic, it means both the parent and the child
     // agent would be receivers"
     if (r.mic.length > 0) {
-        b.put(". ");
+        b.put(sep);
         b.put(r.mic);
     }
+    if (held && r.eval.length > 0 && r.dispatch.length == 0) putCheck(b, p, r, named);
     return b;
+}
+
+// "I can't see what it checks"
+// "Its check looks stale"
+// 「[Opus 5.6] Said last, since a check may be a script of many lines. A rite that carries its eval said it」
+// 「[Opus 5.6] above, so only the moment is new there.」
+private void putCheck(R)(ref Brief b, const Position p, const R r, bool named) {
+    void next() {
+        auto last = b.len > 0 ? b.buf[b.len - 1] : ' ';
+        b.put(last == '.' || last == '?' || last == '!' ? " " : ". ");
+    }
+    if (p.checkedAt > 0) {
+        next();
+        b.put("Checked at ");
+        b.putClock(p.checkedAt);
+        if (named) b.put(r.pass == 0 ? ", and the answer was no" : ", and the answer was yes");
+    }
+    if (!named) return;
+    next();
+    if (b.len + "The check: ".length + r.eval.length <= b.buf.length) {
+        b.put("The check: ");
+        b.put(r.eval);
+        return;
+    }
+    b.put("The check is ");
+    b.putNum(r.eval.length);
+    b.put(" bytes, more than is said here: it is ");
+    b.put(r.name);
+    b.put("'s eval in the ritual's pbt");
 }
 
 // The command that starts the agent. -w names the tree and ground's own
@@ -773,7 +891,7 @@ SpawnScript reapScript(const(char)[] agentSession) {
 SpawnScript spawnScript(const(char)[] root, const(char)[] treeName,
                         const(char)[] perfId, const(char)[] prompt,
                         const(char)[] system = "", const(char)[] model = "",
-                        const(char)[] resume = "") {
+                        const(char)[] resume = "", const(char)[] effort = "") {
     SpawnScript s;
     s.put("#!/usr/bin/env bash\nset -euo pipefail\ncd ");
     s.putQuoted(root);
@@ -805,6 +923,12 @@ SpawnScript spawnScript(const(char)[] root, const(char)[] treeName,
     if (model.length > 0) {
         s.put("--model ");
         s.putQuoted(model);
+        s.put(" ");
+    }
+    // "Ground has no word for a ritual's effort (it passes a model only)"
+    if (effort.length > 0) {
+        s.put("--effort ");
+        s.putQuoted(effort);
         s.put(" ");
     }
     // Appended rather than replacing: what a ritual declares is what this

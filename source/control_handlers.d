@@ -3,6 +3,7 @@ module control_handlers;
 import matcher : contains;
 import hooks : CheckResult, fires, passes, Control;
 import db : sqlite3, ZBuf;
+import provenance : Fence;
 import queued : PROMPTS_OF, SAID_ORDER;
 
 // Verdict for the approval-gated handlers (commit / merge / kill).
@@ -484,8 +485,8 @@ bool isRustProject(const(char)[] cwd) {
     if (cwd.length == 0) return false;
     __gshared char[512] pathBuf = 0;
     if (cwd.length + 11 >= pathBuf.length) return false;
-    pathBuf[0 .. cwd.length] = cwd[];
-    pathBuf[cwd.length .. cwd.length + 11] = "/Cargo.toml";
+    foreach (i, c; cwd) pathBuf[i] = c;
+    foreach (i, c; "/Cargo.toml") pathBuf[cwd.length + i] = c;
     pathBuf[cwd.length + 11] = 0;
     import core.sys.posix.sys.stat : stat_t, stat;
     stat_t st;
@@ -845,10 +846,11 @@ CheckResult quoteChronology(const(char)[] cwd, const(char)[] input) {
     size_t n = 0;
 
     auto src = extractFilePath(input);
+    auto open = fenceAround(input);
 
     size_t from = 0;
     while (n < MAX_SPANS) {
-        auto sp = nextQuotedSpan(written, from);
+        auto sp = nextQuotedSpan(written, from, src, open);
         if (!sp.ok) break;
         from = sp.end + 1;
         if (!onProseLine(written, sp, src)) continue;
@@ -900,11 +902,12 @@ CheckResult quoteStandsAlone(const(char)[] cwd, const(char)[] input) {
     if (written is null) return passes();
 
     auto src = extractFilePath(input);
+    auto open = fenceAround(input);
 
     __gshared ZBuf observed;
     size_t from = 0;
     while (true) {
-        auto sp = nextQuotedSpan(written, from);
+        auto sp = nextQuotedSpan(written, from, src, open);
         if (!sp.ok) break;
         from = sp.end + 1;
         if (!onProseLine(written, sp, src)) continue;
@@ -921,16 +924,13 @@ CheckResult quoteStandsAlone(const(char)[] cwd, const(char)[] input) {
     return passes();
 }
 
-// True when the span already stands quoted in the file being written. Reading
-// the target costs one open of a file the writer is already touching, and it
-// is the only record of a quote that predates every attestation.
-bool spanStandsInFile(const(char)[] input, const(char)[] span) {
+// 「[Opus 5.6] What the file being written holds now; null when there is none to read.」
+private const(char)[] fileAsItStands(const(char)[] input) {
     import parse : extractFilePath;
     import core.stdc.stdio : fopen, fread, fclose;
-    import zbuf : ZBuf;
 
     auto path = extractFilePath(input);
-    if (path is null || path.length == 0 || path.length > 1000) return false;
+    if (path is null || path.length == 0 || path.length > 1000) return null;
 
     // Copied a character at a time. A slice assignment calls into druntime for
     // _d_array_slice_copy, which -betterC does not link.
@@ -939,19 +939,45 @@ bool spanStandsInFile(const(char)[] input, const(char)[] span) {
     pathBuf[path.length] = 0;
 
     auto f = fopen(&pathBuf[0], "rb");
-    if (f is null) return false;
+    if (f is null) return null;
 
     __gshared char[262144] fileBuf = "";
     auto n = fread(&fileBuf[0], 1, fileBuf.length, f);
     fclose(f);
-    if (n == 0) return false;
+    return n == 0 ? null : fileBuf[0 .. n];
+}
+
+// 「[Opus 5.6] True when the span already stands quoted in the file being written. Reading」
+// 「[Opus 5.6] the target costs one open of a file the writer is already touching, and it」
+// 「[Opus 5.6] is the only record of a quote that predates every attestation.」
+bool spanStandsInFile(const(char)[] input, const(char)[] span) {
+    import zbuf : ZBuf;
+
+    auto file = fileAsItStands(input);
+    if (file is null) return false;
 
     __gshared ZBuf needle;
     needle.reset();
     needle.put("\"");
     needle.put(span);
     needle.put("\"");
-    return contains(fileBuf[0 .. n], needle.slice());
+    return contains(file, needle.slice());
+}
+
+// 「[Opus 5.6] The code fence an edit's words stand in. The edit carries only the lines it」
+// 「[Opus 5.6] changes; the fence around them is in the file. A whole file carries its own.」
+private Fence fenceAround(const(char)[] input) {
+    import parse : extractFilePath, extractOldString;
+    import provenance : fenceAt, isDocument;
+    import scan : indexOf;
+
+    if (!isDocument(extractFilePath(input))) return Fence.init;
+    auto old = extractOldString(input);
+    if (old.length == 0) return Fence.init;
+    auto file = fileAsItStands(input);
+    if (file is null) return Fence.init;
+    auto at = indexOf(file, old);
+    return at < 0 ? Fence.init : fenceAt(file, cast(size_t) at);
 }
 
 enum QUOTE_CLAIMS_MAX = 32;
@@ -967,12 +993,12 @@ struct QuoteClaims {
 // more than one word, and not already standing in the file. Whether anybody
 // did is asked on the node.
 QuoteClaims quoteClaims(const(char)[] written, const(char)[] src,
-                        scope bool delegate(const(char)[] span) standsInFile) {
+                        scope bool delegate(const(char)[] span) standsInFile, Fence open = Fence.init) {
     import provenance : nextQuotedSpan, onProseLine, isWord;
     QuoteClaims c;
     size_t from = 0;
     while (c.count < QUOTE_CLAIMS_MAX) {
-        auto sp = nextQuotedSpan(written, from);
+        auto sp = nextQuotedSpan(written, from, src, open);
         if (!sp.ok) break;
         from = sp.end + 1;
         if (sp.end == sp.start) continue;
@@ -1023,7 +1049,7 @@ CheckResult quoteProvenance(const(char)[] cwd, const(char)[] input) {
     if (written is null) return passes();
     auto src = extractFilePath(input);
 
-    auto claims = quoteClaims(written, src, (const(char)[] span) => spanStandsInFile(input, span));
+    auto claims = quoteClaims(written, src, (const(char)[] span) => spanStandsInFile(input, span), fenceAround(input));
     if (claims.count == 0) return passes();
 
     if (g_sessionId.length == 0) {
@@ -1148,7 +1174,7 @@ CheckResult quoteInCapitals(const(char)[] cwd, const(char)[] input) {
     if (written is null) return passes();
     auto path = extractFilePath(src);
 
-    auto claims = quoteClaims(written, path, (const(char)[] span) => spanStandsInFile(src, span));
+    auto claims = quoteClaims(written, path, (const(char)[] span) => spanStandsInFile(src, span), fenceAround(src));
     foreach (i; 0 .. claims.count) {
         auto text = claims.span(written, i);
         if (inCapitals(text)) return refused(text);
@@ -1279,6 +1305,37 @@ const(string)[] fixtureMail() {
     return null;
 }
 
+// 「[Opus 5.6] A patch's line that adds, and not the one that names the file.」
+private bool isAdded(const(char)[] line) {
+    if (line.length == 0 || line[0] != '+') return false;
+    return line.length < 3 || line[0 .. 3] != "+++";
+}
+
+// "it's to also be able to deal with that somehow"
+// "like how we do phone numbers right ?"
+// 「[Opus 5.6] The first rewrite that stands at this place and whose string is in a line the patch」
+// 「[Opus 5.6] adds; done when none is. Write and Edit are rewritten on the way in, and a script is not.」
+auto addedStanding(P)(const P parsed, const(char)[] patch, const(char)[] cwd,
+                      const(char)[] root, const(char)[] home) {
+    import pretooluse : standingRewrite;
+    import hooks : rewriteFrom;
+    import homedir : standsIn, HOME_TOKEN;
+    for (size_t want = 0; ; want++) {
+        auto sp = standingRewrite(parsed, cwd, root, want);
+        if (sp.done) return sp;
+        auto from = rewriteFrom(sp.pair);
+        if (from == HOME_TOKEN) from = home;
+        if (from.length == 0) continue;
+        size_t start = 0;
+        foreach (i; 0 .. patch.length + 1) {
+            if (i < patch.length && patch[i] != '\n') continue;
+            auto line = patch[start .. i];
+            start = i + 1;
+            if (isAdded(line) && standsIn(line[1 .. $], from, sp.keeps)) return sp;
+        }
+    }
+}
+
 // Whether a line a patch adds names a person (pii.d). What was found, in a
 // line, is left in `saidInto`; null when nothing was.
 const(char)[] addedNamesPerson(const(char)[] patch, char[] saidInto) {
@@ -1289,8 +1346,7 @@ const(char)[] addedNamesPerson(const(char)[] patch, char[] saidInto) {
         if (i < patch.length && patch[i] != '\n') continue;
         auto line = patch[start .. i];
         start = i + 1;
-        if (line.length == 0 || line[0] != '+') continue;
-        if (line.length >= 3 && line[0 .. 3] == "+++") continue;
+        if (!isAdded(line)) continue;
         foreach (c; line[1 .. $]) if (n < added.length) added[n++] = c;
         if (n < added.length) added[n++] = '\n';
     }
@@ -1332,9 +1388,35 @@ CheckResult commandNamesPerson(const(char)[] cwd, const(char)[] input) {
     return CheckResult(true, cast(string) observed.slice());
 }
 
+// 「[Opus 5.6] A string a rewrite keeps from the internet, in what a commit or a push adds where the」
+// 「[Opus 5.6] internet sees it: refused, saying the string and what stands in its place.」
+private CheckResult keptFromInternet(const(char)[] patch, const(char)[] cwd, const(char)[] what) {
+    import audience : audienceOf, internetSees;
+    import controls : parsedOnce;
+    import db : getenv;
+    import git : repoRoot;
+    import hooks : rewriteFrom, rewriteTo;
+    if (!internetSees(audienceOf(cwd, false))) return passes();
+    auto h = getenv("HOME\0".ptr);
+    size_t hl = 0;
+    if (h !is null) while (h[hl] != 0) hl++;
+    auto sp = addedStanding(parsedOnce, patch, cwd, repoRoot(cwd), hl > 0 ? h[0 .. hl] : "");
+    if (sp.done) return passes();
+    __gshared ZBuf observed;
+    observed.reset();
+    observed.put(what);
+    observed.put(" refused: an added line carries ");
+    observed.put(rewriteFrom(sp.pair));
+    observed.put("; write ");
+    observed.put(rewriteTo(sp.pair));
+    observed.put(" instead.");
+    return CheckResult(true, cast(string) observed.slice());
+}
+
 // The verdict on a patch: fires when an added line names a person, or when
 // the patch could not be read, which is said instead of the authored msg.
-private CheckResult patchVerdict(const(char)[] patch, const(char)[] unreadable, const(char)[] what) {
+private CheckResult patchVerdict(const(char)[] patch, const(char)[] unreadable, const(char)[] what,
+                                 const(char)[] cwd) {
     __gshared char[1024] found = 0;
     __gshared ZBuf observed;
     observed.reset();
@@ -1346,7 +1428,7 @@ private CheckResult patchVerdict(const(char)[] patch, const(char)[] unreadable, 
         return CheckResult(true, cast(string) observed.slice());
     }
     auto named = addedNamesPerson(patch, found[]);
-    if (named is null) return passes();
+    if (named is null) return keptFromInternet(patch, cwd, what);
     observed.put(what);
     observed.put(" refused: an added line carries ");
     observed.put(named);
@@ -1367,8 +1449,8 @@ CheckResult stagedNamesPerson(const(char)[] cwd, const(char)[] input) {
     auto command = extractCommand(g_input);
     if (command is null) command = input;
     auto p = stagesToo(command, input) ? g.stagingPatch(patch[]) : g.stagedPatch(patch[]);
-    if (p !is null && g.overflowed) return patchVerdict(null, "larger than ground reads", "commit");
-    return patchVerdict(p, g.why(), "commit");
+    if (p !is null && g.overflowed) return patchVerdict(null, "larger than ground reads", "commit", cwd);
+    return patchVerdict(p, g.why(), "commit", cwd);
 }
 
 // 「[Opus 5.5] Whether a command stages besides its commit: a `git add` or `git stage` anywhere in」
@@ -1425,10 +1507,11 @@ CheckResult pushNamesPerson(const(char)[] cwd, const(char)[] input) {
     }
     // A branch the remote has not seen is read against its main, and a
     // repository with neither against the commit alone.
-    if (p is null) p = g.between("refs/remotes/origin/main", "HEAD", 0, Shown.patch, patch[]);
+    // 「[Opus 5.6] From where it began on main: a line main took out since is not one the branch adds.」
+    if (p is null) p = g.since("refs/remotes/origin/main", "HEAD", 0, Shown.patch, patch[]);
     if (p is null) p = g.show("HEAD", patch[]);
-    if (p !is null && g.overflowed) return patchVerdict(null, "larger than ground reads", "push");
-    return patchVerdict(p, g.why(), "push");
+    if (p !is null && g.overflowed) return patchVerdict(null, "larger than ground reads", "push", cwd);
+    return patchVerdict(p, g.why(), "push", cwd);
 }
 
 // Cached file list from the last few commits in `cwd`.

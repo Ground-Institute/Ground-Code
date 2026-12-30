@@ -98,7 +98,7 @@ unittest {
 
 // Driver 75014 ended with nothing written anywhere. One that a signal ends
 // writes which, and the halt says it.
-import ritual.deathnote : signalName, deathNoteInto, signalIn;
+import deathnote : signalName, deathNoteInto, signalIn;
 static assert(signalName(15) == "SIGTERM");
 static assert(signalName(1) == "SIGHUP");
 static assert(signalName(2) == "SIGINT");

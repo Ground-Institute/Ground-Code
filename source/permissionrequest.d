@@ -34,6 +34,12 @@ int handlePermissionRequest(const(char)[] input, const(char)[] cwd, const(char)[
         return 0;
     }
 
+    // "it arrives to me on my phone / via laye / as a live activity / and i answer from my phone"
+    if (toolName == "AskUserQuestion") {
+        import asked : askOnThePhone;
+        return askOnThePhone(input, sessionId);
+    }
+
     if (result.decision == Decision.allow) {
         if (result.name.length > 0) {
             import db : attestControlFire;
@@ -43,17 +49,17 @@ int handlePermissionRequest(const(char)[] input, const(char)[] cwd, const(char)[
         return 0;
     }
 
-    if (result.decision == Decision.ask) {
-        if (result.name.length > 0) {
-            import db : attestControlFire;
-            attestControlFire(null, "GroundedPermissionAsk", result.name, cwd, sessionId);
-        }
-        // Fall through to normal prompt
-        return 0;
+    if (result.decision == Decision.ask && result.name.length > 0) {
+        import db : attestControlFire;
+        attestControlFire(null, "GroundedPermissionAsk", result.name, cwd, sessionId);
     }
 
-    // Decision.none — no match, fall through to normal prompt
-    return 0;
+    // "this ^ isnt different from a quiz or a perission prompt."
+    // 「[Fable 5.2] No rule decided it, so Claude Code asks the person: at its terminal, and on their phone」
+    // 「[Fable 5.2] where it is not answered there. codex asks in its own way, which is not read here.」
+    import asked : askOnThePhone;
+    import parse : fromCodex;
+    return fromCodex(input) ? 0 : askOnThePhone(input, sessionId);
 }
 
 // PermissionRequest JSON format (distinct from PreToolUse):

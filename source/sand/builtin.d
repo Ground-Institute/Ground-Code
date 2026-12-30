@@ -12,8 +12,8 @@ import permission : buildPermissions, PermissionSet;
 // The sand is data: a control names its handlers, and the engine that holds
 // them resolves the name. Nothing here imports the engine.
 
-import sand.text : SAND_TEXT;
-enum allParsed = parsePbt(SAND_TEXT);
+import sand.text : SAND_TEXT, SAND_PBTS;
+enum allParsed = parsePbt(SAND_TEXT, SAND_PBTS);
 
 // The parse, held once. A function that reads it at run time names this one:
 // a static immutable copy of allParsed in each function that wanted it was
@@ -81,6 +81,10 @@ static immutable allRites = allParsed.rites[0 .. allParsed.ritesCount];
 static immutable allRituals = allParsed.rituals[0 .. allParsed.ritualCount];
 private enum _ritualCheck = validateRituals(allParsed).text();
 static assert(_ritualCheck.length == 0, _ritualCheck);
+import ritual.evalfile : unsaidFiles;
+private enum _unsaidFiles = unsaidFiles(allParsed);
+static assert(_unsaidFiles.length == 0,
+    "ritual " ~ _unsaidFiles ~ ": a performance cannot record the files its evals run. There are too many, or a name holds a quote");
 
 // Informational, and the build carries on. pragma(msg) is how a CTFE value
 // reaches a person without failing the compile.

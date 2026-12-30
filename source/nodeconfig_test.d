@@ -49,7 +49,33 @@ unittest {
     NodeConfig stray;
     readNodes(stray, "project {\n}\n");
     assert(stray.count == 0);
-    assert(stray.why() == "nodes.pbt line 1: only qntx blocks name nodes here", stray.why());
+    assert(stray.why() == "nodes.pbt line 1: only qntx blocks name nodes here, and a laye block the laye", stray.why());
+}
+
+// "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
+// 「[Opus 5.6] A laye block names the one laye of whoever runs this ground, beside its nodes or alone.」
+unittest {
+    NodeConfig c;
+    readNodes(c, "laye {\n  url: \"https://noahlaye.example\"\n}\nqntx {\n  url: \"https://a\"\n}\n");
+    assert(c.why().length == 0, c.why());
+    assert(c.laye == "https://noahlaye.example", c.laye);
+    assert(c.count == 1 && c.nodes[0].url == "https://a");
+
+    // 「[Opus 5.6] A file that is refused names no laye, wherever in it the laye stands.」
+    static void refused(const(char)[] text, const(char)[] why) {
+        NodeConfig r;
+        readNodes(r, text);
+        assert(r.why() == why, r.why());
+        assert(r.laye.length == 0 && r.count == 0);
+    }
+    refused("laye {\n  url: \"https://a\"\n}\nproject {\n}\n",
+        "nodes.pbt line 4: only qntx blocks name nodes here, and a laye block the laye");
+    refused("laye {\n  url: \"https://a\"\n}\nlaye {\n  url: \"https://b\"\n}\n",
+        "nodes.pbt line 4: names a second laye, and a ground has one");
+    refused("laye {\n  gateway: \"https://a\"\n}\n",
+        "nodes.pbt line 2: a laye block holds url:, and gateway is not it");
+    refused("laye {\n}\n", "nodes.pbt line 2: the laye block opened on line 1 names no url");
+    refused("laye {\n  url: \"https://a\"\n", "nodes.pbt line 3: the laye block opened on line 1 is not closed");
 }
 
 // Nothing written is no node and nothing to say.
@@ -124,6 +150,25 @@ unittest {
     write("qntx {\n  url: \"http://10.88.0.2:8770\"\n}\n");
     auto alone = nodeHere();
     assert(alone.sandUrl == "http://10.88.0.2:8770");
+
+    // "me being myself as my own operator with my own agents."
+    // 「[Opus 5.6] A session is named at the laye nodes.pbt names, with a node beside it or with none.」
+    assert(alone.saidAt == "http://10.88.0.2:8770", "with no laye named, it is the node signed in to");
+    write("laye {\n  url: \"https://noahlaye.example\"\n}\n");
+    auto noNode = nodeHere();
+    assert(noNode.saidAt == "https://noahlaye.example", noNode.saidAt);
+    assert(noNode.url.length == 0 && noNode.sandUrl.length == 0 && noNode.why().length == 0);
+    write("qntx {\n  url: \"https://a\"\n}\nlaye {\n  url: \"https://noahlaye.example\"\n}\n");
+    auto both = nodeHere();
+    assert(both.saidAt == "https://noahlaye.example" && both.sandUrl == "https://a");
+
+    // 「[Opus 5.6] Controls that name a laye keep it.」
+    __gshared Sand withLaye;
+    withLaye = bare;
+    withLaye.parsed.laye.present = true;
+    withLaye.parsed.laye.url = "https://c.example";
+    holdSand(&withLaye);
+    assert(nodeHere().saidAt == "https://c.example", nodeHere().saidAt);
 
     // A sand that names its node keeps it, whatever nodes.pbt says.
     __gshared Sand named;

@@ -62,6 +62,15 @@ PbtCounts countPbt(string input) {
             skipWS(input, pos);
             expect(input, pos, '{');
             skipBlock(input, pos);
+        } else if (wm.base == "eval") {
+            // 「[Fable 5.2] Named, then its command, then its block. Consumed, not counted.」
+            skipWS(input, pos);
+            readWord(input, pos);
+            skipWS(input, pos);
+            readValue(input, pos);
+            skipWS(input, pos);
+            expect(input, pos, '{');
+            skipBlock(input, pos);
         } else if (wm.base == "rites" || wm.base == "org" || wm.base == "person") {
             // Named block. Rites are sized by their own fixed arrays, so
             // nothing is counted — but it must be consumed, or the next

@@ -37,7 +37,7 @@ enum MESSAGE_CAP = 16384;
 // What goes between the quotes of a JSON string. Dropping a character instead
 // of escaping it hands over a command that cannot be pasted; passing a newline
 // through raw makes the row invalid JSON, which every json_extract then misses.
-void putJsonString(ref ZBuf buf, const(char)[] s) {
+void putJsonString(B)(ref B buf, const(char)[] s) {
     foreach (c; s) {
         if (c == '"') buf.put(`\"`);
         else if (c == '\\') buf.put(`\\`);
@@ -314,6 +314,10 @@ ImmediateMsg readImmediateMessage(sqlite3* db, const(char)[] cwd, const(char)[] 
             }
         }
 
+        // 「[Fable 5.2] Asked before the close: the attributes are the statement's, and sqlite frees them with it.」
+        // 「[Fable 5.2] Asked after it, the courier died 78 times and the hook 25 in T's ritual box, 2026-12-29,」
+        // 「[Fable 5.2] and nothing written for the agent was handed over from the first of them on.」
+        auto resolved = indexOf(attrs, `"outcome":"found"`) >= 0;
         sqlite3_finalize(stmt);
         return ImmediateMsg(
             idBuf[0 .. idLen],
@@ -325,7 +329,7 @@ ImmediateMsg readImmediateMessage(sqlite3* db, const(char)[] cwd, const(char)[] 
             shaBuf[0 .. shaLen],
             tokenBuf[0 .. tokenLen],
             pushTime,
-            indexOf(attrs, `"outcome":"found"`) >= 0,
+            resolved,
         );
     }
 
@@ -780,7 +784,10 @@ bool writeNote(sqlite3* db,
     idBuf.put(":");
     idBuf.put(key);
 
-    __gshared ZBuf attrBuf;
+    // 「[Opus 5.6] Room for a whole briefing with every byte of it escaped: a note cut short is a row no」
+    // 「[Opus 5.6] reader can parse.」
+    import zbuf : ZBufOf;
+    __gshared ZBufOf!(2 * 8192 + 1024) attrBuf;
     attrBuf.reset();
     attrBuf.put(`{"detail":"`);
     putJsonString(attrBuf, detail);

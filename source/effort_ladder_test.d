@@ -9,7 +9,7 @@ module effort_ladder_test;
 // week governs Fable and nothing else.
 
 import effort : MEDIUM_AT, ACCOUNT_LOW_AT, FABLE_LOW_AT, wantedFor,
-                modelKey, modelEffortIn, settingsWithModel, isFable;
+                modelKey, modelEffortIn, settingsWithModel, isFable, resetsToday;
 
 // "for weekly 95+ should be put to low and 80+ should be set to medium"
 // book: effort_ladder-MEDIUM_AT
@@ -34,6 +34,15 @@ static assert(wantedFor(850, FABLE_LOW_AT) == "low");
 // "no reading is no reason" — and a window that has reset reads as none.
 static assert(wantedFor(-1, ACCOUNT_LOW_AT) == "");
 static assert(wantedFor(-1, FABLE_LOW_AT) == "");
+
+// "the downgrade should never have happened on a wednesday and especially not 1 hour before reset"
+// 「[Opus 5.6] That Wednesday, 2026-12-30: the week reset at 20:00 and read 95% at 19:24, an hour ahead of UTC.」
+private enum RESET = 1_798_657_200;
+static assert(resetsToday(RESET, RESET - 36 * 60, 3600), "19:24, when everything went to low");
+static assert(resetsToday(RESET, RESET - 20 * 3600, 3600), "Wednesday 00:00");
+static assert(!resetsToday(RESET, RESET - 20 * 3600 - 1, 3600), "the last second of Tuesday");
+static assert(!resetsToday(RESET + 7 * 86_400, RESET, 3600), "20:00, in the new week");
+static assert(resetsToday(RESET + 4 * 3600, RESET, 3600), "a week that resets at midnight has the day before it");
 
 // ground writes down claude-opus-5[1m]; modelSettings keys on claude-opus-5.
 // The bracket is the context window, not another model.
