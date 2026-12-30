@@ -289,6 +289,21 @@ int run(ref const(char)[] outEventName, ref const(char)[] outProject, ref bool o
     if (eventName is null) return 0;
     outEventName = eventName;
 
+    // 「[Opus 5.6] What the tools answered is kept already, by PostToolUse and from the transcript: a batch says it」
+    // 「[Opus 5.6] all once more. So this one is not attested, and costs a turn no more than a look at a directory.」
+    if (eventName == "PostToolBatch") {
+        import asked : refusedAfterAll;
+        refusedAfterAll(input, sessionId);
+        return 0;
+    }
+
+    {
+        import deathnote : deathNoteFor, readDeathNotes;
+        import sky : pidAlive;
+        deathNoteFor(sessionId, eventName);
+        cast(void) readDeathNotes(&pidAlive);
+    }
+
     // Attest every event — even ones we don't handle yet
     {
         import db : openDb, attestEvent, sqlite3_close, dbUnusable, dbFailureMessage, lockWaitUs;

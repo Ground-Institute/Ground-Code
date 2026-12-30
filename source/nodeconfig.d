@@ -19,6 +19,10 @@ struct Node {
 struct NodeConfig {
     Node[MAX_NODES] nodes;
     size_t count;
+    // "nothing about ground or mycelia or laye or QNTX demands it to be custom compiled for their standard users"
+    // "me being myself as my own operator with my own agents."
+    // 「[Opus 5.6] The laye of whoever runs this ground: a laye block, for a ground whose controls name none.」
+    const(char)[] laye;
     ZBuf said;
     const(char)[] why() return { return said.slice(); }
 }
@@ -36,10 +40,14 @@ const(char)[] nodesPath() {
 // The nodes text names, into c. The text is held by the caller for as long as c is read.
 void readNodes(ref NodeConfig c, const(char)[] text) {
     c.count = 0;
+    c.laye = null;
     c.said.reset();
+    // 「[Opus 5.6] A file that is refused names nothing: not a node, and not a laye either.」
+    scope (exit) if (c.said.len > 0) c.laye = null;
     size_t line = 0;
     size_t opened = 0;
     bool inBlock = false;
+    bool ofLaye = false;
     Node n;
     size_t at = 0;
     while (at < text.length) {
@@ -50,14 +58,21 @@ void readNodes(ref NodeConfig c, const(char)[] text) {
         at = end + 1;
         if (l.length == 0 || l[0] == '#') continue;
         if (!inBlock) {
-            if (l != "qntx {") return refuse(c, line, "only qntx blocks name nodes here");
+            ofLaye = l == "laye {";
+            if (!ofLaye && l != "qntx {") return refuse(c, line, "only qntx blocks name nodes here, and a laye block the laye");
+            if (ofLaye && c.laye.length > 0) return refuse(c, line, "names a second laye, and a ground has one");
             inBlock = true;
             opened = line;
             n = Node.init;
             continue;
         }
         if (l == "}") {
-            if (n.url.length == 0) return refuseOpened(c, line, opened, "names no url");
+            if (n.url.length == 0) return refuseOpened(c, line, opened, ofLaye, "names no url");
+            if (ofLaye) {
+                c.laye = n.url;
+                inBlock = false;
+                continue;
+            }
             if (c.count == MAX_NODES) return refuse(c, line, "names more nodes than a ground speaks to");
             c.nodes[c.count++] = n;
             inBlock = false;
@@ -78,19 +93,19 @@ void readNodes(ref NodeConfig c, const(char)[] text) {
         }
         val = val[1 .. $ - 1];
         if (key == "url") n.url = val;
-        else if (key == "model") n.model = val;
-        else if (key == "gateway") n.gateway = val;
+        else if (!ofLaye && key == "model") n.model = val;
+        else if (!ofLaye && key == "gateway") n.gateway = val;
         else {
             c.count = 0;
             c.said.put("nodes.pbt line ");
             c.said.putUint(line);
-            c.said.put(": a qntx block holds url:, model: and gateway:, and ");
+            c.said.put(ofLaye ? ": a laye block holds url:, and " : ": a qntx block holds url:, model: and gateway:, and ");
             c.said.put(key);
-            c.said.put(" is none of them");
+            c.said.put(ofLaye ? " is not it" : " is none of them");
             return;
         }
     }
-    if (inBlock) refuseOpened(c, line + 1, opened, "is not closed");
+    if (inBlock) refuseOpened(c, line + 1, opened, ofLaye, "is not closed");
 }
 
 // The nodes in nodesPath(), into c; no file is no node and nothing to say.
@@ -134,7 +149,7 @@ struct NodeHere {
     // "so comms stay online, even when working on a QNTX heavily"
     // 「[Opus 5.5] Where a session is named and says things to a name, and hears they」
     // 「[Opus 5.5] were received: laye's own address when the controls name one (laye { url }),」
-    // 「[Opus 5.5] else the node signed in to. Empty is nowhere.」
+    // 「[Opus 5.6] else the one nodes.pbt names, else the node signed in to. Empty is nowhere.」
     const(char)[] saidAt;
     ZBuf said;
     const(char)[] why() return { return said.slice(); }
@@ -153,7 +168,8 @@ private void roles(ref NodeHere h, const(char)[] url, const(char)[] gateway) {
 NodeHere nodeHere()() {
     import controls : layeNetwork;
     auto h = nodeOf();
-    h.saidAt = layeNetwork.url.length > 0 ? layeNetwork.url : h.sandUrl;
+    if (layeNetwork.url.length > 0) h.saidAt = layeNetwork.url;
+    else if (h.saidAt.length == 0) h.saidAt = h.sandUrl;
     return h;
 }
 
@@ -170,6 +186,7 @@ private NodeHere nodeOf()() {
         h.said.put(c.why());
         return h;
     }
+    h.saidAt = c.laye;
     if (c.count == 1) {
         roles(h, c.nodes[0].url, c.nodes[0].gateway);
     } else if (c.count > 1) {
@@ -189,11 +206,11 @@ private void refuse(ref NodeConfig c, size_t line, const(char)[] what) {
     c.said.put(what);
 }
 
-private void refuseOpened(ref NodeConfig c, size_t line, size_t opened, const(char)[] what) {
+private void refuseOpened(ref NodeConfig c, size_t line, size_t opened, bool ofLaye, const(char)[] what) {
     c.count = 0;
     c.said.put("nodes.pbt line ");
     c.said.putUint(line);
-    c.said.put(": the qntx block opened on line ");
+    c.said.put(ofLaye ? ": the laye block opened on line " : ": the qntx block opened on line ");
     c.said.putUint(opened);
     c.said.put(" ");
     c.said.put(what);

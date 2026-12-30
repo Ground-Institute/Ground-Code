@@ -9,6 +9,9 @@ import core.stdc.stdio : stdout, fputs;
 int handlePostToolUseFailure(const(char)[] input, const(char)[] cwd, const(char)[] sessionId) {
     import parse : extractError;
     import controls : postToolUseFailureScopes;
+    import asked : anyKept, ranAfterAll, ALLOWED_ON_THE_PHONE;
+
+    if (anyKept(sessionId, ALLOWED_ON_THE_PHONE)) ranAfterAll(input, sessionId);
 
     auto error = extractError(input);
     if (error is null) return 0;

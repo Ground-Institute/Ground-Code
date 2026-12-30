@@ -8,6 +8,10 @@ import code : handleCode;
 // 「[Opus 5.5] arguments it speaks ACP on stdin and stdout.」
 int main(string[] args) {
     {
+        import deathnote : leaveDeathNotes;
+        leaveDeathNotes("ground_code");
+    }
+    {
         import core.runtime : Runtime;
         import standing : standWhereStarted;
         standWhereStarted("ground_code", cast(const(char)**) Runtime.cArgs.argv);
