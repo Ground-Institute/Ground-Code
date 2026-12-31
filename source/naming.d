@@ -14,6 +14,7 @@ module naming;
 
 import zbuf : ZBuf;
 import code.reply : Reply, putEscaped;
+import sacred_error : SacredError;
 
 enum BOOK_COMMAND = q"EOS
 # the session this ground runs in takes a name at its node, by its own key;
@@ -201,6 +202,26 @@ private void keepName(const(char)* keyAt, const(char)[] name, const(char)[] node
     why.put(said[0 .. n]);
 }
 
+// "the story of trusting Robert's historical record"
+// 「[Opus 5.6] Whose a session is, its agent says itself: the session's own key signs these words and the」
+// 「[Opus 5.6] session's id. The words come first, so the signature stands for nothing else that key signs.」
+enum SESSION_IS_MINE = "this session is mine: ";
+
+// 「[Opus 5.6] False, and why says so, where the session's key is not held or did not sign.」
+bool signSessionIsMine(ref ubyte[64] signature, const(char)[] sessionId, ref SacredError why) {
+    import dq.sign : crypto_sign_detached;
+    import signed : keptKey, not;
+    auto key = keptKey(sessionKeyFile(sessionId), why);
+    if (!key.held) return false;
+    ZBuf said;
+    said.put(SESSION_IS_MINE);
+    said.put(sessionId);
+    auto over = cast(const(ubyte)[]) said.slice();
+    if (crypto_sign_detached(signature.ptr, null, over.ptr, over.length, key.key.secret.ptr) != 0)
+        return not(why, "the session was not signed for by its agent", "crypto_sign_detached failed");
+    return true;
+}
+
 // "I agree that the Name should resolve to it's corresponding last known session id"
 // "1 is approved, but it goes for all that ground operates on. Including this chat"
 //
@@ -209,8 +230,9 @@ private void keepName(const(char)* keyAt, const(char)[] name, const(char)[] node
 // 「[Opus 5.5] stream takes it to the node with every other row, so the node that holds a」
 // 「[Opus 5.5] session's record finds the session a name was last given to. True when the」
 // 「[Opus 5.5] row is in the store.」
+// 「[Opus 5.6] mine is signSessionIsMine's signature in base64, checked with the did beside it; none, and the row has none.」
 bool attestNamed(T)(T* db, const(char)[] sessionId, const(char)[] cwd, const(char)[] name, const(char)[] did,
-        const(char)[] giver, const(char)[] node, const(char)[] ts, int pid) {
+        const(char)[] giver, const(char)[] node, const(char)[] ts, int pid, const(char)[] mine = null) {
     import db : attestEventAt;
     Reply payload;
     scope (exit) payload.dispose();
@@ -224,6 +246,10 @@ bool attestNamed(T)(T* db, const(char)[] sessionId, const(char)[] cwd, const(cha
     putEscaped(payload, giver);
     payload.add(`","node":"`);
     putEscaped(payload, node);
+    if (mine.length > 0) {
+        payload.add(`","signed":"`);
+        putEscaped(payload, mine);
+    }
     payload.add(`"}`);
     return attestEventAt(db, "Named", cwd, sessionId, payload.slice(), ts, pid);
 }
@@ -232,13 +258,23 @@ bool attestNamed(T)(T* db, const(char)[] sessionId, const(char)[] cwd, const(cha
 void attestNamedNow(const(char)[] sessionId, const(char)[] cwd, ref Named named, const(char)[] giver, const(char)[] node) {
     import db : openDb, sqlite3_close, formatTimestamp;
     import core.sys.posix.unistd : getpid;
+    import fingerprint : putBase64;
+    import signed : putError;
+    ZBuf mine;
+    {
+        SacredError unsigned;
+        scope (exit) unsigned.release();
+        ubyte[64] signature;
+        if (signSessionIsMine(signature, sessionId, unsigned)) putBase64(mine, signature[]);
+        else putError(named.why, unsigned);
+    }
     auto db = openDb();
     if (db is null) {
         named.why.put("the name was not written down for the node: ground's store did not open");
         return;
     }
     scope (exit) sqlite3_close(db);
-    if (!attestNamed(db, sessionId, cwd, named.name.slice(), named.did.slice(), giver, node, formatTimestamp(), getpid()))
+    if (!attestNamed(db, sessionId, cwd, named.name.slice(), named.did.slice(), giver, node, formatTimestamp(), getpid(), mine.slice()))
         named.why.put("the name was not written down for the node: ground's store refused the row");
 }
 
