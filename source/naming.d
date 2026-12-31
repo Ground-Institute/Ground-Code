@@ -14,6 +14,8 @@ module naming;
 
 import zbuf : ZBuf;
 import code.reply : Reply, putEscaped;
+import signed : Key;
+import sacred_error : SacredError;
 
 enum BOOK_COMMAND = q"EOS
 # the session this ground runs in takes a name at its node, by its own key;
@@ -257,6 +259,30 @@ private void putForm(ref Reply r, const(char)[] s) {
     }
 }
 
+// 「[Opus 5.6] For each key laye's answer names under "also", the agent's first line for it, as the form carries it.」
+private bool putAlso(ref Reply form, ref const Key agent, const(char)[] answer, ref SacredError why) {
+    import firstline : putFirstLine;
+    import matcher : indexOf;
+    import signed : not;
+    enum NAMED = `"also":[`;
+    auto at = indexOf(answer, NAMED);
+    if (at < 0) return true;
+    auto rest = answer[at + NAMED.length .. $];
+    while (rest.length > 0 && rest[0] == '"') {
+        rest = rest[1 .. $];
+        auto end = indexOf(rest, `"`);
+        if (end < 0) break;
+        ZBuf line;
+        if (!putFirstLine(line, agent, rest[0 .. end], why)) return false;
+        form.add("&also=");
+        putForm(form, line.slice());
+        rest = rest[end + 1 .. $];
+        if (rest.length > 0 && rest[0] == ',') rest = rest[1 .. $];
+    }
+    if (rest.length > 0 && rest[0] == ']') return true;
+    return not(why, "the keys laye names for the agent's first line do not read", answer);
+}
+
 // What a request to the node came to, when it did not come to a yes.
 private void putStatus(ref ZBuf why, const(char)[] url, int status, int code, const(char)[] said, const(char)[] body_) {
     why.put(url);
@@ -307,6 +333,8 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
     // 「[Opus 5.6] The line that lets it read this one goes with it: kept where this one was admitted before, too.」
     {
         ZBuf person, line;
+        Reply also;
+        scope (exit) also.dispose();
         auto letsIn = keptKey(keyFile(), unkept);
         if (letsIn.held) {
             putDID(person, letsIn.public_);
@@ -315,24 +343,36 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
                 return -1;
             }
         }
-        Reply form;
-        scope (exit) form.dispose();
-        form.add("did=");
-        putForm(form, out_.did.slice());
-        form.add("&label=");
-        putForm(form, wanted);
-        // 「[Opus 5.6] Where nobody signed in there is no key it would be for: the node says so, asked unsigned.」
-        if (line.len > 0) {
-            form.add("&ucan=");
-            putForm(form, line.slice());
-        }
         url.reset();
         url.put(node);
         url.put("/auth/admit");
-        auto r = httpPostInto(url.slice(), form.slice(), ToNode(), reply[], 2, "application/x-www-form-urlencoded");
-        if (r.status != 200 && r.status != 409) {
-            putStatus(out_.why, url.slice(), r.status, r.code, r.why(), reply[0 .. r.len]);
-            return -1;
+        foreach (again; 0 .. 2) {
+            Reply form;
+            scope (exit) form.dispose();
+            form.add("did=");
+            putForm(form, out_.did.slice());
+            form.add("&label=");
+            putForm(form, wanted);
+            // 「[Opus 5.6] Where nobody signed in there is no key it would be for: the node says so, asked unsigned.」
+            if (line.len > 0) {
+                form.add("&ucan=");
+                putForm(form, line.slice());
+            }
+            form.add(also.slice());
+            auto r = httpPostInto(url.slice(), form.slice(), ToNode(), reply[], 2, "application/x-www-form-urlencoded");
+            if (r.status != 200 && r.status != 409) {
+                putStatus(out_.why, url.slice(), r.status, r.code, r.why(), reply[0 .. r.len]);
+                return -1;
+            }
+            // "the story of Bob being OK with Alice looking at the transcripts of its named Agent: Robert"
+            // 「[Opus 5.6] A person has more keys than their machine's. laye names those it has no line for yet」
+            // 「[Opus 5.6] (cflaye/src/said.rs), and each gets one: asked once more, with them.」
+            if (again || !letsIn.held) break;
+            if (!putAlso(also, key, reply[0 .. r.len], unkept)) {
+                putError(out_.why, unkept);
+                return -1;
+            }
+            if (also.slice().length == 0) break;
         }
     }
 

@@ -60,6 +60,44 @@ unittest {
     assert(givenAs("harness") == "Claude Code's name for this session");
 }
 
+// "the story of Bob being OK with Alice looking at the transcripts of its named Agent: Robert"
+// 「[Opus 5.6] laye names two more keys of the person's: each gets a line, and laye is asked once more, with both.」
+unittest {
+    char[256] home, key;
+    testHome(home, key);
+    enum BOB = "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH";
+    enum ALSO = http!("200 OK", `{"did":"did:key:z6Mk","admitted_by":"did:key:z6Mk","also":["` ~ BOB ~ `","` ~ BOB ~ `"]}`);
+    auto n = node(ALSO, http!("409 Conflict", `{"title":"the key was not admitted"}`), NAMED);
+    Named named;
+    assert(nameSession(n.url, sessionKeyFile("ses-also"), "Alder", Giver.user, named) == 1, named.why.slice());
+    auto heard = heardAll(n);
+    size_t lines, asked;
+    for (auto rest = heard; ; asked++) {
+        auto at = indexOf(rest, "POST /auth/admit ");
+        if (at < 0) break;
+        rest = rest[at + 1 .. $];
+    }
+    for (auto rest = heard; ; lines++) {
+        auto at = indexOf(rest, "&also=glhA");
+        if (at < 0) break;
+        rest = rest[at + 1 .. $];
+    }
+    assert(asked == 2 && lines == 2, heard);
+    assert(indexOf(heard, "POST /i/name HTTP/1.1") >= 0, heard);
+}
+
+// "nothing you create is a black box"
+// 「[Opus 5.6] An answer that breaks off among the keys is said, whole, and is not taken for one that names fewer.」
+unittest {
+    char[256] home, key;
+    testHome(home, key);
+    auto n = node(http!("200 OK", `{"did":"did:key:z6Mk","also":["did:key:z6Mko9`));
+    Named named;
+    assert(nameSession(n.url, sessionKeyFile("ses-broken"), "Alder", Giver.user, named) == -1);
+    heardAll(n);
+    assert(indexOf(named.why.slice(), `"also":["did:key:z6Mko9`) >= 0, named.why.slice());
+}
+
 // A name another agent holds is taken: the session is told, and no other name
 // is asked for in its place.
 unittest {
