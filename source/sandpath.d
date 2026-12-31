@@ -2,7 +2,7 @@ module sandpath;
 
 // 「[Opus 5.6] Where a sand is kept, apart from how a comet lands (comet.d): the row looks up the node a sand names, and lands none.」
 
-// The file a comet is, as make sand names it.
+// 「[Opus 5.6] The file a comet is, as make sand names it.」
 version (OSX) enum SAND_FILE = "libground_sand.dylib";
 else enum SAND_FILE = "libground_sand.so";
 
@@ -19,7 +19,7 @@ const(char)[] namedSand() {
     return v[0 .. n];
 }
 
-/// Where this machine's own sand is installed by make install: ~/.local/share/ground/sand/SAND_FILE.
+/// 「[Opus 5.6] Where this machine's own sand is installed by make install: ~/.local/share/ground/sand/SAND_FILE.」
 const(char)[] localSandPathInto(const(char)[] home, char[] buf) {
     enum rest = "/.local/share/ground/sand/" ~ SAND_FILE;
     if (home.length == 0 || home.length + rest.length >= buf.length) return buf[0 .. 0];
@@ -30,8 +30,8 @@ const(char)[] localSandPathInto(const(char)[] home, char[] buf) {
     return buf[0 .. n];
 }
 
-/// Where a repository's comet lands: ~/.local/share/ground/comets/<owner>/<repo>/SAND_FILE.
-/// Empty for no origin: a repository with no name has no comet.
+/// 「[Opus 5.6] Where a repository's comet lands: ~/.local/share/ground/comets/<owner>/<repo>/SAND_FILE.」
+/// 「[Opus 5.6] Empty for no origin: a repository with no name has no comet.」
 const(char)[] cometPathInto(const(char)[] home, const(char)[] origin, char[] buf) {
     enum middle = "/.local/share/ground/comets/";
     enum tail = "/" ~ SAND_FILE;
