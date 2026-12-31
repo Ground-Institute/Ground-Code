@@ -8,7 +8,7 @@ import qntx : State, classify, indexOf;
 // "so give it a config per ground per node"
 // 「[Opus 5.6] The node asked is the one this machine's ground names and signs in at (code/node.d): its sand's, else」
 // 「[Opus 5.6] nodes.pbt's. Empty is no node, and then nothing is asked.」
-// QNTX_HOST replaces it for one process. The live test points it at an
+// 「[Opus 5.6] QNTX_HOST replaces it for one process. The live test points it at an」
 // address that never answers, so no test request reaches the real node.
 const(char)[] host() {
     import core.stdc.stdlib : getenv;
@@ -112,7 +112,7 @@ Answer fetch(const(char)[] home, const(char)[] path) {
 }
 
 // What a POST came back with. curlExit is -1 when no key was there to sign
-// with or no node to ask, which is a request never made rather than one that failed.
+// 「[Opus 5.6] with or no node to ask, which is a request never made rather than one that failed.」
 struct Posted {
     int status;
     int curlExit;
