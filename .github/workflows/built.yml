@@ -59,7 +59,7 @@
           "env": {
             "NOT_NAMED": "${{ vars.NOT_NAMED }}"
           },
-          "run": "mkdir opened\ntar -xzf \"Ground-Code-x86_64-linux-$COMMIT.tar.gz\" -C opened\ntest \"$(cat opened/commit)\" = \"$COMMIT\"\nsh src/release/proven \"$PWD/opened/bin\"\n"
+          "run": "mkdir opened\ntar -xzf \"Ground-Code-x86_64-linux-$COMMIT.tar.gz\" -C opened\ntest \"$(cat opened/commit)\" = \"$COMMIT\"\ntest -f opened/runs-on\nsh src/release/proven \"$PWD/opened/bin\"\n"
         }
       ]
     },
@@ -96,7 +96,7 @@
         },
         {
           "name": "The tree",
-          "run": "mkdir -p tree/bin\ncp ground-x86_64-linux/* tree/bin/\nprintf '%s\\n' \"$COMMIT\" > tree/commit\ntar -czf \"Ground-Code-x86_64-linux-$COMMIT.tar.gz\" -C tree .\nls -l \"Ground-Code-x86_64-linux-$COMMIT.tar.gz\"\n"
+          "run": "mkdir -p tree/bin\ncp ground-x86_64-linux/* tree/bin/\nprintf '%s\\n' \"$COMMIT\" > tree/commit\n: > tree/runs-on\ntar -czf \"Ground-Code-x86_64-linux-$COMMIT.tar.gz\" -C tree .\nls -l \"Ground-Code-x86_64-linux-$COMMIT.tar.gz\"\n"
         },
         {
           "uses": "actions/upload-artifact@v7",
@@ -136,7 +136,7 @@
         },
         {
           "name": "The tree, on the release a machine asks",
-          "run": "printf '%s\\n' \"$COMMIT\" > ground-aarch64-macos/commit\ntar -czf \"Ground-Code-aarch64-macos-$COMMIT.tar.gz\" -C ground-aarch64-macos .\nif ! gh release view \"$RELEASE\" > /dev/null 2>&1; then\n  gh release create \"$RELEASE\" --prerelease --target \"$COMMIT\" --title \"$RELEASE\" \\\n    --notes \"ground as a tree for each commit, and head naming the newest: what mycelia puts on a machine that serves ground.\" || gh release view \"$RELEASE\" > /dev/null\nfi\ngh release upload \"$RELEASE\" \"Ground-Code-aarch64-macos-$COMMIT.tar.gz\" --clobber\n"
+          "run": "printf '%s\\n' \"$COMMIT\" > ground-aarch64-macos/commit\n: > ground-aarch64-macos/runs-on\ntar -czf \"Ground-Code-aarch64-macos-$COMMIT.tar.gz\" -C ground-aarch64-macos .\nif ! gh release view \"$RELEASE\" > /dev/null 2>&1; then\n  gh release create \"$RELEASE\" --prerelease --target \"$COMMIT\" --title \"$RELEASE\" \\\n    --notes \"ground as a tree for each commit, and head naming the newest: what mycelia puts on a machine that serves ground.\" || gh release view \"$RELEASE\" > /dev/null\nfi\ngh release upload \"$RELEASE\" \"Ground-Code-aarch64-macos-$COMMIT.tar.gz\" --clobber\n"
         }
       ],
       "timeout-minutes": 30
