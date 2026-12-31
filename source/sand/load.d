@@ -84,8 +84,8 @@ SandLoad holdLanded(const(char)[] home, const(char)[] origin) {
     return r;
 }
 
-// Why the last holdLanded here refused a sand, for what the session is told of its ground
-// (standing.d); empty when it refused none.
+// 「[Opus 5.6] Why the last holdLanded here refused a sand, for what the session is told of its ground」
+// 「[Opus 5.6] (standing.d); empty when it refused none.」
 private __gshared ZBuf refusal;
 const(char)[] refusedSand() { return refusal.slice(); }
 
