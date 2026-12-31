@@ -14,6 +14,7 @@
 # 「[Opus 5.5] a tree for each commit, Ground-Code-x86_64-linux-<commit>.tar.gz, and a file head naming」
 # 「[Opus 5.5] the newest. The tree is release/linux's seven static binaries in bin/, and commit;」
 # 「[Opus 5.6] a Mac's is release/macos's seven in bin/, the libraries they load in lib/, and commit.」
+# 「[Opus 5.6] The file runs-on says a hook and a session start them: mycelia ends none of it (stands.d).」
 # 「[Opus 5.5] Only a pushed branch is offered, and only it and a pull request that changes this」
 # 「[Opus 5.5] workflow are built: a pull request's minutes are already counted (#393).」
 let
@@ -63,6 +64,7 @@ in
           mkdir -p tree/bin
           cp ground-x86_64-linux/* tree/bin/
           printf '%s\n' "$COMMIT" > tree/commit
+          : > tree/runs-on
           tar -czf "Ground-Code-x86_64-linux-$COMMIT.tar.gz" -C tree .
           ls -l "Ground-Code-x86_64-linux-$COMMIT.tar.gz"
         '';
@@ -104,6 +106,7 @@ in
           mkdir opened
           tar -xzf "Ground-Code-x86_64-linux-$COMMIT.tar.gz" -C opened
           test "$(cat opened/commit)" = "$COMMIT"
+          test -f opened/runs-on
           sh src/release/proven "$PWD/opened/bin"
         '';
       }
@@ -138,6 +141,7 @@ in
         name = "The tree, on the release a machine asks";
         run = ''
           printf '%s\n' "$COMMIT" > ground-aarch64-macos/commit
+          : > ground-aarch64-macos/runs-on
           tar -czf "Ground-Code-aarch64-macos-$COMMIT.tar.gz" -C ground-aarch64-macos .
           if ! gh release view "$RELEASE" > /dev/null 2>&1; then
             gh release create "$RELEASE" --prerelease --target "$COMMIT" --title "$RELEASE" \
