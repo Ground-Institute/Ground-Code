@@ -206,3 +206,30 @@ unittest {
     assert(skyOf(one) == 0, "its own place it gives up");
     releaseSky(two, c);
 }
+
+// "weird, we have deathnote, but nothing for when a sky crashes for whatever reason?"
+// 「[Opus 5.6] What a pass handed over is kept whole until its receipts are said, and what does not fit is said not to.」
+unittest {
+    import sky : Handed;
+    static Handed handed;
+    const(char)[] msgId, project;
+    size_t at = 0;
+    assert(!handed.next(at, msgId, project), "nothing was handed over");
+    assert(handed.add("immediate:news:l33c", "laye"));
+    assert(handed.add("immediate:news:l77d", ""));
+    assert(handed.next(at, msgId, project) && msgId == "immediate:news:l33c" && project == "laye");
+    assert(handed.next(at, msgId, project) && msgId == "immediate:news:l77d" && project == "");
+    assert(!handed.next(at, msgId, project));
+
+    size_t kept = 2;
+    while (handed.add("immediate:news:l0000000000000", "a project")) kept++;
+    at = 0;
+    size_t read = 0;
+    while (handed.next(at, msgId, project)) {
+        if (++read > 2) assert(msgId == "immediate:news:l0000000000000" && project == "a project");
+    }
+    assert(read == kept, "the one that did not fit left the others as they were");
+}
+
+// 「[Opus 5.6] The sky forks by the guard alone: it holds ground.db open for most of a pass.」
+static assert(!contains(import("source/sky.d"), "apart = fork()"));
