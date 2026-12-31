@@ -83,13 +83,13 @@ unittest {
 
     enum machine = "ground 6be4de6 is active for this session: the machine's.";
     enum worktree = "ground v0.20.0-38 is active for this session: the ground installed in the worktree /w";
-    // A home that never signed in to a node holds no ~/.qntx: what the session was told
-    // was kept nowhere there, and every tool use told it that its ground had changed.
+    // 「[Opus 5.6] A home that never signed in to a node holds no ~/.qntx: what the session was told」
+    // 「[Opus 5.6] was kept nowhere there, and every tool use told it that its ground had changed.」
     assert(toldOtherwise("told-1", machine));   // never told
     assert(keepTold("told-1", machine));
     assert(!toldOtherwise("told-1", machine));  // told this already
     {
-        // The key a sign-in makes is put there later: the folder is the person's alone.
+        // 「[Opus 5.6] The key a sign-in makes is put there later: the folder is the person's alone.」
         import core.sys.posix.sys.stat : stat, stat_t;
         __gshared char[128] qntx = 0;
         foreach (i, c; home[0 .. hl]) qntx[i] = c;
@@ -113,8 +113,8 @@ unittest {
     system(rm.ptr);
 }
 
-// A sand this engine refused is part of what a session is told of its ground, so it is told
-// once, and told again when that sand is held: its controls went unsaid, and unguarded.
+// 「[Opus 5.6] A sand this engine refused is part of what a session is told of its ground, so it is told」
+// 「[Opus 5.6] once, and told again when that sand is held: its controls went unsaid, and unguarded.」
 unittest {
     import standing : sayWhichGround;
     import sand.load : holdLanded, SandHeld, refusedSand;
