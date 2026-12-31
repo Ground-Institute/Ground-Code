@@ -79,6 +79,92 @@ private void toSentry(string origin, string message, int exitCode,
     reportQuietly(err);
 }
 
+// 「[Opus 5.6] What a pass handed over whose receipt the node is still to be told, kept until the pass has shut the store.」
+struct Handed {
+    ZBuf kept;
+
+    bool add(const(char)[] msgId, const(char)[] projectContext) {
+        auto before = kept.len;
+        kept.put(msgId);
+        kept.putChar('\t');
+        kept.put(projectContext);
+        kept.putChar('\n');
+        if (!kept.over) return true;
+        kept.over = false;
+        kept.len = before;
+        kept.data[before] = '\0';
+        return false;
+    }
+
+    // 「[Opus 5.6] The next one from `at` on, and `at` past it. False when there is none.」
+    bool next(ref size_t at, out const(char)[] msgId, out const(char)[] projectContext) return {
+        if (at >= kept.len) return false;
+        auto tab = at;
+        while (kept.data[tab] != '\t') tab++;
+        auto end = tab;
+        while (kept.data[end] != '\n') end++;
+        msgId = kept.data[at .. tab];
+        projectContext = kept.data[tab + 1 .. end];
+        at = end + 1;
+        return true;
+    }
+}
+
+private __gshared Handed toBeSaid;
+
+// "weird, we have deathnote, but nothing for when a sky crashes for whatever reason?"
+// 「[Opus 5.6] It left one, on 2026-12-31 at 04:41:11: SIGBUS in sqlite. This fork was made with ground.db open, so」
+// 「[Opus 5.6] the child wrote with none of its locks (forkguard.d), and its receipt was never written down. It is」
+// 「[Opus 5.6] made once the store is shut, by the guard that refuses it otherwise.」
+private void sayReceived(const(char)[] sessionId) {
+    import say : NEWS_ROW, toldTheNode;
+    import forkguard : forkClean;
+    // 「[Fable 5.2] Said apart from the hand-over, and again when the node does not」
+    // 「[Fable 5.2] answer: a node still answering the saying itself answered no」
+    // 「[Fable 5.2] receipt sent four seconds after it, and the Task of what the」
+    // 「[Fable 5.2] session had in hand ended as not received. The session is not」
+    // 「[Fable 5.2] kept waiting on the node for it.」
+    import core.sys.posix.unistd : _exit, sleep;
+    import core.sys.posix.signal : signal, SIGCHLD, SIG_IGN;
+    size_t at = 0;
+    const(char)[] msgId, projectContext;
+    while (toBeSaid.next(at, msgId, projectContext)) {
+        signal(SIGCHLD, SIG_IGN);
+        auto apart = forkClean("sky.received", sessionId);
+        if (apart == 0) {
+            const(char)[] why;
+            // 「[Opus 5.6] News the node no longer holds was no Task waiting to be」
+            // 「[Opus 5.6] received, or one that ended: it is not asked for again.」
+            bool gone = false;
+            foreach (attempt; 0 .. 6) {
+                why = toldTheNode(sessionId, msgId[NEWS_ROW.length .. $]);
+                import matcher : indexOf;
+                gone = indexOf(why, " answered 404") >= 0;
+                if (why.length == 0 || gone) break;
+                sleep(10);
+            }
+            if (why.length > 0 && !gone)
+                toSentry("sky.received", "what was handed to the session was not said to the node as received", 1, sessionId, why);
+            // 「[Opus 5.6] Written down in ground's own store, said or not: k handed a」
+            // 「[Opus 5.6] session its words three times, no receipt reached the node,」
+            // 「[Opus 5.6] and nothing on k said whether one was ever sent.」
+            {
+                import db : openDb, sqlite3_close;
+                auto own = openDb();
+                if (own !is null) {
+                    markImmediateDelivered(own, msgId, projectContext, sessionId,
+                        why.length == 0 ? "receipt-said:" : "receipt-unsaid:");
+                    sqlite3_close(own);
+                }
+            }
+            _exit(0);
+        }
+        if (apart < 0)
+            toSentry("sky.received", "the receipt could not be said apart from the hand-over, and was not said", 1, sessionId, msgId);
+    }
+    toBeSaid.kept.reset();
+}
+
 private bool receipt(sqlite3* db, const(char)[] msgId, const(char)[] projectContext,
                      const(char)[] sessionId, const(char)[] mark) {
     if (markImmediateDelivered(db, msgId, projectContext, sessionId, mark)) {
@@ -86,48 +172,10 @@ private bool receipt(sqlite3* db, const(char)[] msgId, const(char)[] projectCont
         // News handed to a session is said to the node as received, by the
         // session's own key: what was said to its name is a Task there, and
         // this is what completes it.
-        import say : NEWS_ROW, toldTheNode;
+        import say : NEWS_ROW;
         if (sessionId.length > 0 && msgId.length > NEWS_ROW.length && msgId[0 .. NEWS_ROW.length] == NEWS_ROW) {
-            // 「[Fable 5.2] Said apart from the hand-over, and again when the node does not」
-            // 「[Fable 5.2] answer: a node still answering the saying itself answered no」
-            // 「[Fable 5.2] receipt sent four seconds after it, and the Task of what the」
-            // 「[Fable 5.2] session had in hand ended as not received. The session is not」
-            // 「[Fable 5.2] kept waiting on the node for it.」
-            import core.sys.posix.unistd : fork, _exit, sleep;
-            import core.sys.posix.signal : signal, SIGCHLD, SIG_IGN;
-            signal(SIGCHLD, SIG_IGN);
-            { import core.stdc.stdio : fflush; fflush(null); }
-            auto apart = fork();
-            if (apart == 0) {
-                const(char)[] why;
-                // News the node no longer holds was no Task waiting to be
-                // received, or one that ended: it is not asked for again.
-                bool gone = false;
-                foreach (attempt; 0 .. 6) {
-                    why = toldTheNode(sessionId, msgId[NEWS_ROW.length .. $]);
-                    import matcher : indexOf;
-                    gone = indexOf(why, " answered 404") >= 0;
-                    if (why.length == 0 || gone) break;
-                    sleep(10);
-                }
-                if (why.length > 0 && !gone)
-                    toSentry("sky.received", "what was handed to the session was not said to the node as received", 1, sessionId, why);
-                // Written down in ground's own store, said or not: k handed a
-                // session its words three times, no receipt reached the node,
-                // and nothing on k said whether one was ever sent.
-                {
-                    import db : openDb, sqlite3_close;
-                    auto own = openDb();
-                    if (own !is null) {
-                        markImmediateDelivered(own, msgId, projectContext, sessionId,
-                            why.length == 0 ? "receipt-said:" : "receipt-unsaid:");
-                        sqlite3_close(own);
-                    }
-                }
-                _exit(0);
-            }
-            if (apart < 0)
-                toSentry("sky.received", "the receipt could not be said apart from the hand-over, and was not said", 1, sessionId, msgId);
+            if (!toBeSaid.add(msgId, projectContext))
+                toSentry("sky.received", "more was handed over in one pass than its receipts are kept for, and this one was not said", 1, sessionId, msgId);
         }
         return true;
     }
@@ -646,12 +694,11 @@ int handleSky(int argc, const(char)** argv) {
             auto now = cast(long) time(null);
             if (sessionId.length > 0 && now - memoryCarriedAt >= MEMORY_SEC) {
                 memoryCarriedAt = now;
-                import core.sys.posix.unistd : fork, _exit;
+                import core.sys.posix.unistd : _exit;
                 import core.sys.posix.signal : signal, SIGCHLD, SIG_IGN;
+                import forkguard : forkClean;
                 signal(SIGCHLD, SIG_IGN);
-                // Nothing printed and unflushed is copied into the child (forkguard.d).
-                { import core.stdc.stdio : fflush; fflush(null); }
-                auto apart = fork();
+                auto apart = forkClean("sky.memory", sessionId);
                 if (apart == 0) {
                     import memory : carry;
                     auto done = carry(sessionId);
@@ -771,6 +818,7 @@ int handleSky(int argc, const(char)** argv) {
                 ending(db, record, sessionId, tree, myPid, "delivered and exited 2",
                        delivered, polls, startedAt, "info", streamed);
                 sqlite3_close(db);
+                sayReceived(sessionId);
                 releaseSky(sessionId, myPid);
                 fwrite(&batchBuf[0], 1, batchLen, stderr);
                 fputs("\n", stderr);
@@ -784,6 +832,7 @@ int handleSky(int argc, const(char)** argv) {
                 ending(db, record, sessionId, tree, myPid, "stuck: a receipt would not land",
                        0, polls, startedAt, "warn", streamed);
                 sqlite3_close(db);
+                sayReceived(sessionId);
                 releaseSky(sessionId, myPid);
                 return 1;
             }
@@ -862,6 +911,7 @@ int handleSky(int argc, const(char)** argv) {
                 }
             }
             sqlite3_close(db);
+            sayReceived(sessionId);
             askDue(due, sessionId, now);
 
             // The kept lines, to the node itself, with the store shut: the
