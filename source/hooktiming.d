@@ -227,7 +227,7 @@ private int eachSent(sqlite3* db, long pid, const(char)[] version_, scope bool d
     return rc;
 }
 
-// The claimed rows that are sent, as metrics, into the batch.
+// 「[Opus 5.6] The claimed rows that are sent, as metrics, into the batch.」
 size_t claimedInto(B)(sqlite3* db, long pid, const(char)[] version_, ref B batch) {
     import phases : parsePhases, PhaseEntry;
     import sentry : metricItem;
@@ -348,7 +348,7 @@ unittest {
 
 unittest {
     // "well, sampled, like i said right,"
-    // book: hooktiming-rateOf
+    // 「[Opus 5.6] book: hooktiming-rateOf」
     size_t sent;
     foreach (id; 1 .. 100_001) {
         auto rate = rateOf(id, 5_000);
@@ -424,7 +424,7 @@ unittest {
     assert(contains(text, `"sentry.client_sample_rate":{"value":1.0,"type":"double"}`));
     assert(!contains(text, "teranos/left"));
 
-    // The same two as spans, each in an envelope of its own.
+    // 「[Opus 5.6] The same two as spans, each in an envelope of its own.」
     enum dsn = "https://key123@o1.ingest.example/42";
     g_spansLen = g_spansPosted = 0;
     g_spansTaken = 1;
@@ -445,7 +445,7 @@ unittest {
     assert(contains(spans, `"exit":{"value":"deny","type":"string"}`));
     assert(!contains(spans, "phase.total") && !contains(spans, "teranos/left"));
 
-    // A store that refuses the read says so in its code, not as a post that did not land.
+    // 「[Opus 5.6] A store that refuses the read says so in its code, not as a post that did not land.」
     sqlite3_exec(db, "ALTER TABLE timing RENAME TO away\0".ptr, null, null, null);
     auto refused = claimedSpans!takeSpan(db, 111, "v0.19.1\n", dsn);
     assert(refused != SQLITE_DONE && refused != SQLITE_ROW);
