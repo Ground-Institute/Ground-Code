@@ -253,6 +253,71 @@ unittest {
     assert(indexOf(c.body_.slice(), `"name":"Ma\"ria"`) >= 0, c.body_.slice());
 }
 
+// "the story of trusting Robert's historical record"
+// 「[Opus 5.6] Whose a session is, its agent says itself: the session's own key signs that it is its, and whoever」
+// 「[Opus 5.6] reads the Named row checks it with the did and the session_id standing in that row.」
+unittest {
+    import db : sqlite3, sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
+    import dq.sign : crypto_sign_verify_detached;
+    import fingerprint : putBase64;
+    import sacred_error : SacredError;
+    import signed : keepKey, putDID;
+    import stream : claimStream, nextClaimed, Claimed;
+    import zbuf : ZBuf;
+    char[256] home, ground;
+    testHome(home, ground);
+    SacredError why;
+    scope (exit) why.release();
+    auto key = keepKey(sessionKeyFile("ses-mine"), why);
+    assert(key.held);
+
+    ubyte[64] signature;
+    assert(signSessionIsMine(signature, "ses-mine", why));
+    bool holds(const(char)[] said) {
+        return crypto_sign_verify_detached(signature.ptr, cast(const(ubyte)*) said.ptr, said.length, key.public_.ptr) == 0;
+    }
+    assert(holds("this session is mine: ses-mine"));
+    assert(!holds("this session is mine: ses-other"), "one session's signature stood for another");
+
+    // 「[Opus 5.6] It goes to the node in the row, beside the did it is checked with.」
+    ZBuf did, text, field;
+    putDID(did, key.public_);
+    putBase64(text, signature[]);
+    field.put(`"signed":"`);
+    field.put(text.slice());
+    field.put(`"`);
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    scope (exit) sqlite3_close(db);
+    assert(applySchema(db));
+    assert(attestNamed(db, "ses-mine", "/tmp", "Robert", did.slice(), Giver.user, "https://n", "2026-12-31T20:00:00Z", 43, text.slice()));
+    assert(claimStream(db, 7, 10) == 1);
+    __gshared Claimed c;
+    assert(nextClaimed(db, 7, 0, c));
+    assert(indexOf(c.body_.slice(), field.slice()) >= 0, c.body_.slice());
+    assert(indexOf(c.body_.slice(), did.slice()) >= 0, c.body_.slice());
+
+    // 「[Opus 5.6] Unsigned, the row stands as before, and carries no empty signature.」
+    assert(attestNamed(db, "ses-bare", "/tmp", "Robert", did.slice(), Giver.user, "https://n", "2026-12-31T20:00:01Z", 44));
+    assert(claimStream(db, 7, 10) == 1);
+    assert(nextClaimed(db, 7, c.rowid, c));
+    assert(indexOf(c.body_.slice(), `"signed"`) < 0, c.body_.slice());
+}
+
+// 「[Opus 5.6] A session with no key kept signs nothing, and it is said why; no key is made for it here.」
+unittest {
+    import sacred_error : SacredError;
+    import signed : keptKey;
+    char[256] home, ground;
+    testHome(home, ground);
+    SacredError why;
+    scope (exit) why.release();
+    ubyte[64] signature;
+    assert(!signSessionIsMine(signature, "ses-keyless", why));
+    assert(why.made);
+    assert(!keptKey(sessionKeyFile("ses-keyless"), why).held, "a key was made for a session that had none");
+}
+
 // "yes, i want to reach any agent from anywhere"
 // 「[Opus 5.6] On t, 2026-12-20, five sessions started where nothing named a node. None got a key, and nothing said so.」
 unittest {
