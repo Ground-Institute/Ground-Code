@@ -681,7 +681,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
                     personSaid.put(refusedSand());
                 }
             } else {
-                // Not kept, it would be told at every tool use as if it had changed again.
+                // 「[Opus 5.6] Not kept, it would be told at every tool use as if it had changed again.」
                 import errors : GroundError, leaveOnce;
                 import core.stdc.time : time;
                 GroundError err;
@@ -702,7 +702,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
 // What a message control said this call, if one did, as PostToolUse's answer.
 private __gshared ZBuf controlSaid;
 
-// What the person is shown as well: controls of theirs that stopped running.
+// 「[Opus 5.6] What the person is shown as well: controls of theirs that stopped running.」
 private __gshared ZBuf personSaid;
 
 // The tool's answer with fixtures in place of what names a person, and the
