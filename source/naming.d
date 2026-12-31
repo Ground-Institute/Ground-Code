@@ -278,7 +278,8 @@ private void putStatus(ref ZBuf why, const(char)[] url, int status, int code, co
 // node as wanted. 1 named; -1 not, and why says.
 int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, const(char)[] giver, ref Named out_) {
     import sacred_error : SacredError;
-    import signed : keepKey, putDID, putError;
+    import signed : keepKey, keptKey, keyFile, putDID, putError;
+    import firstline : putFirstLine;
     import http : httpPostInto, ToNode;
     import parse : extractJsonString;
     import matcher : indexOf;
@@ -303,13 +304,23 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
     __gshared char[8192] reply;
 
     // The key the person said yes to admits this one. Already held is admitted.
+    // 「[Opus 5.6] The line that lets it read this one goes with it: kept where this one was admitted before, too.」
     {
+        ZBuf person, line;
+        auto letsIn = keptKey(keyFile(), unkept);
+        if (letsIn.held) putDID(person, letsIn.public_);
+        if (!letsIn.held || !putFirstLine(line, key, person.slice(), unkept)) {
+            putError(out_.why, unkept);
+            return -1;
+        }
         Reply form;
         scope (exit) form.dispose();
         form.add("did=");
         putForm(form, out_.did.slice());
         form.add("&label=");
         putForm(form, wanted);
+        form.add("&ucan=");
+        putForm(form, line.slice());
         url.reset();
         url.put(node);
         url.put("/auth/admit");

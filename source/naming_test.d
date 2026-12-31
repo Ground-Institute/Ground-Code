@@ -45,6 +45,11 @@ unittest {
     assert(indexOf(heard, "Authorization: Signed ") >= 0, heard);
     assert(indexOf(heard, "did=did%3Akey%3Az") >= 0, heard);
     assert(indexOf(heard, "&label=Alder") >= 0, heard);
+    // "Every person participant,"
+    // "has their own network/cluster of named agents"
+    // "kept by the same laye, (like `lgi`)"
+    // 「[Opus 5.6] The line it lets itself be read by goes with it, signed by the session's own key.」
+    assert(indexOf(heard, "&ucan=glhA") >= 0, heard);
     assert(indexOf(heard, "POST /i/name HTTP/1.1") >= 0, heard);
     // "and it needs to be more clear if a session named itself, or if the User gave it that name]"
     assert(indexOf(heard, `{"name":"Alder","given":"user"}`) >= 0, heard);
