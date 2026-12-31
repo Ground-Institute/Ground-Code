@@ -8,14 +8,14 @@ import core.stdc.stdlib : getenv;
 // 「[Opus 5.6] Said as db.d and errors.d say it: on a Mac mode_t is 16 bits, and two sayings of one C function do not compile together.」
 extern (C) int mkdir(const(char)* path, uint mode);
 
-// The directory the store and the files beside it live in, made on the way.
+// 「[Opus 5.6] The directory the store and the files beside it live in, made on the way.」
 const(char)[] storeDir() {
     __gshared ZBuf pathBuf;
     pathBuf.reset();
 
     version (unittest) {
-        // A test process opens a store of its own: every test that ended in an
-        // error wrote it into the real one, one run at a time.
+        // 「[Opus 5.6] A test process opens a store of its own: every test that ended in an」
+        // 「[Opus 5.6] error wrote it into the real one, one run at a time.」
         import core.sys.posix.unistd : getpid;
         auto tmp = getenv("TMPDIR\0".ptr);
         size_t tmpLen = 0;
@@ -34,12 +34,12 @@ const(char)[] storeDir() {
         pathBuf.put("/.local/share/ground");
     }
 
-    // mkdir -p: create each directory level
+    // 「[Opus 5.6] mkdir -p: create each directory level」
     mkdirP(pathBuf.slice());
     return pathBuf.slice();
 }
 
-// Create directory and parents. Walks the path creating each level.
+// 「[Opus 5.6] Create directory and parents. Walks the path creating each level.」
 void mkdirP(const(char)[] path) {
     __gshared char[512] buf = 0;
     foreach (i, c; path) {
