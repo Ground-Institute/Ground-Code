@@ -270,3 +270,16 @@ unittest {
     answeredWith(null, why);
     assert(why.len == 0);
 }
+
+// "almost c down"
+unittest {
+    // 「[Opus 5.6] Asked by its rule for a night of 10 hours, looked at every 3 seconds.」
+    long asked, last;
+    for (long waited = ASK_AGAIN_AFTER_SECONDS; waited <= 10 * 3600; waited += ASK_AGAIN_AFTER_SECONDS) {
+        if (waited - last < asksLayeEvery(waited)) continue;
+        last = waited;
+        asked++;
+    }
+    assert(asksLayeEvery(0) == ASK_AGAIN_AFTER_SECONDS, "who answers at once is heard at once");
+    assert(asked < 2000, "a question left open for a night does not use up laye's day");
+}
