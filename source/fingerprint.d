@@ -143,11 +143,16 @@ bool fingerprintOf(const(char)[] text, ref Fingerprint f) {
 
 // A sketch as it stands on a row.
 void putSketch(ref ZBuf out_, ref const Fingerprint f) {
-    enum letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     ubyte[ORDERINGS * 8] bytes;
     foreach (i, value; f.sketch) {
         foreach (b; 0 .. 8) bytes[i * 8 + b] = cast(ubyte)(value >> (8 * b));
     }
+    putBase64(out_, bytes[]);
+}
+
+// 「[Opus 5.6] bytes in base64, with padding.」
+void putBase64(ref ZBuf out_, const(ubyte)[] bytes) {
+    enum letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     size_t at = 0;
     while (at < bytes.length) {
         auto left = bytes.length - at;

@@ -100,13 +100,18 @@ Key keepKey(const(char)* file, ref SacredError why) {
 
 // 「[Opus 5.5] No file is named where there is no HOME or no session: ground's own Error.」
 private bool placed(const(char)* file, ref SacredError why) {
-    import sacred_error : Severity, What;
     if (file !is null) return true;
+    return not(why, "where the key is kept is not known", "there is no HOME, or no session");
+}
+
+// 「[Opus 5.6] Puts ground's own Error in why, and answers false.」
+bool not(ref SacredError why, const(char)[] title, const(char)[] said) {
+    import sacred_error : Severity, What;
     What what;
     what.severity = Severity.error;
     what.context.surface = "ground";
-    what.title = "where the key is kept is not known";
-    what.why = "there is no HOME, or no session";
+    what.title = title;
+    what.why = said;
     why.release();
     why = here.make(what);
     return false;
