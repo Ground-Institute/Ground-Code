@@ -308,10 +308,12 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
     {
         ZBuf person, line;
         auto letsIn = keptKey(keyFile(), unkept);
-        if (letsIn.held) putDID(person, letsIn.public_);
-        if (!letsIn.held || !putFirstLine(line, key, person.slice(), unkept)) {
-            putError(out_.why, unkept);
-            return -1;
+        if (letsIn.held) {
+            putDID(person, letsIn.public_);
+            if (!putFirstLine(line, key, person.slice(), unkept)) {
+                putError(out_.why, unkept);
+                return -1;
+            }
         }
         Reply form;
         scope (exit) form.dispose();
@@ -319,8 +321,11 @@ int nameSession(const(char)[] node, const(char)* keyAt, const(char)[] wanted, co
         putForm(form, out_.did.slice());
         form.add("&label=");
         putForm(form, wanted);
-        form.add("&ucan=");
-        putForm(form, line.slice());
+        // 「[Opus 5.6] Where nobody signed in there is no key it would be for: the node says so, asked unsigned.」
+        if (line.len > 0) {
+            form.add("&ucan=");
+            putForm(form, line.slice());
+        }
         url.reset();
         url.put(node);
         url.put("/auth/admit");

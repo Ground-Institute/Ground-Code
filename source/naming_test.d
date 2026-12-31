@@ -110,6 +110,23 @@ unittest {
     assert(indexOf(named.why.slice(), "only a key the person said yes to") >= 0, named.why.slice());
 }
 
+// 「[Opus 5.6] On a machine nobody signed in on there is no key to be let in by, and so nobody the line would be for.」
+// 「[Opus 5.6] The node is asked all the same, and what it answers is what the session reads.」
+unittest {
+    import core.stdc.stdio : snprintf;
+    import core.sys.posix.stdlib : setenv;
+    import core.sys.posix.unistd : getpid;
+    char[256] home = 0;
+    snprintf(home.ptr, home.length, "/tmp/ground-names-nobody-%d", getpid());
+    setenv("HOME", home.ptr, 1);
+    auto n = node(http!("401 Unauthorized", `{"error":"a key admits a session's key by signing"}`));
+    Named named;
+    assert(nameSession(n.url, sessionKeyFile("ses-3"), "Alder", Giver.itself, named) == -1);
+    auto heard = heardAll(n);
+    assert(indexOf(named.why.slice(), "/auth/admit answered 401") >= 0, named.why.slice());
+    assert(indexOf(heard, "POST /auth/admit HTTP/1.1") >= 0 && indexOf(heard, "&ucan=") < 0, heard);
+}
+
 // The session's key path is its id's, under ~/.qntx/sessions.
 unittest {
     char[256] home, key;
