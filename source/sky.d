@@ -133,8 +133,8 @@ private void sayReceived(const(char)[] sessionId) {
         auto apart = forkClean("sky.received", sessionId);
         if (apart == 0) {
             const(char)[] why;
-            // News the node no longer holds was no Task waiting to be
-            // received, or one that ended: it is not asked for again.
+            // 「[Opus 5.6] News the node no longer holds was no Task waiting to be」
+            // 「[Opus 5.6] received, or one that ended: it is not asked for again.」
             bool gone = false;
             foreach (attempt; 0 .. 6) {
                 why = toldTheNode(sessionId, msgId[NEWS_ROW.length .. $]);
@@ -145,9 +145,9 @@ private void sayReceived(const(char)[] sessionId) {
             }
             if (why.length > 0 && !gone)
                 toSentry("sky.received", "what was handed to the session was not said to the node as received", 1, sessionId, why);
-            // Written down in ground's own store, said or not: k handed a
-            // session its words three times, no receipt reached the node,
-            // and nothing on k said whether one was ever sent.
+            // 「[Opus 5.6] Written down in ground's own store, said or not: k handed a」
+            // 「[Opus 5.6] session its words three times, no receipt reached the node,」
+            // 「[Opus 5.6] and nothing on k said whether one was ever sent.」
             {
                 import db : openDb, sqlite3_close;
                 auto own = openDb();
