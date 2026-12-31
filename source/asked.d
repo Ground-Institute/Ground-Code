@@ -19,6 +19,14 @@ import libjsonc : json_object;
 
 enum ON_THE_PHONE_AFTER_SECONDS = 4 * 60;
 enum ASK_AGAIN_AFTER_SECONDS = 3;
+
+// "almost c down"
+// 「[Opus 5.6] A question open for a night asked laye 1,200 times an hour. The terminal is looked at as often as」
+// 「[Opus 5.6] before; laye is asked less the longer the person has not answered.」
+int asksLayeEvery(long waitedSeconds) {
+    if (waitedSeconds < 10 * 60) return ASK_AGAIN_AFTER_SECONDS;
+    return waitedSeconds < 60 * 60 ? 9 : 30;
+}
 enum ANSWERED_IN_THE_TERMINAL = "its terminal"; // 「[Opus 5.6] as laye-said's asked_here names it」
 
 enum ON_THE_PHONE = "asked-";
@@ -509,6 +517,7 @@ private const(char)[] yesTo(const(char)[] words) {
 }
 
 int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
+    import core.stdc.time : time;
     import core.stdc.stdio : stdout, fputs, fflush, fopen, fclose, fwrite, remove;
     import core.stdc.string : strlen;
     import core.sys.posix.signal : sigaction, sigaction_t, sigemptyset, SIGTERM, SIGHUP, SIGINT;
@@ -605,6 +614,8 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
 
     bool toldUnreached;
     bool toldNotShown;
+    auto askedAt = time(null);
+    auto layeAskedAt = askedAt;
     while (true) {
         if (!dialogDismissed) sleep(ASK_AGAIN_AFTER_SECONDS);
         // 「[Fable 5.2] PostToolUse took the id and said it to laye.」
@@ -628,6 +639,10 @@ int askOnThePhone(const(char)[] input, const(char)[] sessionId) {
             forget();
             return 0;
         }
+        // 「[Opus 5.6] By the clock: a Mac that slept asks at once when it wakes.」
+        auto now = time(null);
+        if (now - layeAskedAt < asksLayeEvery(now - askedAt)) continue;
+        layeAskedAt = now;
         status = laye.whatBecame();
         if (status == 404) {
             failed("asked.gone", "laye no longer knows this ask: it can only be answered in the terminal", sessionId, laye.said());
