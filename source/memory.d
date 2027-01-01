@@ -58,8 +58,8 @@ bool aMemoryName(const(char)[] name) {
     return true;
 }
 
-// Whether a note is what the person tells the agent, and no memory of its own: AGENTS or
-// CLAUDE, in any case, since a Mac's disk holds agents.md and AGENTS.md as one file.
+// 「[Opus 5.6] Whether a note is what the person tells the agent, and no memory of its own: AGENTS or」
+// 「[Opus 5.6] CLAUDE, in any case, since a Mac's disk holds agents.md and AGENTS.md as one file.」
 bool isInstructions(const(char)[] name) {
     static bool same(const(char)[] name, const(char)[] upper) {
         if (name.length != upper.length) return false;
@@ -217,7 +217,7 @@ bool configDir(ref ZBuf dir) {
 // 「[Opus 5.6] in step with that folder and with no other.」
 
 // 「[Opus 5.6] The agent's own memory folder, by its key's place. False when it has neither.」
-// what names another beside it: instructions is ground's own copy of what the person tells the agent.
+// 「[Opus 5.6] what names another beside it: instructions is ground's own copy of what the person tells the agent.」
 bool ownFolder(const(char)[] sessionId, ref ZBuf folder, const(char)[] what = "memory") {
     import naming : sessionKeyFile;
     folder.reset();
@@ -380,7 +380,7 @@ bool memoryOff(const(char)[] config, const(char)[] cwd) {
 // 「[Opus 5.6] What an agent is told of its memory where it starts. Claude Code shows a hook's words up to」
 // 「[Opus 5.6] 10,000 characters and puts the whole of more in a file: this is what a full ZBuf leaves of them.」
 alias SaidOfMemory = ZBufOf!5800;
-// What is said around the index, and kept for it where the agent's instructions come first.
+// 「[Opus 5.6] What is said around the index, and kept for it where the agent's instructions come first.」
 enum AROUND_INDEX = 1200;
 
 void sayOwn(ref SaidOfMemory said, const(char)[] own, const(char)[] index, size_t room = SaidOfMemory.data.length) {
@@ -479,10 +479,10 @@ void memoriesIn(const(char)* folder, ref Names names) {
     }
 }
 
-// What the person tells the agent goes one way: what the node says of it stands here, whatever
-// was written over it. stands is ground's own copy, and the one it speaks from (instructions.d):
-// what an agent wrote into its folder is never said back to it as the person's. Whether the
-// agent's folder changed.
+// 「[Opus 5.6] What the person tells the agent goes one way: what the node says of it stands here, whatever」
+// 「[Opus 5.6] was written over it. stands is ground's own copy, and the one it speaks from (instructions.d):」
+// 「[Opus 5.6] what an agent wrote into its folder is never said back to it as the person's. Whether the」
+// 「[Opus 5.6] agent's folder changed.」
 bool stepDown(const(char)[] harness, const(char)[] stands, const(char)[] heldNode, const(char)[] name, bool atNode,
               const(char)[] nodeSays, const(char)[] stamp) {
     __gshared char[MEMORY_MOST] here;
@@ -701,7 +701,7 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
     all = Names.init;
     listed(answer[0 .. asked.len], atNode, writtenAt);
     if (access(harness.ptr(), 0) != 0) {
-        // Instructions the person wrote since it started make it one.
+        // 「[Opus 5.6] Instructions the person wrote since it started make it one.」
         bool told = false;
         size_t at = 0;
         for (auto name = atNode.next(at); name !is null; name = atNode.next(at)) if (isInstructions(name)) told = true;
@@ -809,9 +809,9 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
     return done;
 }
 
-// The agent's instructions, from its store at the node into its folder, for where it starts and
-// where it takes a name: the sky's next pass is after its first step. False when the node was
-// not heard; what was last kept of them stands then.
+// 「[Opus 5.6] The agent's instructions, from its store at the node into its folder, for where it starts and」
+// 「[Opus 5.6] where it takes a name: the sky's next pass is after its first step. False when the node was」
+// 「[Opus 5.6] not heard; what was last kept of them stands then.」
 enum START_SEC = 5;
 
 bool instructionsFromNode(const(char)[] sessionId) {
@@ -856,7 +856,7 @@ bool instructionsFromNode(const(char)[] sessionId) {
         auto read = httpGet(url.slice(), ToNode(keyAt), answer[], START_SEC);
         if (read.status != 200) return false;
         auto text = extractJsonString(answer[0 .. read.len], `"text"`, says.ptr, says.length);
-        // Its folder is made as the agent's memory is, with what it wrote before.
+        // 「[Opus 5.6] Its folder is made as the agent's memory is, with what it wrote before.」
         if (!configDir(config) || !makeOwn(config.slice(), sessionId, own.slice())) return false;
         cast(void) stepDown(own.slice(), stands.slice(), heldNode.slice(), name, true, text is null ? says[0 .. 0] : text, stamp);
     }
