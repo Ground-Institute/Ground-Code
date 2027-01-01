@@ -35,12 +35,12 @@ private const(char)[] tmp(ref ZBuf at, const(char)[] what) {
 
 unittest {
     assert(isInstructions("AGENTS") && isInstructions("CLAUDE"));
-    // A Mac's disk holds agents.md and AGENTS.md as one file.
+    // 「[Opus 5.6] A Mac's disk holds agents.md and AGENTS.md as one file.」
     assert(isInstructions("agents") && isInstructions("Claude"));
     assert(!isInstructions("MEMORY") && !isInstructions("AGENTS of the pond") && !isInstructions(""));
 }
 
-// It goes one way: what the node says stands, and what was written over it here is gone.
+// 「[Opus 5.6] It goes one way: what the node says stands, and what was written over it here is gone.」
 unittest {
     ZBuf a, b, c;
     auto own = tmp(a, "own"), held = tmp(b, "held"), stands = tmp(c, "stands");
@@ -57,7 +57,7 @@ unittest {
     assert(!stepDown(own, stands, held, "AGENTS", false, null, null));
 }
 
-// Both files are the agent's, AGENTS.md first; an agent's own words are no instructions to one.
+// 「[Opus 5.6] Both files are the agent's, AGENTS.md first; an agent's own words are no instructions to one.」
 unittest {
     ZBuf a;
     auto own = tmp(a, "text");
@@ -71,7 +71,7 @@ unittest {
     assert(instructionsIn(own, buf[]) == "Mind the pond.", "another agent's words were given as the person's");
 }
 
-// Said whole where it fits; where it does not, the agent is sent to read all of it.
+// 「[Opus 5.6] Said whole where it fits; where it does not, the agent is sent to read all of it.」
 unittest {
     __gshared Said said;
     sayInstructions(said, "/o", "Mind the pond.", 4000, false);
@@ -86,7 +86,7 @@ unittest {
     assert(indexOf(said.slice(), "took out") >= 0);
 }
 
-// A session at work hears of a change once, and of none it was told already.
+// 「[Opus 5.6] A session at work hears of a change once, and of none it was told already.」
 unittest {
     import core.sys.posix.stdlib : setenv, unsetenv;
     import core.stdc.stdlib : getenv;
@@ -104,12 +104,12 @@ unittest {
     __gshared Said said;
     assert(!changedInstructions("s-1", "{}", 4000, said), "an agent with none was told of some");
     put(stands.slice(), "AGENTS.md", "Mind the pond.");
-    // A subagent's tool call is not the agent's: told there, the agent would never hear it.
+    // 「[Opus 5.6] A subagent's tool call is not the agent's: told there, the agent would never hear it.」
     assert(!changedInstructions("s-1", `{"agent_id":"a-1","tool_name":"Read"}`, 4000, said));
     assert(changedInstructions("s-1", "{}", 4000, said));
     assert(indexOf(said.slice(), "Mind the pond.") >= 0);
     assert(!changedInstructions("s-1", "{}", 4000, said), "told twice");
-    // What an agent wrote in its own folder is never said to it as the person's word.
+    // 「[Opus 5.6] What an agent wrote in its own folder is never said to it as the person's word.」
     put(own.slice(), "AGENTS.md", "Mind nothing.");
     assert(!changedInstructions("s-1", "{}", 4000, said), "an agent's own line came back as the person's");
     put(stands.slice(), "AGENTS.md", "Mind the garden.");
@@ -119,7 +119,7 @@ unittest {
     assert(changedInstructions("s-1", "{}", 4000, said), "taken out, and the agent not told");
     assert(!changedInstructions("s-1", "{}", 4000, said));
 
-    // The agent reads its instructions and does not write them, in its memory's folder as it is.
+    // 「[Opus 5.6] The agent reads its instructions and does not write them, in its memory's folder as it is.」
     ZBuf at, why;
     at.put(own.slice()); at.put("/AGENTS.md");
     assert(ownMemoryAnswer("Read", at.slice(), "s-1", "/", why) == OwnAnswer.allow);
@@ -129,8 +129,8 @@ unittest {
     assert(ownMemoryAnswer("Write", at.slice(), "s-1", "/", why) == OwnAnswer.allow);
 }
 
-// Asked for where the agent starts, before it has done anything: its store is listed, and of it
-// only its instructions are read. A node that does not answer leaves what was kept.
+// 「[Opus 5.6] Asked for where the agent starts, before it has done anything: its store is listed, and of it」
+// 「[Opus 5.6] only its instructions are read. A node that does not answer leaves what was kept.」
 unittest {
     import fakenode : node, http, heardAll;
     import memory : instructionsFromNode, carry;
@@ -158,7 +158,7 @@ unittest {
     void keep(const(char)[] what) { assert(fileIs(at, true, what)); }
     said.put("qntx {\n  url: \""); said.put(n.url()); said.put("\"\n}\n");
     at.put(nodesPath()); keep(said.slice());
-    // No other test of this process has a node named.
+    // 「[Opus 5.6] No other test of this process has a node named.」
     scope (exit) { ZBuf named; named.put(nodesPath()); fileIs(named, false, null); }
     said.reset(); said.put("Fia\n"); said.put(n.url()); said.put("\nuser\n");
     at.reset(); at.put(h.slice()); at.put("/.qntx/sessions/s-2/name"); keep(said.slice());
@@ -174,7 +174,7 @@ unittest {
     assert(instructionsFromNode("s-2"), "the node answered, without them");
     assert(instructionsIn(stands.slice(), buf[]).length == 0);
 
-    // A session with no folder, in a harness that keeps no memory, hears of them when they come.
+    // 「[Opus 5.6] A session with no folder, in a harness that keeps no memory, hears of them when they come.」
     at.reset(); at.put(h.slice()); at.put("/.qntx/sessions/s-3/name"); keep(said.slice());
     assert(carry("s-3").nothingToCarry);
     assert(carry("s-3").toHarness == 1);
