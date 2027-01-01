@@ -1144,15 +1144,15 @@ private __gshared const(char)[] skyCwd = "";
 
 // 「[Opus 5.5] The dsn of the pass under way, for the post each event is given to.」
 private __gshared const(char)[] skyDsn = "";
-// And the node's own address, where an error goes when one is named.
+// 「[Opus 5.6] And the node's own address, where an error goes when one is named.」
 private __gshared const(char)[] skyNode = "";
 private __gshared const(char)[] skySession = "";
 
 // "We don't want to send to Sentry directly if Q is down."
-// The errors that are pending, each to the node this ground names, or to sentry
-// where it names none. False when one was not served: the node is away, which is
-// the node's to say, so the rows wait and nothing is said of it here. One the
-// node refused is left whole as a breadcrumb.
+// 「[Opus 5.6] The errors that are pending, each to the node this ground names, or to sentry」
+// 「[Opus 5.6] where it names none. False when one was not served: the node is away, which is」
+// 「[Opus 5.6] the node's to say, so the rows wait and nothing is said of it here. One the」
+// 「[Opus 5.6] node refused is left whole as a breadcrumb.」
 private bool errorsPass(sqlite3* db, const(char)[] sessionId, const(char)[] node, const(char)[] dsn, int pid, long now) {
     import outbox : claimOutbox, shipErrors, Lot;
     if (claimOutbox!(Lot.errors)(db, sessionId, pid, now) == 0) return true;
@@ -1312,10 +1312,10 @@ private void streamFailed(const(char)[] sessionId, const ref Pass pass, long wai
 // 「[Opus 5.5] held 1378 hook waits of a second or more, the holder named ground_sky most.」
 enum HOLD_SAY_US = 1_000_000;
 
-// A write of this watcher's that held the store's lock, as a measurement: how
-// long, and its own SQL, each a field. As an error its milliseconds were in the
-// title, so every hold was an error of its own: 124 of the 500 rows q listed on
-// 2027-01-01.
+// 「[Opus 5.6] A write of this watcher's that held the store's lock, as a measurement: how」
+// 「[Opus 5.6] long, and its own SQL, each a field. As an error its milliseconds were in the」
+// 「[Opus 5.6] title, so every hold was an error of its own: 124 of the 500 rows q listed on」
+// 「[Opus 5.6] 2027-01-01.」
 auto holdItem(long us, const(char)[] sql, const(char)[] sessionId, long now) {
     import sentry : openItem;
     auto it = openItem(now, sessionId, "warn", "a write held the store's lock, every hook waiting behind it");
