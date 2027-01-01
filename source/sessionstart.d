@@ -602,12 +602,29 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         }
     }
 
-    if (any) {
+    // "each agent should have their own memories, and not necessarily a collective memory."
+    // Said at every start, a compact's too: what was said before one is gone from the session.
+    import memory : SaidOfMemory, startOwn;
+    __gshared SaidOfMemory ownMemory;
+    ownMemory.reset();
+    if (sessionId !is null) {
+        import core.stdc.stdlib : getenv;
+        auto pd = getenv("CLAUDE_PROJECT_DIR\0".ptr);
+        size_t pl = 0;
+        if (pd !is null) while (pd[pl] != 0) pl++;
+        startOwn(sessionId, transcriptPath, pl > 0 ? pd[0 .. pl] : cwd, ownMemory);
+    }
+
+    if (any || ownMemory.len > 0) {
         import parse : writeJsonString;
         fputs(`{"systemMessage":"`, stdout);
         writeJsonString(startLine.slice());
         fputs(`","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"`, stdout);
         fwrite(&ctx.data[0], 1, ctx.len, stdout);
+        if (ownMemory.len > 0) {
+            if (any) fputs(" | ", stdout);
+            writeJsonString(ownMemory.slice());
+        }
         if (title.len > 0) {
             fputs(`","sessionTitle":"`, stdout);
             writeJsonString(title.slice());

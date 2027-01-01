@@ -1261,6 +1261,25 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
             import fired : noteFiredNow;
             if (permResult.name.length) noteFiredNow(sessionId, "PreToolUse", "permission", permResult.name, "allow", cwd);
         }
+        // "each agent should have their own memories, and not necessarily a collective memory."
+        // A rule's deny stands above this, and the file controls are asked after it.
+        if (!codexAsks) {
+            import memory : ownMemoryAnswer, OwnAnswer;
+            import core.stdc.stdlib : getenv;
+            auto pd = getenv("CLAUDE_PROJECT_DIR\0".ptr);
+            size_t pl = 0;
+            if (pd !is null) while (pd[pl] != 0) pl++;
+            __gshared ZBuf ownWhy;
+            auto own = ownMemoryAnswer(toolName, filePath, sessionId, pl > 0 ? pd[0 .. pl] : cwd, ownWhy);
+            if (own == OwnAnswer.allow) granted = true;
+            if (own == OwnAnswer.deny && !rewritesLifted) {
+                import fired : noteFiredNow;
+                noteFiredNow(sessionId, "PreToolUse", "permission", "own-memory", "deny", cwd);
+                exitLabel = "own-memory-deny";
+                writeDenyResponse(ownWhy.slice());
+                return 0;
+            }
+        }
         tFilePerm = usecNow();
     }
 
