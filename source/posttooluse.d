@@ -695,7 +695,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
         }
     }
 
-    // And one whose own instructions the person changed while it works.
+    // 「[Opus 5.6] And one whose own instructions the person changed while it works.」
     {
         import instructions : changedInstructions, SAID_MOST;
         immutable spent = controlSaid.len + updatedSaid.length + 6;
@@ -707,7 +707,7 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
 }
 
 import instructions : Said;
-// The agent's own instructions, where they changed.
+// 「[Opus 5.6] The agent's own instructions, where they changed.」
 private __gshared Said toldSaid;
 
 // What a message control said this call, if one did, as PostToolUse's answer.
