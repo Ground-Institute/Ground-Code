@@ -144,7 +144,7 @@ unittest {
 }
 
 // "each agent should have their own memories, and not necessarily a collective memory."
-// Two agents of one project, one of them in a worktree: each has the memories it wrote, and no other's.
+// 「[Opus 5.6] Two agents of one project, one of them in a worktree: each has the memories it wrote, and no other's.」
 unittest {
     import core.stdc.stdio : snprintf;
     import core.sys.posix.unistd : getpid;
@@ -184,26 +184,26 @@ unittest {
     assert(own(two, "frost.md") !is null && own(two, "pond.md") is null);
     assert(own(two, "MEMORY.md") == "- [Frost](frost.md) — when\n");
 
-    // Made once: what the agent let go since does not come back.
+    // 「[Opus 5.6] Made once: what the agent let go since does not come back.」
     ZBuf gone;
     gone.put(one.slice()); gone.put("/pond.md");
     assert(fileIs(gone, false, null));
     assert(makeOwn(config.slice(), "s-1", one.slice()));
     assert(own(one, "pond.md") is null, "a memory the agent let go came back from the project's folder");
 
-    // What is the project's stays where it is.
+    // 「[Opus 5.6] What is the project's stays where it is.」
     ZBuf shared_;
     shared_.put(top); shared_.put("/claude/projects/-home-ada-garden/memory");
     assert(own(shared_, "pond.md") !is null);
 
-    // An agent that wrote nothing yet starts with a folder, and nothing in it.
+    // 「[Opus 5.6] An agent that wrote nothing yet starts with a folder, and nothing in it.」
     ZBuf three;
     three.put(top); three.put("/sessions/s-3/memory");
     assert(makeOwn(config.slice(), "s-3", three.slice()));
     assert(own(three, "MEMORY.md") is null);
 }
 
-// Where a file tool's path stands: in the agent's own memory, in a project's, or in neither.
+// 「[Opus 5.6] Where a file tool's path stands: in the agent's own memory, in a project's, or in neither.」
 unittest {
     enum config = "/home/ada/.claude";
     enum own = "/home/ada/.qntx/sessions/s-1/memory";
@@ -212,7 +212,7 @@ unittest {
     assert(whoseMemory("/home/ada/.claude/projects/-home-ada-garden/memory/pond.md", config, own) == Whose.project);
     assert(whoseMemory("/home/ada/.claude/projects/-home-ada-garden/memory/team/pond.md", config, own) == Whose.project);
 
-    // No way out of the folder, no other agent's, no key beside it, nothing that is no note.
+    // 「[Opus 5.6] No way out of the folder, no other agent's, no key beside it, nothing that is no note.」
     assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory/../key", config, own) == Whose.none);
     assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory/../key.md", config, own) == Whose.none);
     assert(whoseMemory("/home/ada/.qntx/sessions/s-2/memory/pond.md", config, own) == Whose.none);
@@ -222,7 +222,7 @@ unittest {
     assert(whoseMemory("/home/ada/garden/memory/pond.md", config, own) == Whose.none);
 }
 
-// A link in the agent's folder leads out of it: what it leads to is not let through as a memory.
+// 「[Opus 5.6] A link in the agent's folder leads out of it: what it leads to is not let through as a memory.」
 unittest {
     import core.stdc.stdio : snprintf;
     import core.sys.posix.unistd : getpid, symlink;
@@ -241,8 +241,8 @@ unittest {
     assert(!isLink(none.slice()), "a note not written yet is no link");
 }
 
-// An agent that takes another name has another store, and that one was never in step: nothing
-// of what was is held against it, and every memory the agent has goes there.
+// 「[Opus 5.6] An agent that takes another name has another store, and that one was never in step: nothing」
+// 「[Opus 5.6] of what was is held against it, and every memory the agent has goes there.」
 unittest {
     ZBuf h1, n1, h2, n2, h3, n3;
     assert(heldOf("/home/ada/.qntx/sessions/s-1/", "https://n.example", "Fia", h1, n1));
@@ -253,7 +253,7 @@ unittest {
     assert(h1.slice() != h3.slice() && n1.slice() != n3.slice());
 }
 
-// Only Claude Code's sessions keep memory here, and where the transcript is says whose one is.
+// 「[Opus 5.6] Only Claude Code's sessions keep memory here, and where the transcript is says whose one is.」
 unittest {
     enum config = "/home/ada/.claude";
     assert(claudes("/home/ada/.claude/projects/-home-ada-garden/s-1.jsonl", config));
@@ -261,7 +261,7 @@ unittest {
     assert(!claudes(null, config));
 }
 
-// What a person turned off stays off.
+// 「[Opus 5.6] What a person turned off stays off.」
 unittest {
     assert(turnsOff(`{"autoMemoryEnabled": false}`));
     assert(turnsOff("{\n  \"model\": \"x\",\n  \"autoMemoryEnabled\" :false\n}"));
@@ -269,7 +269,7 @@ unittest {
     assert(!turnsOff(`{"model": "x"}`));
 }
 
-// What an agent is told where it starts: whose the folder is, and its index, within what a hook may say.
+// 「[Opus 5.6] What an agent is told where it starts: whose the folder is, and its index, within what a hook may say.」
 unittest {
     import matcher : indexOf;
     __gshared SaidOfMemory said;
