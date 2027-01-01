@@ -1262,7 +1262,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
             if (permResult.name.length) noteFiredNow(sessionId, "PreToolUse", "permission", permResult.name, "allow", cwd);
         }
         // "each agent should have their own memories, and not necessarily a collective memory."
-        // A rule's deny stands above this, and the file controls are asked after it.
+        // 「[Opus 5.6] A rule's deny stands above this, and the file controls are asked after it.」
         if (!codexAsks) {
             import memory : ownMemoryAnswer, OwnAnswer;
             import core.stdc.stdlib : getenv;
