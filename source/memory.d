@@ -6,14 +6,14 @@ module memory;
 // "Sessions on l and k,"
 // "i care about these"
 //
-// 「[Fable 5.2] A session's memory is its harness's own store, on the machine the session」
+// 「[Fable 5.2] A session's memory is a folder of its own, on the machine the session」
 // 「[Fable 5.2] runs on. Its node holds a Memory Store by the session's name (QNTX #1704,」
 // 「[Fable 5.2] ADR-055), a folder of the person's vault. Ground carries between the two,」
 // 「[Fable 5.2] and keeps each memory as it last stood on either side: what changed at the」
 // 「[Fable 5.2] node goes into the harness's store, what changed in the harness goes to the」
 // 「[Fable 5.2] node. Changed on both, the node's stands: it is where the person writes.」
 
-import zbuf : ZBuf;
+import zbuf : ZBuf, ZBufOf;
 import code.reply : Reply, putEscaped;
 
 enum BOOK_COMMAND = q"EOS
@@ -197,37 +197,246 @@ bool configDir(ref ZBuf dir) {
     return true;
 }
 
-// 「[Fable 5.2] The folder Claude Code keeps the session's memory in: the memory folder of」
-// 「[Fable 5.2] the project that holds the session's transcript. False when no project does.」
-bool memoryFolderOf(const(char)[] config, const(char)[] sessionId, ref ZBuf folder) {
+// "each agent should have their own memories, and not necessarily a collective memory."
+//
+// 「[Opus 5.6] Claude Code keeps one memory folder for a repository, for every session in it and in its」
+// 「[Opus 5.6] worktrees. An agent's own stands beside its key, ~/.qntx/sessions/<session id>/memory: it is」
+// 「[Opus 5.6] told of it where it starts, its file tools are let through to it, and a write to a project's」
+// 「[Opus 5.6] folder is refused with the way to its own (ownMemoryAnswer). Its Memory Store at the node is」
+// 「[Opus 5.6] in step with that folder and with no other.」
+
+// 「[Opus 5.6] The agent's own memory folder, by its key's place. False when it has neither.」
+bool ownFolder(const(char)[] sessionId, ref ZBuf folder) {
+    import naming : sessionKeyFile;
+    folder.reset();
+    auto keyAt = sessionKeyFile(sessionId);
+    if (keyAt is null) return false;
+    size_t n = 0;
+    while (keyAt[n] != 0) n++;
+    folder.put(keyAt[0 .. n - 3]);
+    folder.put("memory");
+    return !folder.over;
+}
+
+// 「[Opus 5.6] Whether said begins with frontmatter that names sessionId as the session that wrote it:」
+// 「[Opus 5.6] Claude Code writes originSessionId into each memory it is asked to keep.」
+bool writtenBy(const(char)[] said, const(char)[] sessionId) {
+    import matcher : indexOf;
+    if (said.length < 4 || said[0 .. 4] != "---\n") return false;
+    auto end = indexOf(said[4 .. $], "\n---");
+    if (end < 0) return false;
+    auto top = said[4 .. 4 + cast(size_t) end];
+    enum key = "originSessionId:";
+    auto at = indexOf(top, key);
+    if (at < 0) return false;
+    auto rest = top[cast(size_t) at + key.length .. $];
+    while (rest.length > 0 && (rest[0] == ' ' || rest[0] == '"')) rest = rest[1 .. $];
+    size_t n = 0;
+    while (n < rest.length && rest[n] != '\n' && rest[n] != '"' && rest[n] != ' ' && rest[n] != '\r') n++;
+    return sessionId.length > 0 && rest[0 .. n] == sessionId;
+}
+
+// 「[Opus 5.6] The agent's own folder, made once. The memories it wrote into a project's folder before it」
+// 「[Opus 5.6] had one come with it, and their lines of the index; they stay in the project's too.」
+bool makeOwn(const(char)[] config, const(char)[] sessionId, const(char)[] own) {
     import core.sys.posix.dirent : opendir, readdir, closedir;
+    import core.stdc.stdio : fopen, fwrite, fclose;
+    import matcher : indexOf;
+    __gshared char[MEMORY_MOST] said;
+    __gshared Names mine, there;
+
+    ZBuf at;
+    at.put(own);
+    if (access(at.ptr(), 0) == 0) return true;
+    at.put("/");
+    makeFoldersTo(at.slice());
+    if (access(at.ptr(), 0) != 0) return false;
+
     ZBuf projects;
     projects.put(config);
     projects.put("/projects");
     auto dir = opendir(projects.ptr());
-    if (dir is null) return false;
+    if (dir is null) return true;
     scope (exit) closedir(dir);
     for (auto e = readdir(dir); e !is null; e = readdir(dir)) {
         size_t len;
         while (e.d_name[len] != 0) len++;
-        auto name = e.d_name[0 .. len];
-        if (len == 0 || name[0] == '.') continue;
-        ZBuf transcript;
-        transcript.put(projects.slice());
-        transcript.put("/");
-        transcript.put(name);
-        transcript.put("/");
-        transcript.put(sessionId);
-        transcript.put(".jsonl");
-        if (access(transcript.ptr(), 0) != 0) continue;
-        folder.reset();
+        if (len == 0 || e.d_name[0] == '.') continue;
+        ZBuf folder, from, to;
         folder.put(projects.slice());
         folder.put("/");
-        folder.put(name);
+        folder.put(e.d_name[0 .. len]);
         folder.put("/memory");
-        return true;
+        mine = Names.init;
+        there = Names.init;
+        memoriesIn(folder.ptr(), there);
+        size_t n = 0;
+        for (auto name = there.next(n); name !is null; name = there.next(n)) {
+            noteAt(from, folder.slice(), name);
+            auto got = fileSays(from.ptr(), said[]);
+            if (got < 0 || !writtenBy(said[0 .. cast(size_t) got], sessionId)) continue;
+            noteAt(to, own, name);
+            if (fileIs(to, true, said[0 .. cast(size_t) got])) mine.add(name);
+        }
+        if (mine.count == 0) continue;
+
+        noteAt(from, folder.slice(), "MEMORY");
+        auto got = fileSays(from.ptr(), said[]);
+        if (got < 0) continue;
+        noteAt(to, own, "MEMORY");
+        auto index = fopen(to.ptr(), "ab");
+        if (index is null) continue;
+        auto rest = said[0 .. cast(size_t) got];
+        while (rest.length > 0) {
+            auto nl = indexOf(rest, "\n");
+            auto line = nl < 0 ? rest : rest[0 .. cast(size_t) nl + 1];
+            rest = rest[line.length .. $];
+            size_t m = 0;
+            for (auto name = mine.next(m); name !is null; name = mine.next(m)) {
+                ZBuf link;
+                link.put("(");
+                link.put(name);
+                link.put(".md)");
+                if (indexOf(line, link.slice()) < 0) continue;
+                fwrite(line.ptr, 1, line.length, index);
+                break;
+            }
+        }
+        fclose(index);
     }
-    return false;
+    return true;
+}
+
+// 「[Opus 5.6] Whose memory a file tool's path is in.」
+enum Whose { none, own, project }
+
+// 「[Opus 5.6] The agent's own only for a note directly in its folder: nothing beside it, and no way out.」
+Whose whoseMemory(const(char)[] path, const(char)[] config, const(char)[] own) {
+    import matcher : indexOf;
+    if (own.length > 0 && path.length > own.length + 4 && path[0 .. own.length] == own && path[own.length] == '/'
+            && path[$ - 3 .. $] == ".md" && aMemoryName(path[own.length + 1 .. $ - 3]))
+        return Whose.own;
+    enum projects = "/projects/";
+    if (config.length == 0 || path.length <= config.length + projects.length || path[0 .. config.length] != config
+            || path[config.length .. config.length + projects.length] != projects) return Whose.none;
+    auto rest = path[config.length + projects.length .. $];
+    auto slash = indexOf(rest, "/");
+    enum memory = "/memory/";
+    if (slash <= 0) return Whose.none;
+    rest = rest[cast(size_t) slash .. $];
+    return rest.length > memory.length && rest[0 .. memory.length] == memory ? Whose.project : Whose.none;
+}
+
+// 「[Opus 5.6] Whether what stands at path is a link, which leads to a file that is no memory.」
+bool isLink(const(char)[] path) {
+    import core.sys.posix.sys.stat : lstat, stat_t, S_IFMT, S_IFLNK;
+    ZBuf at;
+    at.put(path);
+    stat_t st;
+    return lstat(at.ptr(), &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK;
+}
+
+// 「[Opus 5.6] Whether a settings file turns Claude Code's memory off.」
+bool turnsOff(const(char)[] settings) {
+    import matcher : indexOf;
+    enum key = `"autoMemoryEnabled"`;
+    auto at = indexOf(settings, key);
+    if (at < 0) return false;
+    auto rest = settings[cast(size_t) at + key.length .. $];
+    while (rest.length > 0 && (rest[0] == ' ' || rest[0] == '\n' || rest[0] == '\t' || rest[0] == '\r' || rest[0] == ':')) rest = rest[1 .. $];
+    return rest.length >= 5 && rest[0 .. 5] == "false";
+}
+
+// 「[Opus 5.6] Whether the person turned memory off, for a session at work in cwd: by the variable, or in」
+// 「[Opus 5.6] a settings file of theirs or of the project's.」
+bool memoryOff(const(char)[] config, const(char)[] cwd) {
+    import core.stdc.stdlib : getenv;
+    auto off = getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY\0".ptr);
+    if (off !is null && (off[0] == '1' || off[0] == 't' || off[0] == 'T')) return true;
+    __gshared char[MEMORY_MOST] said;
+    bool inFile(const(char)[] folder, const(char)[] name) {
+        ZBuf at;
+        at.put(folder);
+        at.put(name);
+        auto n = fileSays(at.ptr(), said[]);
+        return n > 0 && turnsOff(said[0 .. cast(size_t) n]);
+    }
+    return inFile(config, "/settings.json") || inFile(cwd, "/.claude/settings.json")
+        || inFile(cwd, "/.claude/settings.local.json");
+}
+
+// 「[Opus 5.6] What an agent is told of its memory where it starts. Claude Code shows a hook's words up to」
+// 「[Opus 5.6] 10,000 characters and puts the whole of more in a file: this is what a full ZBuf leaves of them.」
+alias SaidOfMemory = ZBufOf!5800;
+enum INDEX_MOST = 4600;
+
+void sayOwn(ref SaidOfMemory said, const(char)[] own, const(char)[] index) {
+    said.put("Your memory is your own, in ");
+    said.put(own);
+    said.put(": wherever you are told of a memory folder, it is that one. A memory is a note directly in it, and MEMORY.md is its index. "
+        ~ "The project's memory folder is every agent's: read it, and write nothing there.");
+    if (index.length == 0) { said.put(" You have no memories yet."); return; }
+    said.put(" Your index:\n");
+    size_t n = index.length;
+    if (n > INDEX_MOST) {
+        // 「[Opus 5.6] Cut between two lines, or where a character ends.」
+        n = INDEX_MOST;
+        while (n > 0 && index[n - 1] != '\n') n--;
+        if (n == 0) { n = INDEX_MOST; while (n > 0 && (index[n] & 0xC0) == 0x80) n--; }
+    }
+    said.put(index[0 .. n]);
+    if (n < index.length) {
+        said.put("\nRead ");
+        said.put(own);
+        said.put("/MEMORY.md for the rest.");
+    }
+}
+
+// 「[Opus 5.6] Whether a session is Claude Code's, by where its transcript is: its SessionStart says nothing」
+// 「[Opus 5.6] else that Codex's does not (2.1.358 sends no permission_mode there), and only it keeps memory.」
+bool claudes(const(char)[] transcript, const(char)[] config) {
+    enum projects = "/projects/";
+    return config.length > 0 && transcript.length > config.length + projects.length
+        && transcript[0 .. config.length] == config
+        && transcript[config.length .. config.length + projects.length] == projects;
+}
+
+// 「[Opus 5.6] What the session starting in cwd is told of its memory; empty when it keeps none.」
+void startOwn(const(char)[] sessionId, const(char)[] transcript, const(char)[] cwd, ref SaidOfMemory said) {
+    said.reset();
+    ZBuf config, own, at;
+    if (!configDir(config) || !claudes(transcript, config.slice()) || memoryOff(config.slice(), cwd)) return;
+    if (!ownFolder(sessionId, own) || !makeOwn(config.slice(), sessionId, own.slice())) return;
+    __gshared char[MEMORY_MOST] index;
+    noteAt(at, own.slice(), "MEMORY");
+    auto n = fileSays(at.ptr(), index[]);
+    // 「[Opus 5.6] A control character does not stand in the JSON a hook answers in.」
+    if (n > 0) foreach (ref c; index[0 .. cast(size_t) n]) if (c < 0x20 && c != '\n' && c != '\t' && c != '\r') c = ' ';
+    sayOwn(said, own.slice(), n > 0 ? index[0 .. cast(size_t) n] : null);
+}
+
+// 「[Opus 5.6] What a file tool is answered for a path in a memory folder: let through to the agent's own,」
+// 「[Opus 5.6] refused into a project's with the way to its own in why, and otherwise nothing is said.」
+enum OwnAnswer { none, allow, deny }
+
+OwnAnswer ownMemoryAnswer(const(char)[] toolName, const(char)[] path, const(char)[] sessionId,
+                          const(char)[] cwd, ref ZBuf why) {
+    import matcher : indexOf;
+    immutable writes = toolName == "Write" || toolName == "Edit";
+    if (!writes && toolName != "Read") return OwnAnswer.none;
+    if (indexOf(path, "/memory/") < 0) return OwnAnswer.none;
+    ZBuf config, own;
+    if (!configDir(config) || !ownFolder(sessionId, own)) return OwnAnswer.none;
+    auto whose = whoseMemory(path, config.slice(), own.slice());
+    if (whose == Whose.own)
+        return isLink(own.slice()) || isLink(path) ? OwnAnswer.none : OwnAnswer.allow;
+    if (whose != Whose.project || !writes || memoryOff(config.slice(), cwd)) return OwnAnswer.none;
+    if (!makeOwn(config.slice(), sessionId, own.slice())) return OwnAnswer.none;
+    why.reset();
+    why.put("This folder is every agent's of the project. Your memory is your own, in ");
+    why.put(own.slice());
+    why.put(": write the memory there, and its line in MEMORY.md there.");
+    return OwnAnswer.deny;
 }
 
 // 「[Fable 5.2] The memories in a folder, by name: each note directly in it.」
@@ -343,6 +552,25 @@ Carry inStep(const(char)[] harness, const(char)[] heldHarness, const(char)[] hel
     return Carry.none;
 }
 
+// 「[Opus 5.6] Where what was last in step is kept, for one store at one node. A store of another name, or at」
+// 「[Opus 5.6] another node, was never in step: its being empty is no memory the person let go.」
+// 「[Opus 5.6] memory-held, before this, was kept of the project's folder and is not read: against the」
+// 「[Opus 5.6] agent's own, another's memory would be one this agent let go, and be forgotten at the node.」
+bool heldOf(const(char)[] beside, const(char)[] node, const(char)[] store, ref ZBuf harness, ref ZBuf atNode) {
+    void put(ref ZBuf to, const(char)[] side) {
+        to.reset();
+        to.put(beside);
+        to.put("memory-in-step/");
+        putSegment(to, node);
+        to.put("/");
+        putSegment(to, store);
+        to.put(side);
+    }
+    put(harness, "/harness");
+    put(atNode, "/node");
+    return !harness.over && !atNode.over;
+}
+
 // 「[Fable 5.2] One pass: every memory of the session, brought in step with its Memory Store」
 // 「[Fable 5.2] at the node. A node that keeps no memory, or a session with no name there,」
 // 「[Fable 5.2] carries nothing, and says so.」
@@ -368,9 +596,10 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
     auto called = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
     if (called is null || called.length == 0) { no("this session holds no name at its node, so no Memory Store is its"); return done; }
 
-    ZBuf config, harness;
-    if (!configDir(config)) { no("no home to find Claude Code's memory under"); return done; }
-    if (!memoryFolderOf(config.slice(), sessionId, harness)) { no("no project of Claude Code's holds this session's transcript"); return done; }
+    // 「[Opus 5.6] Made where the agent starts, or at its first write to a project's folder; a harness that」
+    // 「[Opus 5.6] keeps no memory has none.」
+    ZBuf harness;
+    if (!ownFolder(sessionId, harness) || access(harness.ptr(), 0) != 0) { no("this session keeps no memory of its own here yet"); return done; }
 
     // 「[Fable 5.2] Beside the session's key: how each memory last stood in the harness, at」
     // 「[Fable 5.2] the node, and when the node said it was written.」
@@ -378,10 +607,7 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
     while (keyAt[keyLen] != 0) keyLen++;
     if (keyLen < 4) { no("the session's key is kept nowhere"); return done; }
     ZBuf heldHarness, heldNode;
-    heldHarness.put(keyAt[0 .. keyLen - 3]);
-    heldHarness.put("memory-held/harness");
-    heldNode.put(keyAt[0 .. keyLen - 3]);
-    heldNode.put("memory-held/node");
+    if (!heldOf(keyAt[0 .. keyLen - 3], here.sandUrl, called, heldHarness, heldNode)) { no("the session's key is kept at too long a path"); return done; }
 
     ZBuf store;
     store.put(here.sandUrl);

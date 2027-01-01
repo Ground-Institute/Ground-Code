@@ -143,22 +143,147 @@ unittest {
     assert(did == Carry.toNode);
 }
 
-// 「[Fable 5.2] The folder a session's memory is in: the project that holds its transcript.」
+// "each agent should have their own memories, and not necessarily a collective memory."
+// 「[Opus 5.6] Two agents of one project, one of them in a worktree: each has the memories it wrote, and no other's.」
 unittest {
     import core.stdc.stdio : snprintf;
     import core.sys.posix.unistd : getpid;
-    char[256] top = 0;
-    auto tn = snprintf(top.ptr, top.length, "/tmp/ground-memory-config-%d", getpid());
-    ZBuf transcript, folder;
-    transcript.put(top[0 .. tn]);
-    transcript.put("/projects/-home-ada-garden/s-1.jsonl");
-    assert(fileIs(transcript, true, "{}"));
-    assert(memoryFolderOf(top[0 .. tn], "s-1", folder));
-    ZBuf expected;
-    expected.put(top[0 .. tn]);
-    expected.put("/projects/-home-ada-garden/memory");
-    assert(folder.slice() == expected.slice(), folder.slice());
-    assert(!memoryFolderOf(top[0 .. tn], "s-2", folder), "a session with no transcript was given a project's memory");
+    char[256] topBuf = 0;
+    auto tn = snprintf(topBuf.ptr, topBuf.length, "/tmp/ground-memory-own-%d", getpid());
+    auto top = topBuf[0 .. tn];
+    void put(const(char)[] at, const(char)[] said) {
+        ZBuf path;
+        path.put(top);
+        path.put(at);
+        assert(fileIs(path, true, said));
+    }
+    enum SHARED = "/claude/projects/-home-ada-garden/memory/";
+    put(SHARED ~ "pond.md", "---\nname: pond\nmetadata:\n  originSessionId: s-1\n---\nThe pond is deep.\n");
+    put(SHARED ~ "frost.md", "---\nname: frost\nmetadata:\n  originSessionId: s-2\n---\nFrost comes late.\n");
+    put(SHARED ~ "old.md", "The gate sticks. originSessionId: s-1 stands here in the words, and not at the top.\n");
+    put(SHARED ~ "MEMORY.md", "- [Pond](pond.md) — how deep\n- [Frost](frost.md) — when\n- [Old](old.md) — the gate\n");
+
+    ZBuf config, one, two;
+    config.put(top); config.put("/claude");
+    one.put(top); one.put("/sessions/s-1/memory");
+    two.put(top); two.put("/sessions/s-2/memory");
+    assert(makeOwn(config.slice(), "s-1", one.slice()));
+    assert(makeOwn(config.slice(), "s-2", two.slice()));
+
+    const(char)[] own(ref ZBuf folder, const(char)[] name) {
+        __gshared char[4096] buf;
+        ZBuf path;
+        path.put(folder.slice()); path.put("/"); path.put(name);
+        auto n = fileSays(path.ptr(), buf[]);
+        return n < 0 ? null : buf[0 .. cast(size_t) n];
+    }
+    assert(own(one, "pond.md") !is null, "an agent was not given the memory it wrote");
+    assert(own(one, "frost.md") is null, "an agent was given another's memory");
+    assert(own(one, "old.md") is null, "a memory no agent is named in was given to one");
+    assert(own(one, "MEMORY.md") == "- [Pond](pond.md) — how deep\n", own(one, "MEMORY.md"));
+    assert(own(two, "frost.md") !is null && own(two, "pond.md") is null);
+    assert(own(two, "MEMORY.md") == "- [Frost](frost.md) — when\n");
+
+    // 「[Opus 5.6] Made once: what the agent let go since does not come back.」
+    ZBuf gone;
+    gone.put(one.slice()); gone.put("/pond.md");
+    assert(fileIs(gone, false, null));
+    assert(makeOwn(config.slice(), "s-1", one.slice()));
+    assert(own(one, "pond.md") is null, "a memory the agent let go came back from the project's folder");
+
+    // 「[Opus 5.6] What is the project's stays where it is.」
+    ZBuf shared_;
+    shared_.put(top); shared_.put("/claude/projects/-home-ada-garden/memory");
+    assert(own(shared_, "pond.md") !is null);
+
+    // 「[Opus 5.6] An agent that wrote nothing yet starts with a folder, and nothing in it.」
+    ZBuf three;
+    three.put(top); three.put("/sessions/s-3/memory");
+    assert(makeOwn(config.slice(), "s-3", three.slice()));
+    assert(own(three, "MEMORY.md") is null);
+}
+
+// 「[Opus 5.6] Where a file tool's path stands: in the agent's own memory, in a project's, or in neither.」
+unittest {
+    enum config = "/home/ada/.claude";
+    enum own = "/home/ada/.qntx/sessions/s-1/memory";
+    assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory/pond.md", config, own) == Whose.own);
+    assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory/MEMORY.md", config, own) == Whose.own);
+    assert(whoseMemory("/home/ada/.claude/projects/-home-ada-garden/memory/pond.md", config, own) == Whose.project);
+    assert(whoseMemory("/home/ada/.claude/projects/-home-ada-garden/memory/team/pond.md", config, own) == Whose.project);
+
+    // 「[Opus 5.6] No way out of the folder, no other agent's, no key beside it, nothing that is no note.」
+    assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory/../key", config, own) == Whose.none);
+    assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory/../key.md", config, own) == Whose.none);
+    assert(whoseMemory("/home/ada/.qntx/sessions/s-2/memory/pond.md", config, own) == Whose.none);
+    assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory/run.sh", config, own) == Whose.none);
+    assert(whoseMemory("/home/ada/.qntx/sessions/s-1/memory-held/pond.md", config, own) == Whose.none);
+    assert(whoseMemory("/home/ada/.claude/projects/-home-ada-garden/s-1.jsonl", config, own) == Whose.none);
+    assert(whoseMemory("/home/ada/garden/memory/pond.md", config, own) == Whose.none);
+}
+
+// 「[Opus 5.6] A link in the agent's folder leads out of it: what it leads to is not let through as a memory.」
+unittest {
+    import core.stdc.stdio : snprintf;
+    import core.sys.posix.unistd : getpid, symlink;
+    char[256] topBuf = 0;
+    auto tn = snprintf(topBuf.ptr, topBuf.length, "/tmp/ground-memory-link-%d", getpid());
+    ZBuf note, link;
+    note.put(topBuf[0 .. tn]); note.put("/pond.md");
+    assert(fileIs(note, true, "deep"));
+    link.put(topBuf[0 .. tn]); link.put("/frost.md");
+    assert(fileIs(link, false, null));
+    assert(symlink("/etc/hosts", link.ptr()) == 0);
+    assert(!isLink(note.slice()));
+    assert(isLink(link.slice()));
+    ZBuf none;
+    none.put(topBuf[0 .. tn]); none.put("/not yet.md");
+    assert(!isLink(none.slice()), "a note not written yet is no link");
+}
+
+// 「[Opus 5.6] An agent that takes another name has another store, and that one was never in step: nothing」
+// 「[Opus 5.6] of what was is held against it, and every memory the agent has goes there.」
+unittest {
+    ZBuf h1, n1, h2, n2, h3, n3;
+    assert(heldOf("/home/ada/.qntx/sessions/s-1/", "https://n.example", "Fia", h1, n1));
+    assert(heldOf("/home/ada/.qntx/sessions/s-1/", "https://n.example", "Ada Lovelace", h2, n2));
+    assert(heldOf("/home/ada/.qntx/sessions/s-1/", "https://m.example", "Fia", h3, n3));
+    assert(h1.slice() != n1.slice());
+    assert(h1.slice() != h2.slice() && n1.slice() != n2.slice());
+    assert(h1.slice() != h3.slice() && n1.slice() != n3.slice());
+}
+
+// 「[Opus 5.6] Only Claude Code's sessions keep memory here, and where the transcript is says whose one is.」
+unittest {
+    enum config = "/home/ada/.claude";
+    assert(claudes("/home/ada/.claude/projects/-home-ada-garden/s-1.jsonl", config));
+    assert(!claudes("/home/ada/.codex/sessions/2026/12/31/rollout-s-1.jsonl", config));
+    assert(!claudes(null, config));
+}
+
+// 「[Opus 5.6] What a person turned off stays off.」
+unittest {
+    assert(turnsOff(`{"autoMemoryEnabled": false}`));
+    assert(turnsOff("{\n  \"model\": \"x\",\n  \"autoMemoryEnabled\" :false\n}"));
+    assert(!turnsOff(`{"autoMemoryEnabled": true}`));
+    assert(!turnsOff(`{"model": "x"}`));
+}
+
+// 「[Opus 5.6] What an agent is told where it starts: whose the folder is, and its index, within what a hook may say.」
+unittest {
+    import matcher : indexOf;
+    __gshared SaidOfMemory said;
+    said = SaidOfMemory.init;
+    sayOwn(said, "/home/ada/.qntx/sessions/s-1/memory", "- [Pond](pond.md) — how deep\n");
+    assert(indexOf(said.slice(), "/home/ada/.qntx/sessions/s-1/memory") >= 0);
+    assert(indexOf(said.slice(), "- [Pond](pond.md) — how deep") >= 0);
+    __gshared char[40_000] long_;
+    long_[] = 'x';
+    said = SaidOfMemory.init;
+    sayOwn(said, "/m", long_[]);
+    assert(!said.over, "the index was cut with nothing said of it");
+    assert(said.len < 5800, "more than a hook may say");
+    assert(indexOf(said.slice(), "Read /m/MEMORY.md for the rest") >= 0);
 }
 
 // "Error is the wrong category here"
