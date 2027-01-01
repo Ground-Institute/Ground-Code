@@ -49,8 +49,8 @@ enum STRAY_SEC = 300;
 // A claim is a negative shipped_at: the pid of the watcher that took the rows.
 // An item nobody's session wrote, or one STRAY_SEC old whose watcher never
 // came, goes with whichever watcher claims first; one update is one claimant.
-// Errors and the rest go to two places, so each is claimed by itself: errors
-// that wait for the node hold up no log that sentry would take.
+// 「[Opus 5.6] Errors and the rest go to two places, so each is claimed by itself: errors」
+// 「[Opus 5.6] that wait for the node hold up no log that sentry would take.」
 enum Lot { logs, errors }
 
 long claimOutbox(Lot lot = Lot.logs)(sqlite3* db, const(char)[] session, long pid, long now) {
@@ -96,12 +96,12 @@ size_t claimedInto(B)(sqlite3* db, long pid, ref B batch) {
 }
 
 // "errors should go to sentry as errors"
-// The claimed errors, oldest first, each handed to `post` alone and answered by
-// itself, which is its HTTP status: one that was taken is shipped then and there.
-// One that was refused is `refused`'s, and is not asked again, since asking
-// changes nothing. The first that was not served ends the pass, and it and those
-// behind it are handed back. False when any was. One posted twice is one error,
-// its id the Error's.
+// 「[Opus 5.6] The claimed errors, oldest first, each handed to `post` alone and answered by」
+// 「[Opus 5.6] itself, which is its HTTP status: one that was taken is shipped then and there.」
+// 「[Opus 5.6] One that was refused is `refused`'s, and is not asked again, since asking」
+// 「[Opus 5.6] changes nothing. The first that was not served ends the pass, and it and those」
+// 「[Opus 5.6] behind it are handed back. False when any was. One posted twice is one error,」
+// 「[Opus 5.6] its id the Error's.」
 bool shipErrors(alias post, alias refused)(sqlite3* db, long pid, long now) {
     import http : unserved;
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_int64,
@@ -224,9 +224,9 @@ unittest {
     // The other session's item is still its watcher's to take.
     assert(claimOutbox(db, "sess-p", 222, 0) == 1);
 
-    // book: outbox-shipErrors
-    // An error is not a log: each is claimed without the other, so an error the node cannot take
-    // holds up no log, and each error is answered by itself.
+    // 「[Opus 5.6] book: outbox-shipErrors」
+    // 「[Opus 5.6] An error is not a log: each is claimed without the other, so an error the node cannot take」
+    // 「[Opus 5.6] holds up no log, and each error is answered by itself.」
     {
         import sentry : eventOf;
         static auto err(string id) { return eventOf!4096(1003, "sess-o", id, "error", "it broke", "here", `{"id":"` ~ id ~ `"}`); }
@@ -245,7 +245,7 @@ unittest {
         }
         static void refused(const(char)[], int) { no++; }
 
-        // The node is away: nothing is lost, and the log goes all the same.
+        // 「[Opus 5.6] The node is away: nothing is lost, and the log goes all the same.」
         assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3);
         says = [0, 0, 0]; asked = no = 0;
         assert(!shipErrors!(post, refused)(db, 444, 1005));
@@ -255,7 +255,7 @@ unittest {
         assert(claimedInto(db, 444, logs) == 1);
         claimResolved(db, 444, true, 1005);
 
-        // One taken, one refused, one the node has no room for: only the last waits.
+        // 「[Opus 5.6] One taken, one refused, one the node has no room for: only the last waits.」
         assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3, "every error still waits");
         says = [200, 400, 429]; asked = no = 0;
         assert(!shipErrors!(post, refused)(db, 444, 1006));
