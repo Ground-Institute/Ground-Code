@@ -604,7 +604,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
 
     // "each agent should have their own memories, and not necessarily a collective memory."
     // 「[Opus 5.6] Said at every start, a compact's too: what was said before one is gone from the session.」
-    // What the person tells this agent comes first, and its memory has what room that leaves.
+    // 「[Opus 5.6] What the person tells this agent comes first, and its memory has what room that leaves.」
     import memory : SaidOfMemory, startOwn, AROUND_INDEX;
     import instructions : Said, startInstructions, SAID_MOST;
     __gshared SaidOfMemory ownMemory;
@@ -616,7 +616,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
         auto pd = getenv("CLAUDE_PROJECT_DIR\0".ptr);
         size_t pl = 0;
         if (pd !is null) while (pd[pl] != 0) pl++;
-        // The bars between the three.
+        // 「[Opus 5.6] The bars between the three.」
         size_t room = SAID_MOST - ctx.len - 6;
         bool goesOn = source !is null && (contains(source, "compact") || contains(source, "clear"));
         startInstructions(sessionId, !goesOn, room - AROUND_INDEX, told);
