@@ -311,8 +311,8 @@ struct ParsedModels {
 //
 // "so what if that dsn is our own node, and it forwards?"
 // "No matter what like node you address."
-// node is read and named by nothing: an error goes to the node the qntx block names (nodeconfig.d).
-// A pbt that still says it is not refused.
+// 「[Opus 5.6] node is read and named by nothing: an error goes to the node the qntx block names (nodeconfig.d).」
+// 「[Opus 5.6] A pbt that still says it is not refused.」
 struct ParsedSentry {
     bool present;
     string dsn;
