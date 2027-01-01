@@ -28,14 +28,16 @@ An ending says what became of the agent. One left running is the failure a perso
 ## sentry-stamped
 An item is closed where it is built and stamped where it is left: the funnel reopens it for the one attribute the builder could not know, the session's model, and closes it again. Stamping an open item is str.
 
-## 「[Fable 5.2] sentry-nodeSrc」
-「[Fable 5.2] The node's dsn sits beside sentry's. An error goes to the node, which keeps every one and sends sentry its day's share; when the node did not take it, the error goes to sentry itself. A log and a metric go to sentry: the node keeps only errors.」
+## sentry-nodeSrc
+"We don't want to send to Sentry directly if Q is down."
+
+An error goes to the node the qntx block names, and waits in the store until that node took it. Sentry is asked by a ground that names no node, and never in a node's place. `node` in a sentry block is read and used by nothing. A log, a metric and a span go to sentry's dsn.
 
 ## 「[Opus 5.5] sentry-nodeDsn」
 「[Opus 5.5] The node takes errors at a DSN with a path. The last segment is the project and what is before it the mount, which the address keeps: Sentry's own rule.」
 
-## 「[Opus 5.5] outbox-claimedEvents」
-「[Opus 5.5] An error is an event and not a log. It is left in the outbox as an event, is not batched with the logs, and goes in an envelope of its own, the Error whole in it.」
+## outbox-shipErrors
+An error is an event and not a log: it goes in an envelope of its own, the Error whole in it, and it is claimed apart from the logs, so one the node cannot take holds up none of them. Each is answered by itself: taken is shipped, refused is kept as a breadcrumb and not asked again, and not served waits with what is behind it.
 
 ## 「[Opus 5.6] hooktiming-rateOf」
 "check if ground sends spans to sentry, and if we do that, if those are usefull, and if we do not, what ones could be usefull to send, and there is a very high likelyhood that the data would not get that muchworse if we sampled like, the industry normally does, you know, for a lot of this kind of data, we dont need to do it so freaking much."

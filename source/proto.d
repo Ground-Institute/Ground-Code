@@ -310,9 +310,9 @@ struct ParsedModels {
 // A performance reports to the nearest one, and no host is invented for it.
 //
 // "so what if that dsn is our own node, and it forwards?"
-// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
-// 「[Fable 5.2] node is that 2nd dsn, the node's own (ix/sentry). An error goes to it, and to dsn when」
-// 「[Fable 5.2] the node did not take it; a log and a metric go to dsn, as the node keeps only errors.」
+// "No matter what like node you address."
+// node is read and named by nothing: an error goes to the node the qntx block names (nodeconfig.d).
+// A pbt that still says it is not refused.
 struct ParsedSentry {
     bool present;
     string dsn;

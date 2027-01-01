@@ -49,12 +49,17 @@ enum STRAY_SEC = 300;
 // A claim is a negative shipped_at: the pid of the watcher that took the rows.
 // An item nobody's session wrote, or one STRAY_SEC old whose watcher never
 // came, goes with whichever watcher claims first; one update is one claimant.
-long claimOutbox(sqlite3* db, const(char)[] session, long pid, long now) {
+// Errors and the rest go to two places, so each is claimed by itself: errors
+// that wait for the node hold up no log that sentry would take.
+enum Lot { logs, errors }
+
+long claimOutbox(Lot lot = Lot.logs)(sqlite3* db, const(char)[] session, long pid, long now) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_bind_int64, sqlite3_changes, sqlite3_stmt, SQLITE_OK, SQLITE_TRANSIENT;
 
     enum sql = "UPDATE outbox SET shipped_at = -?2 WHERE id IN (SELECT id FROM outbox "
-        ~ "WHERE shipped_at = 0 AND (session = ?1 OR session = '' OR at <= ?4) ORDER BY id LIMIT ?3)\0";
+        ~ "WHERE shipped_at = 0 AND level " ~ (lot == Lot.errors ? "=" : "<>") ~ " 'event' "
+        ~ "AND (session = ?1 OR session = '' OR at <= ?4) ORDER BY id LIMIT ?3)\0";
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return 0;
     sqlite3_bind_text(stmt, 1, session.ptr, cast(int) session.length, SQLITE_TRANSIENT);
@@ -91,28 +96,47 @@ size_t claimedInto(B)(sqlite3* db, long pid, ref B batch) {
 }
 
 // "errors should go to sentry as errors"
-// 「[Opus 5.5] The claimed events, oldest first, each handed to `post` alone: Sentry takes one」
-// 「[Opus 5.5] event to an envelope. False at the first that did not land, which the claim is」
-// 「[Opus 5.5] then resolved by; an event posted twice is one event, its id the Error's.」
-bool claimedEvents(alias post)(sqlite3* db, long pid) {
+// The claimed errors, oldest first, each handed to `post` alone and answered by
+// itself, which is its HTTP status: one that was taken is shipped then and there.
+// One that was refused is `refused`'s, and is not asked again, since asking
+// changes nothing. The first that was not served ends the pass, and it and those
+// behind it are handed back. False when any was. One posted twice is one error,
+// its id the Error's.
+bool shipErrors(alias post, alias refused)(sqlite3* db, long pid, long now) {
+    import http : unserved;
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_int64,
-                sqlite3_column_text, sqlite3_stmt, SQLITE_OK, SQLITE_ROW;
+                sqlite3_column_text, sqlite3_column_int64, sqlite3_stmt, SQLITE_OK, SQLITE_ROW;
 
-    enum sql = "SELECT item FROM outbox WHERE shipped_at = -?1 AND level = 'event' ORDER BY id\0";
-    sqlite3_stmt* stmt;
-    if (sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null) != SQLITE_OK) return false;
-    sqlite3_bind_int64(stmt, 1, pid);
-
-    bool landed = true;
-    while (landed && sqlite3_step(stmt) == SQLITE_ROW) {
-        auto text = sqlite3_column_text(stmt, 0);
-        if (text is null) continue;
+    enum next = "SELECT id, item FROM outbox WHERE shipped_at = -?1 AND level = 'event' AND id > ?2 ORDER BY id LIMIT 1\0";
+    enum done = "UPDATE outbox SET shipped_at = ?2 WHERE id = ?1\0";
+    long after = 0;
+    while (true) {
+        sqlite3_stmt* stmt;
+        if (sqlite3_prepare_v2(db, next.ptr, -1, &stmt, null) != SQLITE_OK) break;
+        sqlite3_bind_int64(stmt, 1, pid);
+        sqlite3_bind_int64(stmt, 2, after);
+        if (sqlite3_step(stmt) != SQLITE_ROW) {
+            sqlite3_finalize(stmt);
+            return true;
+        }
+        after = sqlite3_column_int64(stmt, 0);
+        auto text = sqlite3_column_text(stmt, 1);
         size_t n = 0;
-        while (text[n] != 0) n++;
-        landed = post(text[0 .. n]);
+        if (text !is null) while (text[n] != 0) n++;
+        auto item = text is null ? null : text[0 .. n];
+        int status = item.length == 0 ? 400 : post(item);
+        auto later = unserved(status);
+        if (!later && (status < 200 || status >= 300)) refused(item, status);
+        sqlite3_finalize(stmt);
+        if (later) break;
+        if (sqlite3_prepare_v2(db, done.ptr, -1, &stmt, null) != SQLITE_OK) break;
+        sqlite3_bind_int64(stmt, 1, after);
+        sqlite3_bind_int64(stmt, 2, now);
+        sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
     }
-    sqlite3_finalize(stmt);
-    return landed;
+    claimResolved(db, pid, false, now);
+    return false;
 }
 
 // A claim held by a pid that is gone is nobody's, in this table, in timing
@@ -200,26 +224,46 @@ unittest {
     // The other session's item is still its watcher's to take.
     assert(claimOutbox(db, "sess-p", 222, 0) == 1);
 
-    // "errors should go to sentry as errors"
-    // 「[Opus 5.5] book: outbox-claimedEvents」
-    // 「[Opus 5.5] An event is not a log: it is not batched with them, and each is handed out on」
-    // 「[Opus 5.5] its own, as Sentry takes one event to an envelope.」
+    // book: outbox-shipErrors
+    // An error is not a log: each is claimed without the other, so an error the node cannot take
+    // holds up no log, and each error is answered by itself.
     {
         import sentry : eventOf;
-        auto ev = eventOf!4096(1003, "sess-o", "ground-x-1", "error", "it broke", "here", `{"id":"ground-x-1"}`);
+        static auto err(string id) { return eventOf!4096(1003, "sess-o", id, "error", "it broke", "here", `{"id":"` ~ id ~ `"}`); }
+        foreach (id; ["ground-x-1", "ground-x-2", "ground-x-3"]) {
+            auto ev = err(id);
+            assert(leave(db, "sess-o", "event", ev, 1003));
+        }
         auto d = openItem(1004, "sess-o", "info", "after it"); d.close();
-        assert(leave(db, "sess-o", "event", ev, 1003));
         assert(leave(db, "sess-o", "info", d, 1004));
-        assert(claimOutbox(db, "sess-o", 444, 0) == 2, "one claim takes both");
+
+        static __gshared int[3] says;
+        static __gshared size_t asked, no;
+        static int post(const(char)[] e) {
+            assert(scanFor(e, `"sacred_error":{"id":"ground-x`));
+            return says[asked++];
+        }
+        static void refused(const(char)[], int) { no++; }
+
+        // The node is away: nothing is lost, and the log goes all the same.
+        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3);
+        says = [0, 0, 0]; asked = no = 0;
+        assert(!shipErrors!(post, refused)(db, 444, 1005));
+        assert(asked == 1, "the node that is away was asked once");
+        assert(claimOutbox(db, "sess-o", 444, 0) == 1, "the log alone");
         Batch!8192 logs;
-        assert(claimedInto(db, 444, logs) == 1, "the log alone is batched");
-        size_t seen;
-        bool hand(const(char)[] e) { seen++; return scanFor(e, `"sacred_error":{"id":"ground-x-1"}`); }
-        assert(claimedEvents!hand(db, 444), "every event landed");
-        assert(seen == 1, "the event alone is handed out");
-        bool refuse(const(char)[]) { return false; }
-        assert(!claimedEvents!refuse(db, 444), "one that did not land is said");
+        assert(claimedInto(db, 444, logs) == 1);
         claimResolved(db, 444, true, 1005);
+
+        // One taken, one refused, one the node has no room for: only the last waits.
+        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3, "every error still waits");
+        says = [200, 400, 429]; asked = no = 0;
+        assert(!shipErrors!(post, refused)(db, 444, 1006));
+        assert(asked == 3 && no == 1);
+        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 1);
+        says = [200, 0, 0]; asked = no = 0;
+        assert(shipErrors!(post, refused)(db, 444, 1007));
+        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 0, "nothing waits");
     }
 
     // An item that did not fit its buffer is not left: half an item is not JSON.

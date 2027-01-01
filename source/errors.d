@@ -89,14 +89,17 @@ const(char)[] deliverError(const ref GroundError err) {
 
     // "errors should go to sentry as errors"
     // The store would not open, so nothing can be left for the sky to post:
-    // the same item goes to sentry now, from a child that has let go of the
-    // hook's pipes, so the hook waits on no network. The dsn is the top
-    // level's; a store that will not open is nobody's project. A store that
-    // opened has the item in its outbox already.
+    // the same item goes to the node now, from a child that has let go of the
+    // hook's pipes, so the hook waits on no network. Where no node is named it
+    // goes to the top level's dsn; a store that will not open is nobody's
+    // project. A store that opened has the item in its outbox already.
     if (!opened) {
         import sentry : reportEventDetached;
-        import controls : dsnHere, nodeDsnHere;
-        auto dsn = dsnHere(""), node = nodeDsnHere();
+        import controls : dsnHere;
+        import nodeconfig : nodeHere;
+        auto dsn = dsnHere("");
+        auto here_ = nodeHere();
+        auto node = here_.sandUrl;
         if (dsn.length > 0 || node.length > 0) {
             auto ev = &errorEvent(err, formatResult(err));
             reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);
@@ -137,11 +140,14 @@ void reportQuietly(const ref GroundError err) {
     postDirect(err);
 }
 
-/// 「[Opus 5.6] To sentry and the node now, from a child, leaving nothing in the store.」
+/// 「[Opus 5.6] To the node now, from a child, leaving nothing in the store.」
 void postDirect(const ref GroundError err) {
     import sentry : reportEventDetached;
-    import controls : dsnHere, nodeDsnHere;
-    auto dsn = dsnHere(""), node = nodeDsnHere();
+    import controls : dsnHere;
+    import nodeconfig : nodeHere;
+    auto dsn = dsnHere("");
+    auto here_ = nodeHere();
+    auto node = here_.sandUrl;
     if (dsn.length == 0 && node.length == 0) return;
     auto ev = &errorEvent(err, formatResult(err));
     reportEventDetached(node, dsn, ev.text(), err.sessionId, err.origin);

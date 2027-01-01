@@ -1,14 +1,12 @@
 module lifecycle;
 
 // "needs to be instrumented"
-// The watcher's and the driver's own record: when one started, for whom, that
-// it is still polling, and how it ended.
+// The watcher's and the driver's own record: when one started, for whom, and
+// how it ended. Whether one still runs is the kernel's to say, by its pid: a
+// row was written at each poll for it, which nothing read, and on kapteyn that
+// write was 451 of the 500 errors sentry took on 2027-01-01.
 
 import db : sqlite3, sqlite3_stmt;
-
-// A poll is five seconds apart. Unseen for this long and not ended is a process
-// that died without a word.
-enum STALE_SEC = 10;
 
 // Who hears that the store refused a write to the process table: sentry, as a
 // worker's own failure is told. A test swaps it to listen.
@@ -32,8 +30,8 @@ long processStarted(sqlite3* db, const(char)[] kind, long pid, long ppid,
                 sqlite3_bind_int64, sqlite3_last_insert_rowid, sqlite3_stmt,
                 SQLITE_OK, SQLITE_DONE, SQLITE_TRANSIENT;
 
-    enum sql = "INSERT INTO process (kind, pid, ppid, who, tree, started_at, seen_at) "
-        ~ "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)\0";
+    enum sql = "INSERT INTO process (kind, pid, ppid, who, tree, started_at) "
+        ~ "VALUES (?1, ?2, ?3, ?4, ?5, ?6)\0";
     sqlite3_stmt* stmt;
     auto prc = sqlite3_prepare_v2(db, sql.ptr, -1, &stmt, null);
     if (prc != SQLITE_OK) {
@@ -72,24 +70,12 @@ private void stepOrSay(sqlite3* db, const(char)[] origin, const(char)* sql,
     if (rc != SQLITE_DONE) processRefused(origin, rc);
 }
 
-// Once a poll, so a row that stopped being seen can be told from one alive.
-// A record of 0 is a start the store refused, and that was said then.
-void processSeen(sqlite3* db, long id, long now) {
-    import db : sqlite3_bind_int64;
-    if (id == 0) return;
-    enum sql = "UPDATE process SET seen_at = ?2, polls = polls + 1 WHERE id = ?1\0";
-    stepOrSay(db, "lifecycle.seen", sql.ptr, (sqlite3_stmt* stmt) {
-        sqlite3_bind_int64(stmt, 1, id);
-        sqlite3_bind_int64(stmt, 2, now);
-    });
-}
-
 // How it ended, in its own words, and how much it handed over on the way.
 void processEnded(sqlite3* db, long id, const(char)[] ended, long delivered, long now) {
     import db : sqlite3_bind_text, sqlite3_bind_int64, SQLITE_TRANSIENT;
     if (id == 0) return;
-    enum sql = "UPDATE process SET ended_at = ?2, ended = ?3, delivered = delivered + ?4, "
-        ~ "seen_at = ?2 WHERE id = ?1\0";
+    enum sql = "UPDATE process SET ended_at = ?2, ended = ?3, delivered = delivered + ?4 "
+        ~ "WHERE id = ?1\0";
     stepOrSay(db, "lifecycle.ended", sql.ptr, (sqlite3_stmt* stmt) {
         sqlite3_bind_int64(stmt, 1, id);
         sqlite3_bind_int64(stmt, 2, now);
@@ -164,7 +150,7 @@ const(char)[] whoOfPid(sqlite3* db, long pid, ref char[128] into) {
 
 // What the record says about one party at one moment.
 struct Watching {
-    bool alive;        // a process of that kind for `who` was polling then
+    bool alive;        // a process of that kind for `who` had started and not ended then
     bool ever;         // any row for `who` at all
     long lastPid;
     long lastEndedAt;  // 0 when the newest row never ended
@@ -174,8 +160,8 @@ struct Watching {
 }
 
 // "why it fails"
-// Alive means started by then, not ended before then, and seen within
-// STALE_SEC of then. The newest row is what to say when it is not.
+// Alive means started by then and not ended before then, as the record has it:
+// one that died without a word still stands here, and its pid says so.
 Watching watchingAt(sqlite3* db, const(char)[] kind, const(char)[] who, long at) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_bind_int64, sqlite3_column_int64, sqlite3_column_text,
@@ -183,13 +169,12 @@ Watching watchingAt(sqlite3* db, const(char)[] kind, const(char)[] who, long at)
 
     Watching w;
     enum alive = "SELECT 1 FROM process WHERE kind = ?1 AND who = ?2 AND started_at <= ?3 "
-        ~ "AND (ended_at = 0 OR ended_at >= ?3) AND seen_at >= ?3 - ?4 LIMIT 1\0";
+        ~ "AND (ended_at = 0 OR ended_at >= ?3) LIMIT 1\0";
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, alive.ptr, -1, &stmt, null) == SQLITE_OK) {
         sqlite3_bind_text(stmt, 1, kind.ptr, cast(int) kind.length, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 2, who.ptr, cast(int) who.length, SQLITE_TRANSIENT);
         sqlite3_bind_int64(stmt, 3, at);
-        sqlite3_bind_int64(stmt, 4, STALE_SEC);
         w.alive = sqlite3_step(stmt) == SQLITE_ROW;
         sqlite3_finalize(stmt);
     }
@@ -233,13 +218,10 @@ unittest {
     assert(watchingAt(db, "watch", "sess-w", 1000).alive);
     assert(!watchingAt(db, "watch", "sess-w", 999).alive, "not yet started");
 
-    // Seen keeps it alive; silence does not.
-    processSeen(db, id, 1004);
+    // Nothing is written while it runs.
     assert(watchingAt(db, "watch", "sess-w", 1010).alive);
-    assert(!watchingAt(db, "watch", "sess-w", 1020).alive, "unseen for ten seconds is dead without a word");
 
     // An ending says how, and after it the party is unwatched.
-    processSeen(db, id, 1020);
     processEnded(db, id, "delivered 2 and exited 2", 2, 1021);
     assert(watchingAt(db, "watch", "sess-w", 1021).alive, "alive up to the moment it ended");
     auto after = watchingAt(db, "watch", "sess-w", 1022);
@@ -269,7 +251,8 @@ unittest {
 
     // Another session's watcher is not this one's, and a driver is not a watcher.
     processStarted(db, "watch", 4444, 100, "sess-other", "QNTX", 3000);
-    assert(!watchingAt(db, "watch", "sess-w", 3000).alive);
+    assert(watchingAt(db, "watch", "sess-other", 3000).lastPid == 4444);
+    assert(watchingAt(db, "watch", "sess-w", 3000).lastPid == 4343);
     processStarted(db, "drive", 4545, 1, "q-deploy-1", "", 3000);
     assert(watchingAt(db, "drive", "q-deploy-1", 3000).alive);
     assert(!watchingAt(db, "watch", "q-deploy-1", 3000).alive);
@@ -299,18 +282,15 @@ unittest {
 
     auto id = processStarted(db, "drive", 4545, 1, "q-deploy-1", "", 3000);
     assert(id > 0);
-    processSeen(db, id, 3001);
     assert(heard == 0, "a write that landed says nothing");
 
     sqlite3_exec(db, "DROP TABLE process\0".ptr, null, null, null);
     assert(processStarted(db, "drive", 4646, 1, "q-deploy-2", "", 3002) == 0);
     assert(heard == 1 && lastOrigin[0 .. lastLen] == "lifecycle.started", "a refused start is said");
-    processSeen(db, id, 3003);
-    assert(heard == 2 && lastOrigin[0 .. lastLen] == "lifecycle.seen");
     processEnded(db, id, "done", 0, 3004);
-    assert(heard == 3 && lastOrigin[0 .. lastLen] == "lifecycle.ended");
+    assert(heard == 2 && lastOrigin[0 .. lastLen] == "lifecycle.ended");
     processKilled(db, 4545, "killed", 3005);
-    assert(heard == 4 && lastOrigin[0 .. lastLen] == "lifecycle.killed");
+    assert(heard == 3 && lastOrigin[0 .. lastLen] == "lifecycle.killed");
     sqlite3_close(db);
 }
 
