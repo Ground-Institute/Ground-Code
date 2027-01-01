@@ -58,6 +58,17 @@ bool aMemoryName(const(char)[] name) {
     return true;
 }
 
+// Whether a note is what the person tells the agent, and no memory of its own: AGENTS or
+// CLAUDE, in any case, since a Mac's disk holds agents.md and AGENTS.md as one file.
+bool isInstructions(const(char)[] name) {
+    static bool same(const(char)[] name, const(char)[] upper) {
+        if (name.length != upper.length) return false;
+        foreach (i, c; name) if ((c >= 'a' && c <= 'z' ? c - 32 : c) != upper[i]) return false;
+        return true;
+    }
+    return same(name, "AGENTS") || same(name, "CLAUDE");
+}
+
 // 「[Fable 5.2] The names kept so far, one after another with a 0 between.」
 struct Names {
     char[32_768] data = 0;
@@ -206,7 +217,8 @@ bool configDir(ref ZBuf dir) {
 // 「[Opus 5.6] in step with that folder and with no other.」
 
 // 「[Opus 5.6] The agent's own memory folder, by its key's place. False when it has neither.」
-bool ownFolder(const(char)[] sessionId, ref ZBuf folder) {
+// what names another beside it: instructions is ground's own copy of what the person tells the agent.
+bool ownFolder(const(char)[] sessionId, ref ZBuf folder, const(char)[] what = "memory") {
     import naming : sessionKeyFile;
     folder.reset();
     auto keyAt = sessionKeyFile(sessionId);
@@ -214,7 +226,7 @@ bool ownFolder(const(char)[] sessionId, ref ZBuf folder) {
     size_t n = 0;
     while (keyAt[n] != 0) n++;
     folder.put(keyAt[0 .. n - 3]);
-    folder.put("memory");
+    folder.put(what);
     return !folder.over;
 }
 
@@ -274,7 +286,7 @@ bool makeOwn(const(char)[] config, const(char)[] sessionId, const(char)[] own) {
         for (auto name = there.next(n); name !is null; name = there.next(n)) {
             noteAt(from, folder.slice(), name);
             auto got = fileSays(from.ptr(), said[]);
-            if (got < 0 || !writtenBy(said[0 .. cast(size_t) got], sessionId)) continue;
+            if (got < 0 || isInstructions(name) || !writtenBy(said[0 .. cast(size_t) got], sessionId)) continue;
             noteAt(to, own, name);
             if (fileIs(to, true, said[0 .. cast(size_t) got])) mine.add(name);
         }
@@ -368,9 +380,10 @@ bool memoryOff(const(char)[] config, const(char)[] cwd) {
 // 「[Opus 5.6] What an agent is told of its memory where it starts. Claude Code shows a hook's words up to」
 // 「[Opus 5.6] 10,000 characters and puts the whole of more in a file: this is what a full ZBuf leaves of them.」
 alias SaidOfMemory = ZBufOf!5800;
-enum INDEX_MOST = 4600;
+// What is said around the index, and kept for it where the agent's instructions come first.
+enum AROUND_INDEX = 1200;
 
-void sayOwn(ref SaidOfMemory said, const(char)[] own, const(char)[] index) {
+void sayOwn(ref SaidOfMemory said, const(char)[] own, const(char)[] index, size_t room = SaidOfMemory.data.length) {
     said.put("Your memory is your own, in ");
     said.put(own);
     said.put(": wherever you are told of a memory folder, it is that one. A memory is a note directly in it, and MEMORY.md is its index. "
@@ -378,11 +391,12 @@ void sayOwn(ref SaidOfMemory said, const(char)[] own, const(char)[] index) {
     if (index.length == 0) { said.put(" You have no memories yet."); return; }
     said.put(" Your index:\n");
     size_t n = index.length;
-    if (n > INDEX_MOST) {
+    immutable size_t most = room > AROUND_INDEX ? room - AROUND_INDEX : 0;
+    if (n > most) {
         // 「[Opus 5.6] Cut between two lines, or where a character ends.」
-        n = INDEX_MOST;
+        n = most;
         while (n > 0 && index[n - 1] != '\n') n--;
-        if (n == 0) { n = INDEX_MOST; while (n > 0 && (index[n] & 0xC0) == 0x80) n--; }
+        if (n == 0) { n = most; while (n > 0 && (index[n] & 0xC0) == 0x80) n--; }
     }
     said.put(index[0 .. n]);
     if (n < index.length) {
@@ -402,7 +416,8 @@ bool claudes(const(char)[] transcript, const(char)[] config) {
 }
 
 // 「[Opus 5.6] What the session starting in cwd is told of its memory; empty when it keeps none.」
-void startOwn(const(char)[] sessionId, const(char)[] transcript, const(char)[] cwd, ref SaidOfMemory said) {
+void startOwn(const(char)[] sessionId, const(char)[] transcript, const(char)[] cwd, ref SaidOfMemory said,
+              size_t room = SaidOfMemory.data.length) {
     said.reset();
     ZBuf config, own, at;
     if (!configDir(config) || !claudes(transcript, config.slice()) || memoryOff(config.slice(), cwd)) return;
@@ -412,7 +427,7 @@ void startOwn(const(char)[] sessionId, const(char)[] transcript, const(char)[] c
     auto n = fileSays(at.ptr(), index[]);
     // 「[Opus 5.6] A control character does not stand in the JSON a hook answers in.」
     if (n > 0) foreach (ref c; index[0 .. cast(size_t) n]) if (c < 0x20 && c != '\n' && c != '\t' && c != '\r') c = ' ';
-    sayOwn(said, own.slice(), n > 0 ? index[0 .. cast(size_t) n] : null);
+    sayOwn(said, own.slice(), n > 0 ? index[0 .. cast(size_t) n] : null, room);
 }
 
 // 「[Opus 5.6] What a file tool is answered for a path in a memory folder: let through to the agent's own,」
@@ -428,8 +443,16 @@ OwnAnswer ownMemoryAnswer(const(char)[] toolName, const(char)[] path, const(char
     ZBuf config, own;
     if (!configDir(config) || !ownFolder(sessionId, own)) return OwnAnswer.none;
     auto whose = whoseMemory(path, config.slice(), own.slice());
-    if (whose == Whose.own)
-        return isLink(own.slice()) || isLink(path) ? OwnAnswer.none : OwnAnswer.allow;
+    if (whose == Whose.own) {
+        if (isLink(own.slice()) || isLink(path)) return OwnAnswer.none;
+        if (!writes || !isInstructions(path[own.len + 1 .. $ - 3])) return OwnAnswer.allow;
+        why.reset();
+        why.put("These are your instructions, from the person you work for, and theirs to change. "
+            ~ "What you learned is a memory: write it as a note of another name, in ");
+        why.put(own.slice());
+        why.put(".");
+        return OwnAnswer.deny;
+    }
     if (whose != Whose.project || !writes || memoryOff(config.slice(), cwd)) return OwnAnswer.none;
     if (!makeOwn(config.slice(), sessionId, own.slice())) return OwnAnswer.none;
     why.reset();
@@ -454,6 +477,26 @@ void memoriesIn(const(char)* folder, ref Names names) {
         if (!aMemoryName(name[0 .. $ - 3])) continue;
         names.add(name[0 .. $ - 3]);
     }
+}
+
+// What the person tells the agent goes one way: what the node says of it stands here, whatever
+// was written over it. stands is ground's own copy, and the one it speaks from (instructions.d):
+// what an agent wrote into its folder is never said back to it as the person's. Whether the
+// agent's folder changed.
+bool stepDown(const(char)[] harness, const(char)[] stands, const(char)[] heldNode, const(char)[] name, bool atNode,
+              const(char)[] nodeSays, const(char)[] stamp) {
+    __gshared char[MEMORY_MOST] here;
+    ZBuf path;
+    noteAt(path, heldNode, name);
+    fileIs(path, atNode, nodeSays);
+    noteAt(path, heldNode, name, ".at");
+    fileIs(path, atNode && stamp.length > 0, stamp);
+    noteAt(path, stands, name);
+    fileIs(path, atNode, nodeSays);
+    noteAt(path, harness, name);
+    auto n = fileSays(path.ptr(), here[]);
+    if (atNode ? n >= 0 && here[0 .. cast(size_t) n] == nodeSays : access(path.ptr(), 0) != 0) return false;
+    return fileIs(path, atNode, nodeSays);
 }
 
 // 「[Fable 5.2] What a pass carried, and why it carried less than everything.」
@@ -498,7 +541,7 @@ bool failedCarrying(const ref Carried done) {
     return !done.ok && !done.nothingToCarry && !done.unserved;
 }
 
-private void noteAt(ref ZBuf path, const(char)[] folder, const(char)[] name, const(char)[] ext = ".md") {
+void noteAt(ref ZBuf path, const(char)[] folder, const(char)[] name, const(char)[] ext = ".md") {
     path.reset();
     path.put(folder);
     path.put("/");
@@ -598,8 +641,9 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
 
     // 「[Opus 5.6] Made where the agent starts, or at its first write to a project's folder; a harness that」
     // 「[Opus 5.6] keeps no memory has none.」
-    ZBuf harness;
-    if (!ownFolder(sessionId, harness) || access(harness.ptr(), 0) != 0) { no("this session keeps no memory of its own here yet"); return done; }
+    ZBuf harness, stands;
+    cast(void) ownFolder(sessionId, stands, "instructions");
+    if (!ownFolder(sessionId, harness)) { no("this session keeps no memory of its own here yet"); return done; }
 
     // 「[Fable 5.2] Beside the session's key: how each memory last stood in the harness, at」
     // 「[Fable 5.2] the node, and when the node said it was written.」
@@ -656,6 +700,17 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
     writtenAt = Names.init;
     all = Names.init;
     listed(answer[0 .. asked.len], atNode, writtenAt);
+    if (access(harness.ptr(), 0) != 0) {
+        // Instructions the person wrote since it started make it one.
+        bool told = false;
+        size_t at = 0;
+        for (auto name = atNode.next(at); name !is null; name = atNode.next(at)) if (isInstructions(name)) told = true;
+        ZBuf config;
+        if (!told || !configDir(config) || !makeOwn(config.slice(), sessionId, harness.slice())) {
+            no("this session keeps no memory of its own here yet");
+            return done;
+        }
+    }
     {
         size_t at = 0;
         for (auto name = atNode.next(at); name !is null; name = atNode.next(at)) all.add(name);
@@ -663,6 +718,7 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
     memoriesIn(harness.ptr(), all);
     memoriesIn(heldHarness.ptr(), all);
     memoriesIn(heldNode.ptr(), all);
+    memoriesIn(stands.ptr(), all);
 
     __gshared char[MEMORY_MOST] atNodeBuf, keptBuf;
     done.ok = true;
@@ -711,6 +767,11 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
             }
         }
 
+        if (isInstructions(name)) {
+            if (stepDown(harness.slice(), stands.slice(), heldNode.slice(), name, listedAtNode, nodeSays, stamp)) done.toHarness++;
+            continue;
+        }
+
         auto did = inStep(harness.slice(), heldHarness.slice(), heldNode.slice(), name, listedAtNode, nodeSays, stamp,
             (bool says, const(char)[] said, ref const(char)[] kept, ref const(char)[] writtenNow) {
                 if (!says) {
@@ -746,6 +807,64 @@ Carried carry(const(char)[] sessionId, bool asksAnyway = false) {
         if (did == Carry.toNode) done.toNode++;
     }
     return done;
+}
+
+// The agent's instructions, from its store at the node into its folder, for where it starts and
+// where it takes a name: the sky's next pass is after its first step. False when the node was
+// not heard; what was last kept of them stands then.
+enum START_SEC = 5;
+
+bool instructionsFromNode(const(char)[] sessionId) {
+    import http : httpGet, ToNode;
+    import nodeconfig : nodeHere;
+    import naming : sessionKeyFile, keptName;
+    import parse : extractJsonString;
+    auto here = nodeHere();
+    auto keyAt = sessionKeyFile(sessionId);
+    if (here.sandUrl.length == 0 || keyAt is null) return false;
+    char[256] nameBuf = 0;
+    auto called = keptName(keyAt, here.saidAt, nameBuf[], here.sandUrl);
+    if (called is null || called.length == 0) return false;
+    size_t keyLen = 0;
+    while (keyAt[keyLen] != 0) keyLen++;
+    ZBuf config, own, stands, heldHarness, heldNode, store;
+    if (keyLen < 4 || !heldOf(keyAt[0 .. keyLen - 3], here.sandUrl, called, heldHarness, heldNode)) return false;
+    if (!ownFolder(sessionId, own) || !ownFolder(sessionId, stands, "instructions")) return false;
+    store.put(here.sandUrl);
+    store.put("/api/memory/");
+    putSegment(store, called);
+
+    __gshared char[ANSWER_MOST] answer;
+    __gshared char[MEMORY_MOST] says;
+    __gshared Names atNode, writtenAt, inFolder;
+    auto asked = httpGet(store.slice(), ToNode(keyAt), answer[], START_SEC);
+    if (asked.status != 200) return false;
+    atNode = Names.init;
+    writtenAt = Names.init;
+    inFolder = Names.init;
+    listed(answer[0 .. asked.len], atNode, writtenAt);
+    memoriesIn(own.ptr(), inFolder);
+    memoriesIn(stands.ptr(), inFolder);
+    size_t n = 0, w = 0;
+    for (auto name = atNode.next(n); name !is null; name = atNode.next(n)) {
+        auto stamp = writtenAt.next(w);
+        if (!isInstructions(name)) continue;
+        ZBuf url;
+        url.put(store.slice());
+        url.put("/");
+        putSegment(url, name);
+        auto read = httpGet(url.slice(), ToNode(keyAt), answer[], START_SEC);
+        if (read.status != 200) return false;
+        auto text = extractJsonString(answer[0 .. read.len], `"text"`, says.ptr, says.length);
+        // Its folder is made as the agent's memory is, with what it wrote before.
+        if (!configDir(config) || !makeOwn(config.slice(), sessionId, own.slice())) return false;
+        cast(void) stepDown(own.slice(), stands.slice(), heldNode.slice(), name, true, text is null ? says[0 .. 0] : text, stamp);
+    }
+    n = 0;
+    for (auto name = inFolder.next(n); name !is null; name = inFolder.next(n))
+        if (isInstructions(name) && !atNode.has(name))
+            cast(void) stepDown(own.slice(), stands.slice(), heldNode.slice(), name, false, null, null);
+    return true;
 }
 
 // 「[Fable 5.2] ground memory: one pass for the session it is run in.」

@@ -501,6 +501,12 @@ int handleName(int argc, const(char)** argv) {
         fputs("\n", stderr);
         return 1;
     }
+    // The name has a store of its own, and what the person tells whoever holds it: the next
+    // tool use says it to the session.
+    {
+        import memory : instructionsFromNode;
+        cast(void) instructionsFromNode(sid[0 .. n]);
+    }
     __gshared ZBuf line;
     line.put("You are ");
     line.put(named.name.slice());
