@@ -89,10 +89,10 @@ const(char)[] deliverError(const ref GroundError err) {
 
     // "errors should go to sentry as errors"
     // The store would not open, so nothing can be left for the sky to post:
-    // the same item goes to the node now, from a child that has let go of the
-    // hook's pipes, so the hook waits on no network. Where no node is named it
-    // goes to the top level's dsn; a store that will not open is nobody's
-    // project. A store that opened has the item in its outbox already.
+    // 「[Opus 5.6] the same item goes to the node now, from a child that has let go of the」
+    // 「[Opus 5.6] hook's pipes, so the hook waits on no network. Where no node is named it」
+    // 「[Opus 5.6] goes to the top level's dsn; a store that will not open is nobody's」
+    // 「[Opus 5.6] project. A store that opened has the item in its outbox already.」
     if (!opened) {
         import sentry : reportEventDetached;
         import controls : dsnHere;
