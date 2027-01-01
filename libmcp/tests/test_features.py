@@ -83,6 +83,7 @@ class LegacyFeatures(unittest.TestCase):
         lib.mcp_options_init(C.byref(options))
         options.timeout_ms = 200
         options.probe_timeout_ms = 5000
+        options.shutdown_timeout_ms = 10000
         server = Path(__file__).with_name("legacy_features.py").resolve()
         argv = (C.c_char_p * 3)(sys.executable.encode(), str(server).encode(), None)
         options.command = argv[0]
