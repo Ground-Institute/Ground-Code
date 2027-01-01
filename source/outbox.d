@@ -195,7 +195,6 @@ void claimResolved(sqlite3* db, long pid, bool landed, long now) {
 unittest {
     import db : sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
     import sentry : openItem, Batch;
-    import scan : scanFor = contains;
     sqlite3* db;
     assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
     assert(applySchema(db));
@@ -224,52 +223,61 @@ unittest {
     // The other session's item is still its watcher's to take.
     assert(claimOutbox(db, "sess-p", 222, 0) == 1);
 
-    // 「[Opus 5.6] book: outbox-shipErrors」
-    // 「[Opus 5.6] An error is not a log: each is claimed without the other, so an error the node cannot take」
-    // 「[Opus 5.6] holds up no log, and each error is answered by itself.」
-    {
-        import sentry : eventOf;
-        static auto err(string id) { return eventOf!4096(1003, "sess-o", id, "error", "it broke", "here", `{"id":"` ~ id ~ `"}`); }
-        foreach (id; ["ground-x-1", "ground-x-2", "ground-x-3"]) {
-            auto ev = err(id);
-            assert(leave(db, "sess-o", "event", ev, 1003));
-        }
-        auto d = openItem(1004, "sess-o", "info", "after it"); d.close();
-        assert(leave(db, "sess-o", "info", d, 1004));
-
-        static __gshared int[3] says;
-        static __gshared size_t asked, no;
-        static int post(const(char)[] e) {
-            assert(scanFor(e, `"sacred_error":{"id":"ground-x`));
-            return says[asked++];
-        }
-        static void refused(const(char)[], int) { no++; }
-
-        // 「[Opus 5.6] The node is away: nothing is lost, and the log goes all the same.」
-        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3);
-        says = [0, 0, 0]; asked = no = 0;
-        assert(!shipErrors!(post, refused)(db, 444, 1005));
-        assert(asked == 1, "the node that is away was asked once");
-        assert(claimOutbox(db, "sess-o", 444, 0) == 1, "the log alone");
-        Batch!8192 logs;
-        assert(claimedInto(db, 444, logs) == 1);
-        claimResolved(db, 444, true, 1005);
-
-        // 「[Opus 5.6] One taken, one refused, one the node has no room for: only the last waits.」
-        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3, "every error still waits");
-        says = [200, 400, 429]; asked = no = 0;
-        assert(!shipErrors!(post, refused)(db, 444, 1006));
-        assert(asked == 3 && no == 1);
-        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 1);
-        says = [200, 0, 0]; asked = no = 0;
-        assert(shipErrors!(post, refused)(db, 444, 1007));
-        assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 0, "nothing waits");
-    }
-
     // An item that did not fit its buffer is not left: half an item is not JSON.
     Item over;
     over.over = true;
     assert(!leave(db, "sess-o", "info", over, 1006));
+    sqlite3_close(db);
+}
+
+unittest {
+    // "We don't want to send to Sentry directly if Q is down."
+    // 「[Opus 5.6] book: outbox-shipErrors」
+    // 「[Opus 5.6] An error is not a log: each is claimed without the other, so an error the node cannot take」
+    // 「[Opus 5.6] holds up no log, and each error is answered by itself.」
+    import db : sqlite3_open, sqlite3_close, applySchema, SQLITE_OK;
+    import sentry : openItem, eventOf, Batch;
+    import scan : scanFor = contains;
+    sqlite3* db;
+    assert(sqlite3_open(":memory:\0".ptr, &db) == SQLITE_OK);
+    assert(applySchema(db));
+
+    static immutable string[3] ids = ["ground-x-1", "ground-x-2", "ground-x-3"];
+    static immutable string[3] whole = [`{"id":"ground-x-1"}`, `{"id":"ground-x-2"}`, `{"id":"ground-x-3"}`];
+    foreach (i; 0 .. ids.length) {
+        auto ev = eventOf!4096(1003, "sess-o", ids[i], "error", "it broke", "here", whole[i]);
+        assert(leave(db, "sess-o", "event", ev, 1003));
+    }
+    auto d = openItem(1004, "sess-o", "info", "after it"); d.close();
+    assert(leave(db, "sess-o", "info", d, 1004));
+
+    static __gshared int[3] says;
+    static __gshared size_t asked, no;
+    static int post(const(char)[] e) {
+        assert(scanFor(e, `"sacred_error":{"id":"ground-x`));
+        return says[asked++];
+    }
+    static void refused(const(char)[], int) { no++; }
+
+    // 「[Opus 5.6] The node is away: nothing is lost, and the log goes all the same.」
+    assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3);
+    says = [0, 0, 0]; asked = no = 0;
+    assert(!shipErrors!(post, refused)(db, 444, 1005));
+    assert(asked == 1, "the node that is away was asked once");
+    assert(claimOutbox(db, "sess-o", 444, 0) == 1, "the log alone");
+    Batch!8192 logs;
+    assert(claimedInto(db, 444, logs) == 1);
+    claimResolved(db, 444, true, 1005);
+
+    // 「[Opus 5.6] One taken, one refused, one the node has no room for: only the last waits.」
+    assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 3, "every error still waits");
+    says = [200, 400, 429]; asked = no = 0;
+    assert(!shipErrors!(post, refused)(db, 444, 1006));
+    assert(asked == 3 && no == 1);
+    assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 1);
+    says = [200, 0, 0]; asked = no = 0;
+    assert(shipErrors!(post, refused)(db, 444, 1007));
+    assert(claimOutbox!(Lot.errors)(db, "sess-o", 444, 0) == 0, "nothing waits");
     sqlite3_close(db);
 }
 
