@@ -192,7 +192,7 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     // Claude Code is to call it, when it calls it anything else.
     const(char)[] title = layeTitle(sessionId);
 
-    // Changed since the agent was last told: a session that is asked something hears it first.
+    // 「[Opus 5.6] Changed since the agent was last told: a session that is asked something hears it first.」
     import instructions : Said, changedInstructions, SAID_MOST;
     __gshared Said told;
     cast(void) changedInstructions(sessionId, input, SAID_MOST - ctx.len - 3, told);
