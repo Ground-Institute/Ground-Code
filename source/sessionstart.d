@@ -603,7 +603,7 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
     }
 
     // "each agent should have their own memories, and not necessarily a collective memory."
-    // Said at every start, a compact's too: what was said before one is gone from the session.
+    // 「[Opus 5.6] Said at every start, a compact's too: what was said before one is gone from the session.」
     import memory : SaidOfMemory, startOwn;
     __gshared SaidOfMemory ownMemory;
     ownMemory.reset();
