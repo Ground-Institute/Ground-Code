@@ -180,6 +180,12 @@ EventOf!N eventOf(size_t N)(long unixSeconds, const(char)[] traceFor, const(char
     ev.putLong(unixSeconds);
     ev.put(`,"platform":"other","logger":"ground","level":"`);
     ev.put(eventLevel(severity));
+    auto host = hostName();
+    // 「[Opus 5.6] The machine, where Sentry and the node read one: the node puts it on what it sends on.」
+    if (host.length > 0) {
+        ev.put(`","server_name":"`);
+        ev.putEscaped(host);
+    }
     ev.put(`","message":{"formatted":"`);
     ev.putEscaped(title);
     ev.put(`"},"contexts":{"trace":{"trace_id":"`);
@@ -192,7 +198,6 @@ EventOf!N eventOf(size_t N)(long unixSeconds, const(char)[] traceFor, const(char
     ev.putEscaped(errorId);
     ev.put(`"`);
     ev.tag("surface", surface);
-    auto host = hostName();
     if (host.length > 0) ev.tag("host", host);
     ev.put("}}");
     return ev;
@@ -201,10 +206,16 @@ EventOf!N eventOf(size_t N)(long unixSeconds, const(char)[] traceFor, const(char
 // 「[Opus 5.5] One event as an envelope of its own: Sentry takes one event to an envelope.」
 // 「[Opus 5.5] Into dest, as envelopeInto writes a batch; 0 when it did not fit or the dsn is none.」
 size_t eventInto(const(char)[] dsn, const(char)[] event, char[] dest) {
-    if (event.length == 0) return 0;
-    size_t o = readDsn(dsn).header(dest);
-    if (o == 0) return 0;
+    char[1024] header = 0;
+    return eventItem(header[0 .. readDsn(dsn).header(header[])], event, dest);
+}
+
+// 「[Opus 5.6] The event behind an envelope's header; 0 when there is no header, or it does not fit.」
+size_t eventItem(const(char)[] header, const(char)[] event, char[] dest) {
+    if (event.length == 0 || header.length == 0 || header.length > dest.length) return 0;
+    size_t o;
     void put(const(char)[] s) { foreach (c; s) if (o < dest.length) dest[o++] = c; }
+    put(header);
     put(`{"type":"event","length":`);
     char[20] d = 0;
     size_t n;
@@ -563,29 +574,39 @@ Http postText(const(char)[] dsn, const(char)[] envelope) {
     return httpPost(url.text(), envelope, null, 20, "application/x-sentry-envelope");
 }
 
-// "so what if that dsn is our own node, and it forwards?"
-// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
-// 「[Fable 5.2] Where one error is posted, in order: the node when one is named, then dsn. post is」
-// 「[Fable 5.2] handed each until one took it; the answer is the last one's.」
-Http eventTo(alias post)(const(char)[] node, const(char)[] dsn) {
-    if (node.length > 0) {
-        auto taken = post(node);
-        if (taken.status == 200 || dsn.length == 0) return taken;
-    }
-    return post(dsn);
+// "We don't want to send to Sentry directly if Q is down."
+// "No matter what like node you address."
+// 「[Opus 5.6] Where one error is posted: the node this ground already names (nodeconfig.d), and sentry alone for」
+// 「[Opus 5.6] a ground that names none. A node that did not take it is asked again, and sentry never in its place:」
+// 「[Opus 5.6] from kapteyn 500 errors reached sentry that way on 2027-01-01, past the day's cap the node holds.」
+Http eventTo(alias toNode, alias toSentry)(const(char)[] node, const(char)[] dsn) {
+    return node.length > 0 ? toNode(node) : toSentry(dsn);
 }
 
-// 「[Fable 5.2] One error posted now: to the node, and to dsn when the node did not take it.」
+// 「[Opus 5.6] Where a node takes errors, after its own address: QNTX's ix/sentry, as the sender ground.」
+enum NODE_TAKES = "/ix/sentry/api/1/envelope/?sentry_key=ground";
+
+// 「[Opus 5.6] One error posted now, to the node by its address or to sentry by its dsn.」
 Http postEvent(const(char)[] node, const(char)[] dsn, const(char)[] event, char[] envelope) {
-    Http one(const(char)[] to) {
+    Http toNode(const(char)[] at) {
+        import http : httpPost;
+        import zbuf : ZBuf;
+        ZBuf url;
+        url.put(at);
+        url.put(NODE_TAKES);
+        auto n = eventItem("{}\n", event, envelope);
+        return n == 0 ? Http.init : httpPost(url.slice(), envelope[0 .. n], null, 20, "application/x-sentry-envelope");
+    }
+    Http toSentry(const(char)[] to) {
         auto n = eventInto(to, event, envelope);
         return postText(to, envelope[0 .. n]);
     }
-    return eventTo!one(node, dsn);
+    return eventTo!(toNode, toSentry)(node, dsn);
 }
 
-// 「[Fable 5.2] The same from a child that has let go of the hook's pipes, as reportDetached posts:」
-// 「[Fable 5.2] the node first, and what report says of dsn when the node did not take it.」
+// 「[Opus 5.6] The same from a child that has let go of the hook's pipes, as reportDetached posts. This is the one」
+// 「[Opus 5.6] error no store holds, since the store would not open: one the node did not take is left as a」
+// 「[Opus 5.6] breadcrumb, whole.」
 void reportEventDetached(const(char)[] node, const(char)[] dsn, const(char)[] event,
                          const(char)[] owedSession, const(char)[] what) {
     if (node.length == 0) { reportDetached(dsn, eventEnvelope(dsn, event), owedSession, what); return; }
@@ -608,10 +629,12 @@ void reportEventDetached(const(char)[] node, const(char)[] dsn, const(char)[] ev
         freopen("/dev/null\0".ptr, "w\0".ptr, stdout);
         freopen("/dev/null\0".ptr, "w\0".ptr, stderr);
     }
-    auto toNode = eventEnvelope(node, event);
-    if (toNode.text().length > 0 && postText(node, toNode.text()).status == 200) _exit(0);
-    if (dsn.length > 0) report(dsn, eventEnvelope(dsn, event), owedSession, what);
-    else report(node, toNode, owedSession, what);
+    __gshared char[280_000] envelope = void;
+    if (postEvent(node, "", event, envelope[]).status != 200) {
+        import errors : sayAside;
+        sayAside("sentry.node", "the store would not open, and the node did not take this error", -1,
+                 owedSession, what, event);
+    }
     _exit(0);
 }
 

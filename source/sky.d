@@ -501,7 +501,7 @@ int handleSky(int argc, const(char)** argv) {
 
     import hookrun : argLen;
     import core.stdc.time : time;
-    import lifecycle : processStarted, processSeen, processEnded;
+    import lifecycle : processStarted, processEnded;
     auto cwd = argv[1][0 .. argLen(argv[1])];
     skyCwd = cwd;
     auto tree = treeKey(cwd);
@@ -626,6 +626,7 @@ int handleSky(int argc, const(char)** argv) {
     import controls : dsnHere;
     auto dsn = dsnHere(cwd);
     long shipBackoffUntil = 0;
+    long errorsBackoffUntil = 0;
 
     // "tomorrow i want to send the exact same data to both our local sqlite and also qntx at the same time"
     // "so give it a config per ground per node"
@@ -740,7 +741,6 @@ int handleSky(int argc, const(char)** argv) {
             // Reset to default each loop; a parked dispatch may set it.
             nextSleep = PASS_SEC;
             polls++;
-            processSeen(db, record, cast(long) time(null));
 
             // The watcher does not walk. `ground drive` was built for exactly
             // the case this block was added for — an agent inside the agentic
@@ -853,6 +853,9 @@ int handleSky(int argc, const(char)** argv) {
             if (dsn.length > 0 && now >= shipBackoffUntil) {
                 if (!shipPass(db, sessionId, dsn, myPid, now)) shipBackoffUntil = now + SHIP_BACKOFF_SEC;
             }
+            if ((node.sandUrl.length > 0 || dsn.length > 0) && now >= errorsBackoffUntil) {
+                if (!errorsPass(db, sessionId, node.sandUrl, dsn, myPid, now)) errorsBackoffUntil = now + SHIP_BACKOFF_SEC;
+            }
             // The hook rows, to the node, as one list at the pace. A pass the
             // node did not take waits, longer each time, up to 5m.
             // Held while stream.hold stands beside the store (stream.d).
@@ -893,10 +896,11 @@ int handleSky(int argc, const(char)** argv) {
             }
             {
                 import db : heldLongestUs, heldLongestSql, heldReset;
-                import sentry : hostName;
-                auto held = holdSaid(heldLongestUs(), heldLongestSql(), hostName());
+                import outbox : leave;
+                auto heldUs = heldLongestUs();
+                auto held = holdItem(heldUs, heldLongestSql(), sessionId, now);
                 heldReset();
-                if (held.length > 0) toSentry("sky.hold", cast(string) held, -1, sessionId, "");
+                if (heldUs >= HOLD_SAY_US) cast(void) leave(db, sessionId, "warn", held, now);
             }
             // 「[Opus 5.5] No close checkpoints any more (db.d), so the pass does, off every hook's path.」
             {
@@ -1140,8 +1144,32 @@ private __gshared const(char)[] skyCwd = "";
 
 // 「[Opus 5.5] The dsn of the pass under way, for the post each event is given to.」
 private __gshared const(char)[] skyDsn = "";
-// 「[Fable 5.2] And the node's, where an error goes first (proto.d, ParsedSentry).」
+// 「[Opus 5.6] And the node's own address, where an error goes when one is named.」
 private __gshared const(char)[] skyNode = "";
+private __gshared const(char)[] skySession = "";
+
+// "We don't want to send to Sentry directly if Q is down."
+// 「[Opus 5.6] The errors that are pending, each to the node this ground names, or to sentry」
+// 「[Opus 5.6] where it names none. False when one was not served: the node is away, which is」
+// 「[Opus 5.6] the node's to say, so the rows wait and nothing is said of it here. One the」
+// 「[Opus 5.6] node refused is left whole as a breadcrumb.」
+private bool errorsPass(sqlite3* db, const(char)[] sessionId, const(char)[] node, const(char)[] dsn, int pid, long now) {
+    import outbox : claimOutbox, shipErrors, Lot;
+    if (claimOutbox!(Lot.errors)(db, sessionId, pid, now) == 0) return true;
+    static int post(const(char)[] ev) {
+        import sentry : postEvent;
+        __gshared char[280_000] envelope = void;
+        return postEvent(skyNode, skyDsn, ev, envelope[]).status;
+    }
+    static void refused(const(char)[] ev, int status) {
+        import errors : sayAside;
+        sayAside("sky.errors", "an error was refused where it was sent, and is kept here", status, skySession, "sky", ev);
+    }
+    skyNode = node;
+    skySession = sessionId;
+    skyDsn = dsn;
+    return shipErrors!(post, refused)(db, pid, now);
+}
 
 // Whatever is pending for this session, posted. False when a post did not
 // land, which is what the caller backs off on. Nothing pending is true.
@@ -1156,27 +1184,6 @@ private bool shipPass(sqlite3* db, const(char)[] sessionId, const(char)[] dsn, i
     __gshared char[280_000] envelope = void;
     logs = Batch!().init;
     if (outbox.claimOutbox(db, sessionId, pid, now) > 0) {
-        // "errors should go to sentry as errors"
-        // 「[Opus 5.5] The claim's events first, each in an envelope of its own, then its logs」
-        // 「[Opus 5.5] in one. The claim is shipped only when all of it landed.」
-        __gshared Http refused;
-        refused = Http.init;
-        static bool postEvent(const(char)[] ev) {
-            import sentry : postOne = postEvent;
-            auto r = postOne(skyNode, skyDsn, ev, envelope[]);
-            if (r.status != 200) refused = r;
-            return r.status == 200;
-        }
-        skyDsn = dsn;
-        {
-            import controls : nodeDsnHere;
-            skyNode = nodeDsnHere();
-        }
-        if (!outbox.claimedEvents!postEvent(db, pid)) {
-            outbox.claimResolved(db, pid, false, now);
-            shipFailed(sessionId, "an error event's post", refused.status, refused.why());
-            return false;
-        }
         outbox.claimedInto(db, pid, logs);
         if (logs.count > 0) {
             auto n = envelopeInto(logs, dsn, LOG_CONTENT, LOG_TYPE, envelope[]);
@@ -1305,31 +1312,26 @@ private void streamFailed(const(char)[] sessionId, const ref Pass pass, long wai
 // 「[Opus 5.5] held 1378 hook waits of a second or more, the holder named ground_sky most.」
 enum HOLD_SAY_US = 1_000_000;
 
-// 「[Opus 5.5] A write of this watcher's that held the store's lock past HOLD_SAY_US, in」
-// 「[Opus 5.5] milliseconds and by its own SQL; empty below it.」
-// 「[Opus 5.6] And the machine it was on: a node that passes the event on puts its own name on it.」
-const(char)[] holdSaid(long us, const(char)[] sql, const(char)[] host) {
-    __gshared char[400] said = 0;
-    size_t n;
-    if (us < HOLD_SAY_US) return said[0 .. 0];
-    void put(const(char)[] s) { foreach (c; s) if (n < said.length) said[n++] = c; }
-    put("a write held the store's lock on ");
-    put(host);
-    put(" for ");
-    char[20] d = 0;
-    size_t dl;
-    auto v = us / 1000;
-    do { d[dl++] = cast(char)('0' + v % 10); v /= 10; } while (v > 0 && dl < d.length);
-    foreach_reverse (i; 0 .. dl) put(d[i .. i + 1]);
-    put("ms, every hook waiting behind it: ");
-    put(sql);
-    return said[0 .. n];
+// 「[Opus 5.6] A write of this watcher's that held the store's lock, as a measurement: how」
+// 「[Opus 5.6] long, and its own SQL, each a field. As an error its milliseconds were in the」
+// 「[Opus 5.6] title, so every hold was an error of its own: 124 of the 500 rows q listed on」
+// 「[Opus 5.6] 2027-01-01.」
+auto holdItem(long us, const(char)[] sql, const(char)[] sessionId, long now) {
+    import sentry : openItem;
+    auto it = openItem(now, sessionId, "warn", "a write held the store's lock, every hook waiting behind it");
+    it.str("kind", "hold");
+    it.num("held_ms", us / 1000);
+    it.str("sql", sql);
+    it.close();
+    return it;
 }
 
 unittest {
-    assert(holdSaid(HOLD_SAY_US - 1, "UPDATE x", "kapteyn") == "");
-    assert(holdSaid(4_210_000, "UPDATE outbox SET shipped_at = ?2", "kapteyn")
-        == "a write held the store's lock on kapteyn for 4210ms, every hook waiting behind it: UPDATE outbox SET shipped_at = ?2");
+    import scan : contains;
+    auto it = holdItem(4_210_000, "UPDATE outbox SET shipped_at = ?2", "sess-h", 1000);
+    assert(contains(it.text(), `"body":"a write held the store's lock, every hook waiting behind it"`), it.text());
+    assert(contains(it.text(), `"held_ms":{"value":4210,"type":"integer"}`), it.text());
+    assert(contains(it.text(), `"sql":{"value":"UPDATE outbox SET shipped_at = ?2","type":"string"}`), it.text());
 }
 
 // A post that did not land, said once per backoff, with what sentry or

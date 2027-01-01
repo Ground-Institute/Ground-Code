@@ -188,7 +188,7 @@ int handleDrive(int argc, const(char)** argv) {
 
     // The driver's own record, so an ended performance and a driver that died
     // under it are two different facts on disk.
-    import lifecycle : processStarted, processSeen;
+    import lifecycle : processStarted;
     import sky : getpid, getppid;
     long record = 0;
     long polls = 0;
@@ -222,7 +222,6 @@ int handleDrive(int argc, const(char)** argv) {
         }
         storeSaid = false;
         polls++;
-        processSeen(db, record, cast(long) time(null));
 
         auto found = byPerformanceId(db, perfId);
         if (!found.valid) {

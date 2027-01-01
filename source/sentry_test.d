@@ -154,9 +154,7 @@ sentry {
 static assert(parsePbt(emptySrc).sentry.present);
 static assert(parsePbt(emptySrc).sentry.dsn == "");
 
-// "so what if that dsn is our own node, and it forwards?"
-// "no, im saying, it sits next to it, as a 2nd dsn, and we still send to sentry if we cant send to the node"
-// 「[Fable 5.2] book: sentry-nodeSrc」
+// 「[Opus 5.6] book: sentry-nodeSrc」
 enum nodeSrc = `
 sentry {
   dsn: "https://top@o1.ingest.example/1"
@@ -165,33 +163,36 @@ sentry {
 `;
 static assert(parsePbt(nodeSrc).sentry.dsn == "https://top@o1.ingest.example/1");
 static assert(parsePbt(nodeSrc).sentry.node == "https://ground@node.example/ix/sentry/1");
-static assert(parsePbt(globalOnly).sentry.node == "", "none named, none sent to");
+static assert(parsePbt(globalOnly).sentry.node == "");
 
-// 「[Fable 5.2] An error goes to the node; to sentry when the node did not take it; to sentry alone」
-// 「[Fable 5.2] when no node is named. A node that took it is the only one asked.」
+// "We don't want to send to Sentry directly if Q is down."
+// 「[Opus 5.6] An error goes to the node alone when one is named, whatever it answers, and to sentry where none is.」
 unittest {
     import sentry : eventTo;
     import http : Http;
-    enum node = "https://ground@node.example/ix/sentry/1", dsn = "https://top@o1.ingest.example/1";
-    const(char)[][4] asked;
-    size_t n;
+    enum node = "https://api.node.example", dsn = "https://top@o1.ingest.example/1";
+    size_t atNode, atSentry;
     int nodeSays;
-    Http post(const(char)[] to) {
-        asked[n++] = to;
-        Http h;
-        h.status = to == node ? nodeSays : 200;
-        return h;
+    Http toNode(const(char)[] at) { assert(at == node); atNode++; Http h; h.status = nodeSays; return h; }
+    Http toSentry(const(char)[] to) { assert(to == dsn); atSentry++; Http h; h.status = 200; return h; }
+    foreach (says; [200, 0, -6, 429, 503, 400]) {
+        nodeSays = says; atNode = atSentry = 0;
+        assert(eventTo!(toNode, toSentry)(node, dsn).status == says, "what the node said stands");
+        assert(atNode == 1 && atSentry == 0, "sentry was asked in the node's place");
     }
-    nodeSays = 200; n = 0;
-    assert(eventTo!post(node, dsn).status == 200 && n == 1 && asked[0] == node, "the node took it");
-    nodeSays = 0; n = 0;
-    assert(eventTo!post(node, dsn).status == 200 && n == 2 && asked[1] == dsn, "the node gave no answer: sentry");
-    nodeSays = 503; n = 0;
-    assert(eventTo!post(node, dsn).status == 200 && n == 2 && asked[1] == dsn, "the node refused it: sentry");
-    n = 0;
-    assert(eventTo!post("", dsn).status == 200 && n == 1 && asked[0] == dsn, "no node named");
-    nodeSays = 503; n = 0;
-    assert(eventTo!post(node, "").status == 503 && n == 1, "a node and no sentry: what the node said stands");
+    atNode = 0;
+    assert(eventTo!(toNode, toSentry)("", dsn).status == 200 && atNode == 0 && atSentry == 1, "no node named");
+}
+
+// 「[Opus 5.6] The event is a whole envelope for a node too: a header that names no dsn, the item, the event.」
+unittest {
+    import sentry : eventItem;
+    char[256] buf = 0;
+    auto n = eventItem("{}\n", `{"event_id":"a"}`, buf[]);
+    assert(buf[0 .. n] == "{}\n{\"type\":\"event\",\"length\":16}\n{\"event_id\":\"a\"}\n", buf[0 .. n]);
+    assert(eventItem("", "x", buf[]) == 0, "no header is no envelope");
+    char[8] small = 0;
+    assert(eventItem("{}\n", `{"event_id":"a"}`, small[]) == 0, "cut short is not sent");
 }
 
 // book: sentry-unknownFieldSrc
