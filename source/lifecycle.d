@@ -1,10 +1,10 @@
 module lifecycle;
 
 // "needs to be instrumented"
-// The watcher's and the driver's own record: when one started, for whom, and
-// how it ended. Whether one still runs is the kernel's to say, by its pid: a
-// row was written at each poll for it, which nothing read, and on kapteyn that
-// write was 451 of the 500 errors sentry took on 2027-01-01.
+// 「[Opus 5.6] The watcher's and the driver's own record: when one started, for whom, and」
+// 「[Opus 5.6] how it ended. Whether one still runs is the kernel's to say, by its pid: a」
+// 「[Opus 5.6] row was written at each poll for it, which nothing read, and on kapteyn that」
+// 「[Opus 5.6] write was 451 of the 500 errors sentry took on 2027-01-01.」
 
 import db : sqlite3, sqlite3_stmt;
 
@@ -160,8 +160,8 @@ struct Watching {
 }
 
 // "why it fails"
-// Alive means started by then and not ended before then, as the record has it:
-// one that died without a word still stands here, and its pid says so.
+// 「[Opus 5.6] Alive means started by then and not ended before then, as the record has it:」
+// 「[Opus 5.6] one that died without a word still stands here, and its pid says so.」
 Watching watchingAt(sqlite3* db, const(char)[] kind, const(char)[] who, long at) {
     import db : sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize, sqlite3_bind_text,
                 sqlite3_bind_int64, sqlite3_column_int64, sqlite3_column_text,
@@ -218,7 +218,7 @@ unittest {
     assert(watchingAt(db, "watch", "sess-w", 1000).alive);
     assert(!watchingAt(db, "watch", "sess-w", 999).alive, "not yet started");
 
-    // Nothing is written while it runs.
+    // 「[Opus 5.6] Nothing is written while it runs.」
     assert(watchingAt(db, "watch", "sess-w", 1010).alive);
 
     // An ending says how, and after it the party is unwatched.
