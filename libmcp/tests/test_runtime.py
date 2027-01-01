@@ -77,7 +77,9 @@ class Runtime(unittest.TestCase):
         # want a timeout ask for one per request with ms=.
         self.opts.timeout_ms = 5000
         self.opts.probe_timeout_ms = 5000
-        self.opts.shutdown_timeout_ms = 1000
+        # 「[Opus 5.6] Ten seconds to exit in: on a macOS runner one second ran out and failed」
+        # 「[Opus 5.6] the build of the shell every test runs in. A hang still fails.」
+        self.opts.shutdown_timeout_ms = 10000
         self.argv = (C.c_char_p * 3)(sys.executable.encode(), SERVER.encode(), None)
         self.opts.command = self.argv[0]
         self.opts.argv = self.argv

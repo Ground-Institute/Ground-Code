@@ -192,7 +192,12 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     // Claude Code is to call it, when it calls it anything else.
     const(char)[] title = layeTitle(sessionId);
 
-    if (!any && title is null) return 0;
+    // 「[Opus 5.6] Changed since the agent was last told: a session that is asked something hears it first.」
+    import instructions : Said, changedInstructions, SAID_MOST;
+    __gshared Said told;
+    cast(void) changedInstructions(sessionId, input, SAID_MOST - ctx.len - 3, told);
+
+    if (!any && told.len == 0 && title is null) return 0;
 
     fputs(`{`, stdout);
     // The switch is said to the person who said the words, not only to the model.
@@ -204,6 +209,11 @@ int handleUserPromptSubmit(const(char)[] input, const(char)[] cwd, const(char)[]
     }
     fputs(`"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"`, stdout);
     if (ctx.len > 0) fwrite(&ctx.data[0], 1, ctx.len, stdout);
+    if (told.len > 0) {
+        import parse : writeJsonString;
+        if (ctx.len > 0) fputs(" | ", stdout);
+        writeJsonString(told.slice());
+    }
     if (title !is null) {
         import parse : writeJsonString;
         fputs(`","sessionTitle":"`, stdout);

@@ -604,25 +604,39 @@ int handleSessionStart(const(char)[] source, const(char)[] cwd, const(char)[] se
 
     // "each agent should have their own memories, and not necessarily a collective memory."
     // 「[Opus 5.6] Said at every start, a compact's too: what was said before one is gone from the session.」
-    import memory : SaidOfMemory, startOwn;
+    // 「[Opus 5.6] What the person tells this agent comes first, and its memory has what room that leaves.」
+    import memory : SaidOfMemory, startOwn, AROUND_INDEX;
+    import instructions : Said, startInstructions, SAID_MOST;
     __gshared SaidOfMemory ownMemory;
+    __gshared Said told;
     ownMemory.reset();
+    told.reset();
     if (sessionId !is null) {
         import core.stdc.stdlib : getenv;
         auto pd = getenv("CLAUDE_PROJECT_DIR\0".ptr);
         size_t pl = 0;
         if (pd !is null) while (pd[pl] != 0) pl++;
-        startOwn(sessionId, transcriptPath, pl > 0 ? pd[0 .. pl] : cwd, ownMemory);
+        // 「[Opus 5.6] The bars between the three.」
+        size_t room = SAID_MOST - ctx.len - 6;
+        bool goesOn = source !is null && (contains(source, "compact") || contains(source, "clear"));
+        startInstructions(sessionId, !goesOn, room - AROUND_INDEX, told);
+        room -= told.len;
+        startOwn(sessionId, transcriptPath, pl > 0 ? pd[0 .. pl] : cwd, ownMemory,
+                 room < SaidOfMemory.data.length ? room : SaidOfMemory.data.length);
     }
 
-    if (any || ownMemory.len > 0) {
+    if (any || told.len > 0 || ownMemory.len > 0) {
         import parse : writeJsonString;
         fputs(`{"systemMessage":"`, stdout);
         writeJsonString(startLine.slice());
         fputs(`","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"`, stdout);
         fwrite(&ctx.data[0], 1, ctx.len, stdout);
-        if (ownMemory.len > 0) {
+        if (told.len > 0) {
             if (any) fputs(" | ", stdout);
+            writeJsonString(told.slice());
+        }
+        if (ownMemory.len > 0) {
+            if (any || told.len > 0) fputs(" | ", stdout);
             writeJsonString(ownMemory.slice());
         }
         if (title.len > 0) {

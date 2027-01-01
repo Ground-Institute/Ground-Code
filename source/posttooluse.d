@@ -695,9 +695,20 @@ int handlePostToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sess
         }
     }
 
+    // 「[Opus 5.6] And one whose own instructions the person changed while it works.」
+    {
+        import instructions : changedInstructions, SAID_MOST;
+        immutable spent = controlSaid.len + updatedSaid.length + 6;
+        if (spent < SAID_MOST / 2) cast(void) changedInstructions(sessionId, input, SAID_MOST - spent, toldSaid);
+    }
+
     emitControlSaid();
     return 0;
 }
+
+import instructions : Said;
+// 「[Opus 5.6] The agent's own instructions, where they changed.」
+private __gshared Said toldSaid;
 
 // What a message control said this call, if one did, as PostToolUse's answer.
 private __gshared ZBuf controlSaid;
@@ -711,7 +722,7 @@ private __gshared const(char)[] updatedOutput;
 private __gshared const(char)[] updatedSaid;
 
 private void emitControlSaid() {
-    if (controlSaid.len == 0 && updatedOutput.length == 0 && updatedSaid.length == 0) return;
+    if (controlSaid.len == 0 && updatedOutput.length == 0 && updatedSaid.length == 0 && toldSaid.len == 0) return;
     fputs(`{`, stdout);
     if (personSaid.len > 0) {
         fputs(`"systemMessage":"`, stdout);
@@ -727,6 +738,10 @@ private void emitControlSaid() {
     if (updatedSaid.length > 0) writeJsonString(updatedSaid);
     if (updatedSaid.length > 0 && controlSaid.len > 0) fputs(" | ", stdout);
     if (controlSaid.len > 0) writeJsonString(controlSaid.slice());
+    if (toldSaid.len > 0) {
+        if (updatedSaid.length > 0 || controlSaid.len > 0) fputs(" | ", stdout);
+        writeJsonString(toldSaid.slice());
+    }
     fputs(`"}}`, stdout);
     fputs("\n", stdout);
 }
