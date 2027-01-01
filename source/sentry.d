@@ -213,9 +213,9 @@ size_t eventInto(const(char)[] dsn, const(char)[] event, char[] dest) {
 // 「[Opus 5.6] The event behind an envelope's header; 0 when there is no header, or it does not fit.」
 size_t eventItem(const(char)[] header, const(char)[] event, char[] dest) {
     if (event.length == 0 || header.length == 0 || header.length > dest.length) return 0;
-    size_t o = header.length;
-    dest[0 .. o] = header[];
+    size_t o;
     void put(const(char)[] s) { foreach (c; s) if (o < dest.length) dest[o++] = c; }
+    put(header);
     put(`{"type":"event","length":`);
     char[20] d = 0;
     size_t n;
