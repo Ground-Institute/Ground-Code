@@ -154,7 +154,7 @@ sentry {
 static assert(parsePbt(emptySrc).sentry.present);
 static assert(parsePbt(emptySrc).sentry.dsn == "");
 
-// book: sentry-nodeSrc
+// 「[Opus 5.6] book: sentry-nodeSrc」
 enum nodeSrc = `
 sentry {
   dsn: "https://top@o1.ingest.example/1"
@@ -166,7 +166,7 @@ static assert(parsePbt(nodeSrc).sentry.node == "https://ground@node.example/ix/s
 static assert(parsePbt(globalOnly).sentry.node == "");
 
 // "We don't want to send to Sentry directly if Q is down."
-// An error goes to the node alone when one is named, whatever it answers, and to sentry where none is.
+// 「[Opus 5.6] An error goes to the node alone when one is named, whatever it answers, and to sentry where none is.」
 unittest {
     import sentry : eventTo;
     import http : Http;
@@ -184,7 +184,7 @@ unittest {
     assert(eventTo!(toNode, toSentry)("", dsn).status == 200 && atNode == 0 && atSentry == 1, "no node named");
 }
 
-// The event is a whole envelope for a node too: a header that names no dsn, the item, the event.
+// 「[Opus 5.6] The event is a whole envelope for a node too: a header that names no dsn, the item, the event.」
 unittest {
     import sentry : eventItem;
     char[256] buf = 0;
