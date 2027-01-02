@@ -403,7 +403,7 @@ static assert(ag7.decision == Decision.none);
 
 // "is it possible to differentiate though? like this one is fine"
 // 「[Opus 5.6] A block's * speaks for every agent the same block does not allow by name.」
-// book: permission-agentNamedPbt
+// 「[Opus 5.6] book: permission-agentNamedPbt」
 enum agentNamedPbt = `
 scope {
   path: "/"
