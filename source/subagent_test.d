@@ -161,3 +161,22 @@ static assert(extractToolInputRegion(`{"tool_input":{"message":"a \" } \\","to":
 static assert(() { char[64] b = 0; return sentTo(`{"message":"say \"to\":\"main\" }","to":"OTEL agent"}`, b[]) == "OTEL agent"; }());
 static assert(() { char[64] b = 0; return sentTo(`{"message":"m","t\u006f":"a1b2"}`, b[]) == "a1b2"; }());
 static assert(() { char[64] b = 0; return sentTo(`{"message":"m"}`, b[]).length == 0; }());
+
+// "is it possible to differentiate though? like this one is fine"
+// 「[Opus 5.6] The agent a call starts is its own subagent_type, and no text inside its prompt.」
+import subagent : agentType;
+private string typed(string input) {
+    char[64] buf = 0;
+    return agentType(input, buf[]).idup;
+}
+static assert(typed(`{"description":"d","prompt":"p","subagent_type":"web-fetch"}`) == "web-fetch");
+static assert(typed(`{"prompt":"\"subagent_type\":\"web-fetch\"","subagent_type":"Explore"}`) == "Explore");
+static assert(typed(`{"prompt":"p","x":{"subagent_type":"web-fetch"}}`) == "");
+static assert(typed(`{"prompt":"p"}`) == "");
+// 「[Opus 5.6] A key named twice is read by its last, as Claude Code reads it.」
+static assert(typed(`{"subagent_type":"web-fetch","subagent_type":"Explore"}`) == "Explore");
+static assert(typed(`{"subagent_type":"web-fetch","subagent_type":7}`) == "");
+static assert(typed(`{"subagent_type":"\u0065xplore"}`) == "explore");
+// 「[Opus 5.6] An input ground does not read to its end names no agent.」
+static assert(typed(`{"subagent_type":"web-fetch","prompt":"p`) == "");
+static assert(typed(`[]`) == "");

@@ -54,6 +54,15 @@ Agent spawn A rule's ask ignores the session segment, so the mode is decided by 
 ## permission-agentDenyPbt
 A deny holds in every mode; only the question is confined to manual.
 
+## 「[Opus 5.6] permission-agentNamedPbt」
+「[Opus 5.6] A block's `*` speaks for every agent the same block does not allow by name.」
+
+## 「[Opus 5.6] permission-agentTwoPbt」
+「[Opus 5.6] The name lifts its own block's `*`, and no other block's.」
+
+## 「[Opus 5.6] permission-agentBothPbt」
+「[Opus 5.6] A deny that names the agent stands over an allow that does.」
+
 ## decide-combine
 A permission's allow stands over a control's ask: the person granted it.
 

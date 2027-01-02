@@ -20,6 +20,13 @@ int handlePermissionRequest(const(char)[] input, const(char)[] cwd, const(char)[
     if (command is null) command = extractFilePath(input);
     if (command is null) command = extractUrl(input);
     if (command is null) command = "";
+    // 「[Opus 5.6] The rule that let an agent through is asked about the same agent here.」
+    char[128] typeBuf = 0;
+    if (toolName == "Agent") {
+        import parse : extractToolInputRegion;
+        import subagent : agentType;
+        command = agentType(extractToolInputRegion(input), typeBuf[]);
+    }
 
     import controls : permissionScopes;
     import parse : extractPermissionMode;

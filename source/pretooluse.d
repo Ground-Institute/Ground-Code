@@ -1284,7 +1284,7 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
     }
 
     // An Agent call carries no command and no file_path, so it reached neither
-    // check above and no rule was ever asked about it. Manual only.
+    // 「[Opus 5.6] check above: its rule is asked here, about the agent it names.」
     if (toolName == "Agent") {
         import controls : permissionScopes;
         import permission : agentPermission, Decision;
@@ -1300,7 +1300,11 @@ int handlePreToolUse(const(char)[] input, const(char)[] cwd, const(char)[] sessi
         }
         if (pendingRewrite.length > 0)
             noteFiredNow(sessionId, "PreToolUse", "rewrite", "subagent-model", "rewrite", cwd);
-        auto agentPerm = agentPermission(permissionScopes, cwd, sessionMode);
+        import parse : extractToolInputRegion;
+        import subagent : agentType;
+        char[128] typeBuf = 0;
+        auto agentPerm = agentPermission(permissionScopes, cwd, sessionMode,
+                                         agentType(extractToolInputRegion(input), typeBuf[]));
         if (agentPerm.decision == Decision.deny) {
             exitLabel = "agent-deny";
             noteFiredNow(sessionId, "PreToolUse", "permission", agentPerm.name, "deny", cwd);
