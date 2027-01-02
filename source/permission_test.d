@@ -1,6 +1,6 @@
 module permission_test;
 
-import permission : buildPermissions, evaluatePermission, agentPermission, Decision;
+import permission : buildPermissions, evaluatePermission, agentPermission, Decision, PermissionScope;
 import proto : parsePbt;
 import sessionmode : SessionMode;
 
@@ -426,17 +426,21 @@ static assert(agentPermission(agentNamedSet[], "/x", SessionMode.auto_, "web-fet
 static assert(agentPermission(agentNamedSet[], "/x", SessionMode.bypassPermissions, "web-fetch").decision == Decision.none);
 static assert(agentPermission(agentNamedSet[], "/x", SessionMode.unknown, "web-fetch").decision == Decision.none);
 // 「[Opus 5.6] Every other agent is refused in every mode: another name, one that only holds it, and none at all.」
-static assert(() {
-    foreach (mode; [SessionMode.manual, SessionMode.plan, SessionMode.acceptEdits, SessionMode.auto_,
-                    SessionMode.dontAsk, SessionMode.bypassPermissions, SessionMode.unknown])
-        foreach (type; ["Explore", "general-purpose", "fork", "web-fetcher", "my/web-fetch", "x web-fetch", "*", ""]) {
-            auto r = agentPermission(agentNamedSet[], "/x", mode, type);
+private static immutable everyMode = [SessionMode.manual, SessionMode.plan, SessionMode.acceptEdits, SessionMode.auto_,
+    SessionMode.dontAsk, SessionMode.bypassPermissions, SessionMode.unknown];
+private static immutable otherAgents = ["Explore", "general-purpose", "fork", "web-fetcher", "my/web-fetch", "x web-fetch", "*", ""];
+private bool refusesTheOthers(const(PermissionScope)[] scopes) {
+    foreach (mode; everyMode)
+        foreach (type; otherAgents) {
+            auto r = agentPermission(scopes, "/x", mode, type);
             if (r.decision != Decision.deny || r.msg != "No subagents, ever.") return false;
         }
     return true;
-}());
+}
+static assert(refusesTheOthers(agentNamedSet[]));
 
 // 「[Opus 5.6] The name lifts its own block's * and no other's, and a deny that names the agent stands.」
+// book: permission-agentTwoPbt
 enum agentTwoPbt = `
 scope {
   path: "/"
@@ -450,6 +454,7 @@ scope {
 }
 `;
 static assert(agentPermission(buildPermissions(parsePbt(agentTwoPbt))[], "/x", SessionMode.manual, "web-fetch").decision == Decision.deny);
+// book: permission-agentBothPbt
 enum agentBothPbt = `
 scope {
   path: "/"
