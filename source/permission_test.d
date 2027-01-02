@@ -440,7 +440,7 @@ private bool refusesTheOthers(const(PermissionScope)[] scopes) {
 static assert(refusesTheOthers(agentNamedSet[]));
 
 // 「[Opus 5.6] The name lifts its own block's * and no other's, and a deny that names the agent stands.」
-// book: permission-agentTwoPbt
+// 「[Opus 5.6] book: permission-agentTwoPbt」
 enum agentTwoPbt = `
 scope {
   path: "/"
@@ -454,7 +454,7 @@ scope {
 }
 `;
 static assert(agentPermission(buildPermissions(parsePbt(agentTwoPbt))[], "/x", SessionMode.manual, "web-fetch").decision == Decision.deny);
-// book: permission-agentBothPbt
+// 「[Opus 5.6] book: permission-agentBothPbt」
 enum agentBothPbt = `
 scope {
   path: "/"
