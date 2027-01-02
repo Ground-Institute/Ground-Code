@@ -278,9 +278,9 @@ PermissionResult evaluatePermission(
     return evaluateSingle(scopes, cwd, toolName, command, command, sessionMode);
 }
 
-/// What ground answers when a session asks to start an agent. A rule's ask
-/// ignores the session segment — the mode is decided here so a grant-free
-/// manual session is the only one that gets a question.
+/// 「[Opus 5.6] What ground answers when a session asks to start an agent. A rule's ask」
+/// 「[Opus 5.6] ignores the session segment — the mode is decided here so a grant-free」
+/// 「[Opus 5.6] manual session is the only one that gets a question.」
 ///
 /// "is it possible to differentiate though? like this one is fine"
 ///
@@ -388,7 +388,7 @@ private PermissionResult evaluateSingle(
 
             // Bash: match against stripped command with wildcardContains
             // File-path tools: match against raw path with permMatch
-            // Agent: the name whole, or *
+            // 「[Opus 5.6] Agent: the name whole, or *」
             bool isBash = (toolName == "Bash");
             bool isAgent = (toolName == "Agent");
             bool named = isAgent && allowsByName(p.allow, fullCommand);
