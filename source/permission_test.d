@@ -400,3 +400,69 @@ static assert(ad2.decision == Decision.deny);
 // The letter names the tool, not the session: a write is not an agent.
 enum ag7 = evaluatePermission(agentSet[], "/x", "Write", "/x/f.d", SessionMode.manual);
 static assert(ag7.decision == Decision.none);
+
+// "is it possible to differentiate though? like this one is fine"
+// 「[Opus 5.6] A block's * speaks for every agent the same block does not allow by name.」
+// book: permission-agentNamedPbt
+enum agentNamedPbt = `
+scope {
+  path: "/"
+  permission.a.m {
+    allow: ["web-fetch"]
+    deny: ["*"]
+    msg: "No subagents, ever."
+  }
+  permission.a.a {
+    allow: ["web-fetch"]
+    deny: ["*"]
+    msg: "No subagents, ever."
+  }
+}
+`;
+enum agentNamedSet = buildPermissions(parsePbt(agentNamedPbt));
+static assert(agentPermission(agentNamedSet[], "/x", SessionMode.manual, "web-fetch").decision == Decision.allow);
+// 「[Opus 5.6] Outside manual the named one is left to Claude Code, as every agent no rule refuses is.」
+static assert(agentPermission(agentNamedSet[], "/x", SessionMode.auto_, "web-fetch").decision == Decision.none);
+static assert(agentPermission(agentNamedSet[], "/x", SessionMode.bypassPermissions, "web-fetch").decision == Decision.none);
+static assert(agentPermission(agentNamedSet[], "/x", SessionMode.unknown, "web-fetch").decision == Decision.none);
+// 「[Opus 5.6] Every other agent is refused in every mode: another name, one that only holds it, and none at all.」
+static assert(() {
+    foreach (mode; [SessionMode.manual, SessionMode.plan, SessionMode.acceptEdits, SessionMode.auto_,
+                    SessionMode.dontAsk, SessionMode.bypassPermissions, SessionMode.unknown])
+        foreach (type; ["Explore", "general-purpose", "fork", "web-fetcher", "my/web-fetch", "x web-fetch", "*", ""]) {
+            auto r = agentPermission(agentNamedSet[], "/x", mode, type);
+            if (r.decision != Decision.deny || r.msg != "No subagents, ever.") return false;
+        }
+    return true;
+}());
+
+// 「[Opus 5.6] The name lifts its own block's * and no other's, and a deny that names the agent stands.」
+enum agentTwoPbt = `
+scope {
+  path: "/"
+  permission.a {
+    allow: ["web-fetch"]
+    deny: ["*"]
+  }
+  permission.a {
+    deny: ["*"]
+  }
+}
+`;
+static assert(agentPermission(buildPermissions(parsePbt(agentTwoPbt))[], "/x", SessionMode.manual, "web-fetch").decision == Decision.deny);
+enum agentBothPbt = `
+scope {
+  path: "/"
+  permission.a.m {
+    allow: ["*", "web-fetch"]
+    deny: ["web-fetch"]
+  }
+}
+`;
+enum agentBothSet = buildPermissions(parsePbt(agentBothPbt));
+static assert(agentPermission(agentBothSet[], "/x", SessionMode.auto_, "web-fetch").decision == Decision.deny);
+static assert(agentPermission(agentBothSet[], "/x", SessionMode.manual, "Explore").decision == Decision.allow);
+
+// 「[Opus 5.6] What a PermissionRequest and a settings rule, Agent(web-fetch), are asked is the same.」
+static assert(permissionFor(agentNamedSet[], "/x", "Agent", "web-fetch", "default").decision == Decision.allow);
+static assert(permissionFor(agentNamedSet[], "/x", "Agent", "Explore", "auto").decision == Decision.deny);

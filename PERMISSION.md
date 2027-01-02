@@ -83,4 +83,13 @@ second. They never meet.
 
 deny wins over ask, ask wins over allow. A deny returns immediately.
 
+"is it possible to differentiate though? like this one is fine"
+
+「[Opus 5.6] An agent's pattern is its whole name, the call's `subagent_type`, or `*`. A block's `*` speaks for every agent the same block does not allow by name:」
+
+    permission.a {
+      allow: ["web-fetch"]
+      deny: ["*"]
+    }
+
 `path:` is not a permission field. It comes from the enclosing scope.

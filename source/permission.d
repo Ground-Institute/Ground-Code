@@ -278,16 +278,20 @@ PermissionResult evaluatePermission(
     return evaluateSingle(scopes, cwd, toolName, command, command, sessionMode);
 }
 
-/// What ground answers when a session asks to start an agent. An Agent call
-/// carries no command and no file_path, so there is nothing to match on but a
-/// wildcard, and a rule's ask ignores the session segment — the mode is decided
-/// here so a grant-free manual session is the only one that gets a question.
+/// What ground answers when a session asks to start an agent. A rule's ask
+/// ignores the session segment — the mode is decided here so a grant-free
+/// manual session is the only one that gets a question.
+///
+/// "is it possible to differentiate though? like this one is fine"
+///
+/// 「[Opus 5.6] type is the call's own subagent_type (subagent.d agentType), empty where it names none.」
 PermissionResult agentPermission(
     const(PermissionScope)[] scopes,
     const(char)[] cwd,
     SessionMode sessionMode,
+    const(char)[] type = "",
 ) {
-    auto r = evaluatePermission(scopes, cwd, "Agent", "", sessionMode);
+    auto r = evaluatePermission(scopes, cwd, "Agent", type, sessionMode);
     // A deny holds in every mode, the question only in manual:
     // "deny it even on auto"
     if (sessionMode != SessionMode.manual && r.decision != Decision.deny)
@@ -343,6 +347,13 @@ CompoundParts splitCompound(const(char)[] cmd) {
     return result;
 }
 
+// 「[Opus 5.6] A block's * speaks for every agent the same block does not allow by name.」
+private bool allowsByName(ref const PatternList allow, const(char)[] type) {
+    if (type.length == 0 || type == "*") return false;
+    foreach (pat; allow.values) if (pat == type) return true;
+    return false;
+}
+
 private PermissionResult evaluateSingle(
     const(PermissionScope)[] scopes,
     const(char)[] cwd,
@@ -377,12 +388,21 @@ private PermissionResult evaluateSingle(
 
             // Bash: match against stripped command with wildcardContains
             // File-path tools: match against raw path with permMatch
+            // Agent: the name whole, or *
             bool isBash = (toolName == "Bash");
+            bool isAgent = (toolName == "Agent");
+            bool named = isAgent && allowsByName(p.allow, fullCommand);
+            bool matches(const(char)[] resolved) {
+                if (isBash) return wildcardContains(cmd, resolved);
+                if (isAgent) return resolved == "*" || (resolved.length > 0 && resolved == fullCommand);
+                return permMatch(fullCommand, resolved);
+            }
 
             // Check deny first
             foreach (ref pat; p.deny.values) {
                 auto resolved = envSubst(pat, cwd);
-                if (isBash ? wildcardContains(cmd, resolved) : permMatch(fullCommand, resolved)) {
+                if (named && resolved == "*") continue;
+                if (matches(resolved)) {
                     return PermissionResult(Decision.deny, p.name, p.msg);
                 }
             }
@@ -390,7 +410,8 @@ private PermissionResult evaluateSingle(
             // Check ask
             foreach (ref pat; p.ask.values) {
                 auto resolved = envSubst(pat, cwd);
-                if (isBash ? wildcardContains(cmd, resolved) : permMatch(fullCommand, resolved)) {
+                if (named && resolved == "*") continue;
+                if (matches(resolved)) {
                     if (result.decision < Decision.ask) {
                         result.decision = Decision.ask;
                         result.name = p.name;
@@ -404,7 +425,7 @@ private PermissionResult evaluateSingle(
             // Check allow
             foreach (ref pat; p.allow.values) {
                 auto resolved = envSubst(pat, cwd);
-                if (isBash ? wildcardContains(cmd, resolved) : permMatch(fullCommand, resolved)) {
+                if (matches(resolved)) {
                     if (result.decision < Decision.allow) {
                         result.decision = Decision.allow;
                         result.name = p.name;

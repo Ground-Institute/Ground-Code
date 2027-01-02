@@ -197,6 +197,37 @@ Set agentInput(const(char)[] region, const(char)[] model, char[] dest) {
     return r;
 }
 
+/// "is it possible to differentiate though? like this one is fine"
+///
+/// 「[Opus 5.6] The agent an Agent call starts: the call's own subagent_type, and no text inside its prompt.」
+/// 「[Opus 5.6] Empty when it names none, and for an input ground does not read to its end.」
+const(char)[] agentType(const(char)[] region, char[] buf) {
+    auto i = skipWs(region, 0);
+    if (i >= region.length || region[i] != '{') return buf[0 .. 0];
+    i++;
+    const(char)[] type = buf[0 .. 0];
+    while (true) {
+        i = skipWs(region, i);
+        if (i >= region.length) return buf[0 .. 0];
+        if (region[i] == '}') return skipWs(region, i + 1) == region.length ? type : buf[0 .. 0];
+        if (region[i] == ',') { i++; continue; }
+        if (region[i] != '"') return buf[0 .. 0];
+        auto keyStart = i;
+        auto keyEnd = afterString(region, i);
+        if (keyEnd == NONE) return buf[0 .. 0];
+        char[64] keyBuf = 0;
+        auto key = textOf(region[keyStart .. keyEnd], keyBuf[]);
+        i = skipWs(region, keyEnd);
+        if (i >= region.length || region[i] != ':') return buf[0 .. 0];
+        auto valStart = skipWs(region, i + 1);
+        auto valEnd = afterValue(region, valStart);
+        if (valEnd == NONE) return buf[0 .. 0];
+        // 「[Opus 5.6] A key named twice is read by its last.」
+        if (key == "subagent_type") type = textOf(region[valStart .. valEnd], buf);
+        i = valEnd;
+    }
+}
+
 /// Who a SendMessage is sent to: the call's own `to`, and no text inside its
 /// message. Empty when the call names none, and for what is no object.
 const(char)[] sentTo(const(char)[] region, char[] buf) {
